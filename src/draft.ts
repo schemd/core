@@ -25,7 +25,7 @@
  *
  * @packageDocumentation
  */
-import { append, fromMilli, overlaps, toMilli, type IPoint, type IRect } from './geom.js';
+import { append, emptyRect, fromMilli, growRect, indexById, inflate, overlaps, toMilli, type IPoint, type IRect } from './geom.js';
 import { componentExtent } from './layout.js';
 import type { SchematicPlacement } from './placement.js';
 import { resolvePlaced } from './symbols/index.js';
@@ -59,7 +59,7 @@ export function draftPlacements(
 	waiting: ReadonlySet<SchematicComponent>,
 	connections: readonly SchematicConnection[]
 ): SchematicPlacement[] {
-	const byId = new Map(components.map((component) => [component.id, component]));
+	const byId = indexById(components);
 	const wires = new Map<SchematicComponent, { readonly own: string; readonly other: SchematicComponent; readonly otherPort: string; readonly forward: boolean }[]>();
 	for (const cn of connections) {
 		const from = byId.get(cn.from.componentId)!;
@@ -86,8 +86,7 @@ export function draftPlacements(
 	const crowded = (component: SchematicComponent, x: number, y: number): SchematicComponent[] => {
 		component.x = fromMilli(x);
 		component.y = fromMilli(y);
-		const own = componentExtent(component);
-		const rect = { minX: own.minX - clearance, minY: own.minY - clearance, maxX: own.maxX + clearance, maxY: own.maxY + clearance };
+		const rect = inflate(componentExtent(component), clearance);
 		return down.filter((entry) => overlaps(entry.rect, rect)).map((entry) => entry.component);
 	};
 
@@ -98,18 +97,12 @@ export function draftPlacements(
 	 */
 	let band = 0;
 	const spanDown = (from = 0): IRect => {
-		let minX = Infinity;
-		let minY = Infinity;
-		let maxX = -Infinity;
-		let maxY = -Infinity;
+		const box = emptyRect();
 		for (let i = from; i < down.length; i += 1) {
 			const r = down[i]!.rect;
-			if (r.minX < minX) minX = r.minX;
-			if (r.minY < minY) minY = r.minY;
-			if (r.maxX > maxX) maxX = r.maxX;
-			if (r.maxY > maxY) maxY = r.maxY;
+			growRect(box, r.minX, r.minY, r.maxX, r.maxY);
 		}
-		return { minX, minY, maxX, maxY };
+		return box;
 	};
 	const apart = (component: SchematicComponent): IPoint => {
 		component.x = 0;

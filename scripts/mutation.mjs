@@ -352,8 +352,8 @@ const mutants = [
 	{
 		name: "formatted decimals carry no trailing zeros",
 		file: "src/geom.ts",
-		from: "while (d.endsWith('0')) d = d.slice(0, -1);",
-		to: "",
+		from: "return value === 0 ? '0' : String(value / UNIT);",
+		to: "return value === 0 ? '0' : (value / UNIT).toFixed(3);",
 		tests: ["tests/geom.test.ts"]
 	},
 	{
@@ -541,7 +541,7 @@ const mutants = [
 	{
 		name: "equal-key drafts are ordered by their endpoints, not by source order",
 		file: "src/route.ts",
-		from: "\t\t\t(a.sig > b.sig ? 1 : a.sig < b.sig ? -1 : 0) ||\n",
+		from: "\t\t\t(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -611,7 +611,7 @@ const mutants = [
 	{
 		name: "a splitter's tap is its first output",
 		file: "src/symbols/logic.ts",
-		from: "if (c.kind === 'bus' && name === 'tap') return pts.find((e) => e.id === right[0]);",
+		from: "if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);",
 		to: "if (c.kind === 'bus' && name === 'tap') return undefined;",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/parser.test.ts"]
 	},
@@ -765,7 +765,7 @@ const mutants = [
 	{
 		name: "a measured sheet holds its wire labels",
 		file: "src/layout.ts",
-		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst mid = connectionLabelPoint(route);\n\t\t\tconst lb = labelRectAt(cn, { x: toMilli(mid.x), y: toMilli(mid.y) })!;\n\t\t\tnote(lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
+		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst mid = connectionLabelPoint(route);\n\t\t\tconst lb = labelRectAt(cn, { x: toMilli(mid.x), y: toMilli(mid.y) })!;\n\t\t\tgrowRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
 		to: "\t\tvoid cn;",
 		tests: ["tests/auto-canvas.test.ts"]
 	},
@@ -849,8 +849,8 @@ const mutants = [
 	{
 		name: "a junction its net's copper already runs through joins the tree there",
 		file: "src/route.ts",
-		from: "\t\t\t\t\t\tconnected.add(pointKey(end.point));",
-		to: "\t\t\t\t\t\tvoid end;",
+		from: "\t\t\t\tfor (let at = 1; at < path.length; at += 1) walkSeg(meetIdx, pts, path[at - 1]!, path[at]!, markConn);",
+		to: "\t\t\t\tvoid meetIdx;",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{

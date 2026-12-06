@@ -1,4 +1,5 @@
 /** One-pass compiler facade for hosts that do not need the parser and renderer separately. */
+import { epKey } from './geom.js';
 import type { SchematicRoutingReport } from './layout.js';
 import { resolveSchematicLimits } from './limits.js';
 import { assertParsedSchematicDocument, parseSchematic } from './parser.js';
@@ -86,8 +87,8 @@ export function schematicSourceMap(document: SchematicDocument): SchematicSource
 	return {
 		nodes: document.components.map((c) => ({ id: c.id, line: c.line })),
 		wires: document.connections.map((c) => ({
-			source: `${c.from.componentId}.${c.from.port}`,
-			target: `${c.to.componentId}.${c.to.port}`,
+			source: epKey(c.from),
+			target: epKey(c.to),
 			line: c.line,
 			...(c.netId === undefined ? {} : { netId: c.netId })
 		}))

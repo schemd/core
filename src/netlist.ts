@@ -12,6 +12,7 @@
  *
  * @packageDocumentation
  */
+import { epKey } from './geom.js';
 import { enumerateComponentPorts } from './layout.js';
 import type { SchematicComponent, SchematicDocument, SchematicSignalKind } from './types.js';
 
@@ -138,7 +139,6 @@ export const SCHEMATIC_RULES: Readonly<
  */
 const RAIL_TERMINALS: Readonly<Record<string, string>> = { source: 'positive', power: 'in', ground: 'in' };
 const DRIVER_PORT = /^(?:out|q)(?:\d+)?$/;
-const tk = (t: NetlistTerminal): string => `${t.componentId}.${t.port}`;
 
 export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 	const nodes: NetlistNode[] = document.components.map((c: SchematicComponent) => ({
@@ -168,7 +168,7 @@ export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 		if (e.width !== undefined) net.widths.add(e.width);
 		net.lines.push(e.line);
 		for (const t of [e.from, e.to]) {
-			const k = tk(t);
+			const k = epKey(t);
 			if (!net.seen.has(k)) {
 				net.seen.add(k);
 				net.terminals.push(t);
@@ -204,7 +204,7 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 		if (net.widths.length > 1) emit('width-mismatch', `Net ${subject} declares widths ${[...net.widths].sort((a, b) => a - b).join(' and ')}.`, [subject], line);
 		if (net.signalKinds.length > 1) emit('domain-mismatch', `Net ${subject} mixes the ${[...net.signalKinds].sort().join(' and ')} domains.`, [subject], line);
 		if (net.signalKinds.some((d) => d === 'digital' || d === 'classical')) {
-			const drivers = net.terminals.filter((t) => DRIVER_PORT.test(t.port)).map(tk);
+			const drivers = net.terminals.filter((t) => DRIVER_PORT.test(t.port)).map(epKey);
 			if (drivers.length > 1) emit('multiple-drivers', `Net ${subject} is driven by ${drivers.join(', ')}.`, drivers, line);
 		}
 	}
@@ -223,8 +223,8 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 		const b = e.to.componentId;
 		connected.add(a).add(b);
 		parent.set(find(a), find(b));
-		const fk = tk(e.from);
-		const ek = tk(e.to);
+		const fk = epKey(e.from);
+		const ek = epKey(e.to);
 		const key = fk < ek ? `${fk}|${ek}` : `${ek}|${fk}`;
 		const first = seenEdges.get(key);
 		if (first === undefined) seenEdges.set(key, e.line);

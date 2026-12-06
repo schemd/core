@@ -1,5 +1,5 @@
 import { fail } from './limits.js';
-import { fromMilli, roundDiv, toMilli } from './geom.js';
+import { epKey, fromMilli, indexById, roundDiv, toMilli } from './geom.js';
 import { distributed } from './symbols/common.js';
 import { definition, resolvePlaced } from './symbols/index.js';
 import {
@@ -32,7 +32,7 @@ function arrival(c: SchematicComponent, port: string, connections: readonly Sche
 		if (far === undefined || far.componentId === c.id || pending.has(far.componentId)) continue;
 		const pt = resolvePlaced(byId.get(far.componentId)!, far.port)!.point;
 		const dx = Math.abs(pt.x - cx);
-		const key = `${far.componentId}.${far.port}`;
+		const key = epKey(far);
 		if (dx < bestDx || (dx === bestDx && (pt.y < bestY || (pt.y === bestY && key < bestKey)))) {
 			bestDx = dx;
 			bestY = pt.y;
@@ -125,7 +125,7 @@ function fitRows(c: IcComponent | DigitalComponent, connections: readonly Schema
 
 export function fitComponents(components: readonly SchematicComponent[], connections: readonly SchematicConnection[], report: (error: unknown) => void): void {
 	if (!components.some(isFitted)) return;
-	const byId = new Map(components.map((c) => [c.id, c]));
+	const byId = indexById(components);
 	const order = components
 		.filter(isFitted)
 		.sort((a, b) => toMilli(a.x) - toMilli(b.x) || toMilli(a.y) - toMilli(b.y) || (a.id < b.id ? -1 : 1));

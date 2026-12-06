@@ -1,6 +1,7 @@
-import { fromMilli, parseMilli, unions } from './geom.js';
+import { epKey, fromMilli, parseMilli, unions } from './geom.js';
 import {
 	fail,
+	fmtCount,
 	normalizeSchematicBounds,
 	normalizeSchematicCanvas,
 	normalizeSchematicLabels,
@@ -8,13 +9,13 @@ import {
 	resolveSchematicLimits,
 	type SchematicResolvedLimits
 } from './limits.js';
-import { validateSchematicGeometry } from './layout.js';
+import { isUmlKind, validateSchematicGeometry } from './layout.js';
 import { draftPlacements } from './draft.js';
 import { fitComponents } from './fit.js';
 import { resolvePlacements, type PendingPlacement } from './placement.js';
 import { cacheParsedSchematic, isParsedSchematic } from './route-cache.js';
 import { canonicalName, KINDS } from './symbols/index.js';
-import { enumOption, includesValue } from './symbols/common.js';
+import { enumOption } from './symbols/common.js';
 import {
 	optionTokens,
 	parseAttributes,
@@ -26,11 +27,9 @@ import {
 	type Token
 } from './syntax.js';
 import {
-	COMPONENT_KINDS,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
 	SchematicSyntaxError,
-	UML_COMPONENT_KINDS,
 	type SchematicBounds,
 	type SchematicComponent,
 	type SchematicConnection,
@@ -176,7 +175,7 @@ function elaborate(
 			if (open !== undefined) {
 				fail(`Subcircuit ${name} is declared inside subcircuit ${open.name}; close ${open.name} with } first. Definitions do not nest, though instances may.`, source.line);
 			}
-			if (includesValue(COMPONENT_KINDS, name)) fail(`Subcircuit ${name} would shadow the built-in ${name} component; choose another name.`, source.line);
+			if (Object.hasOwn(KINDS, name)) fail(`Subcircuit ${name} would shadow the built-in ${name} component; choose another name.`, source.line);
 			const existing = definitions.get(name);
 			if (existing !== undefined) fail(`Subcircuit ${name} is already declared on line ${existing.line}.`, source.line);
 			open = { name, line: source.line, parameters: parameters(h[2], source.line, false), body: [] };
@@ -247,7 +246,7 @@ function elaborate(
 			characters += text.length + prefix.length;
 			if (characters > budget) {
 				fail(
-					`Expanding subcircuits produces more than the ${budget.toLocaleString('en-US')} character source limit; place fewer instances, or raise limits.sourceCharacters.`,
+					`Expanding subcircuits produces more than the ${fmtCount(budget)} character source limit; place fewer instances, or raise limits.sourceCharacters.`,
 					source.line,
 					undefined,
 					'limit'
@@ -396,8 +395,8 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 function resolveTrunks(connections: readonly SchematicConnection[], reporter: Reporter): void {
 	const wired = new Set<string>();
 	for (const c of connections) {
-		const from = `${c.from.componentId}.${c.from.port}`;
-		const to = `${c.to.componentId}.${c.to.port}`;
+		const from = epKey(c.from);
+		const to = epKey(c.to);
 		if (c.trunk !== undefined) {
 			const fail = (msg: string) => reporter.err(msg, c.line, undefined, 'topology');
 			if (c.relation !== 'signal' || c.curve !== 'ortho') {
@@ -442,7 +441,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	const normalized = normalizeFence(fence);
 	const limits = normalized.limits;
 	if (source.length > limits.sourceCharacters) {
-		fail(`Schematic source exceeds the ${limits.sourceCharacters.toLocaleString('en-US')} character limit.`, undefined, undefined, 'limit');
+		fail(`Schematic source exceeds the ${fmtCount(limits.sourceCharacters)} character limit.`, undefined, undefined, 'limit');
 	}
 	const rawText = source.includes('\r') ? source.replace(/\r\n?/g, '\n') : source;
 	const rawLines = rawText.split('\n');
@@ -492,7 +491,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 		if (syntax.form === 'connection') {
 			if (connections.length >= limits.connections) {
-				reporter.err(`Schematic exceeds the ${limits.connections.toLocaleString('en-US')} connection limit.`, lineNum, undefined, 'limit');
+				reporter.err(`Schematic exceeds the ${fmtCount(limits.connections)} connection limit.`, lineNum, undefined, 'limit');
 				break;
 			}
 			try {
@@ -524,7 +523,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			continue;
 		}
 		if (components.length >= limits.components) {
-			reporter.err(`Schematic exceeds the ${limits.components.toLocaleString('en-US')} component limit.`, lineNum, undefined, 'limit');
+			reporter.err(`Schematic exceeds the ${fmtCount(limits.components)} component limit.`, lineNum, undefined, 'limit');
 			break;
 		}
 		const id = prefix + syntax.id.text;
@@ -534,16 +533,18 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 		let component: SchematicComponent;
 		try {
-			const kind = syntax.kind.text.toLowerCase();
+			const rawKind = syntax.kind.text;
+			const kind = KINDS[rawKind] !== undefined ? rawKind : rawKind.toLowerCase();
 			const def = KINDS[kind];
 			if (def === undefined) {
-				fail(`Unsupported component kind ${syntax.kind.text}.`, lineNum, span(line, syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
+				fail(`Unsupported component kind ${rawKind}.`, lineNum, span(line, syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
 			}
 			const x = syntax.form === 'absolute' ? coord(syntax.x.text, dx) : 0;
 			const y = syntax.form === 'absolute' ? coord(syntax.y.text, dy) : 0;
 			const label = syntax.label?.text ?? '';
 			const tailRaw = syntax.tail.text;
-			const ck = kind !== 'ic' && !includesValue(UML_COMPONENT_KINDS, kind) ? `${kind}\0${tailRaw}` : '';
+			const uml = isUmlKind(kind);
+			const ck = kind !== 'ic' && !uml ? `${kind}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
 			if (hit !== undefined) {
 				component = { ...hit, id, label, x, y, line: lineNum } as SchematicComponent;
@@ -557,7 +558,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					attrs.delete(k);
 					return v;
 				};
-				const isNonUml = attrs.size > 0 && !includesValue(UML_COMPONENT_KINDS, kind);
+				const isNonUml = attrs.size > 0 && !uml;
 				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
 				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, attrs, lineNum);
@@ -661,7 +662,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			cn.from.port = checkEnd(cn.from, false);
 			cn.to.port = checkEnd(cn.to, true);
 			if (cn.from.componentId === cn.to.componentId && cn.from.port === cn.to.port) {
-				fail(`${cn.from.componentId}.${cn.from.port} cannot connect to itself; a connection needs two distinct terminals.`, cn.line, undefined, 'reference');
+				fail(`${epKey(cn.from)} cannot connect to itself; a connection needs two distinct terminals.`, cn.line, undefined, 'reference');
 			}
 			const sw = endpointWidth(cn.from, byId);
 			const tw = endpointWidth(cn.to, byId);

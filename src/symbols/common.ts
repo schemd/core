@@ -125,3 +125,9 @@ export function indexed(name: string, inputs: number, outputs: number): { output
 }
 
 export const byName = (ports: readonly LocalPort[], name: string): LocalPort | undefined => ports.find((e) => e.id === name);
+
+export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4): string =>
+	`<text ${colorAttributes(color, 'schematic-gate-symbol')} stroke="none" x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
+
+export const mapKinds = (keys: readonly string[], def: KindDef<never>): Record<string, KindDef<never>> =>
+	Object.fromEntries(keys.map((k) => [k, def]));

@@ -4,13 +4,15 @@ import {
 	ADDER_TYPES,
 	BUFFER_TYPES,
 	BUS_TYPES,
+	CLASSICAL_GATE_KINDS,
+	DIGITAL_COMPONENT_KINDS,
 	FLIPFLOP_TYPES,
 	LOGIC_STATES,
 	MUX_TYPES,
 	type ClassicalGateComponent,
 	type DigitalComponent
 } from '../types.js';
-import { C, colorAttributes, count, distributed, enumOption, fit, indexed, n, only, orientation, P, R, T, u, width, type KindDef, type LocalPort } from './common.js';
+import { byName, C, count, distributed, enumOption, fit, gateLabel, indexed, mapKinds, n, only, orientation, P, R, T, u, width, type KindDef, type LocalPort } from './common.js';
 
 export const gateHeight = (c: ClassicalGateComponent): number => Math.max(48, Math.max(c.inputs, c.outputs) * 16);
 
@@ -213,14 +215,12 @@ const digital: KindDef<DigitalComponent> = {
 	ports: digitalPorts,
 	resolve(c, name) {
 		const pts = digitalPorts(c);
-		const exact = pts.find((e) => e.id === name);
+		const exact = byName(pts, name);
 		if (exact !== undefined) return exact;
 		const { left, right } = digitalSides(c);
-		if (c.kind === 'bus' && name === 'tap') return pts.find((e) => e.id === right[0]);
+		if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);
 		const t = indexed(name, left.length, right.length);
-		if (t === undefined) return undefined;
-		const id = (t.output ? right : left)[t.index];
-		return pts.find((e) => e.id === id);
+		return t === undefined ? undefined : byName(pts, (t.output ? right : left)[t.index]!);
 	},
 	draw(c, p) {
 		if (c.kind === 'buffer') {
@@ -252,14 +252,13 @@ const digital: KindDef<DigitalComponent> = {
 							: c.kind === 'flipflop' || c.kind === 'bus'
 								? String(c.variant).toUpperCase()
 								: DIGITAL_LABELS[c.kind]!;
-		return val === '' ? '' : `<text ${colorAttributes(c.color, 'schematic-gate-symbol')} stroke="none" x="0" y="4" text-anchor="middle" font-size="11">${val}</text>`;
+		return val === '' ? '' : gateLabel(c.color, val);
 	},
 	symbol: (c) =>
 		`digital-${c.kind}-${c.variant ?? ''}-${c.inputs}-${c.outputs}-${c.bodyWidth}-${c.bodyHeight}${c.rows === undefined ? '' : `-${c.rows.left.join('_')}-${c.rows.right.join('_')}`}`
 };
 
 export const LOGIC_KINDS: Readonly<Record<string, KindDef<never>>> = {
-	nand: gate, nor: gate, xor: gate, xnor: gate, and: gate, or: gate, not: gate,
-	buffer: digital, logic: digital, clock: digital, flipflop: digital, mux: digital, encoder: digital,
-	decoder: digital, register: digital, counter: digital, adder: digital, comparator: digital, bus: digital
-} as unknown as Readonly<Record<string, KindDef<never>>>;
+	...mapKinds(CLASSICAL_GATE_KINDS, gate as unknown as KindDef<never>),
+	...mapKinds(DIGITAL_COMPONENT_KINDS, digital as unknown as KindDef<never>)
+};

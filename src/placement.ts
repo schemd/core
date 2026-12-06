@@ -1,5 +1,6 @@
-import { append, fromMilli, parseMilli, toMilli, type IRect } from './geom.js';
+import { append, fromMilli, indexById, parseMilli, toMilli, type IRect } from './geom.js';
 import { componentExtent } from './layout.js';
+import { fmtCount } from './limits.js';
 import { canonicalName, resolvePlaced } from './symbols/index.js';
 import { SchematicSyntaxError, type SchematicComponent, type SchematicPlacementRelation, type SchematicPoint } from './types.js';
 
@@ -37,7 +38,7 @@ export function resolvePlacements(
 	report?: (error: SchematicSyntaxError) => void,
 	failedDeclarations?: ReadonlySet<string>
 ): readonly SchematicPlacement[] {
-	const byId = new Map(components.map((c) => [c.id, c]));
+	const byId = indexById(components);
 	const pendingById = new Map(pending.map((e) => [e.component.id, e]));
 	const failed = new Set<string>();
 	const fail = (entry: PendingPlacement, msg: string, idx?: number): void => {
@@ -139,7 +140,7 @@ export function resolvePlacements(
 			chain = Math.max(chain, (depth.get(rel.ref) ?? 0) + 1);
 		}
 		if (chain > placementDepth) {
-			fail(entry, `${c.id} sits ${chain} placements deep, past the ${placementDepth.toLocaleString('en-US')} chain budget. Anchor one component in the chain with at (x, y).`);
+			fail(entry, `${c.id} sits ${chain} placements deep, past the ${fmtCount(placementDepth)} chain budget. Anchor one component in the chain with at (x, y).`);
 			abandon(id);
 			continue;
 		}

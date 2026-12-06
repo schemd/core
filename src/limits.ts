@@ -15,6 +15,8 @@ import {
 	type SchematicLabelMode
 } from './types.js';
 
+export const fmtCount = (n: number): string => n.toLocaleString('en-US');
+
 export function fail(
 	message: string,
 	line?: number,
@@ -101,7 +103,7 @@ export function normalizeSchematicBounds(
 		height > MAX_SCHEMATIC_BOUND
 	) {
 		fail(
-			`${subject} bounds must be integers from ${MIN_SCHEMATIC_BOUND} through ${MAX_SCHEMATIC_BOUND.toLocaleString('en-US')}.`
+			`${subject} bounds must be integers from ${MIN_SCHEMATIC_BOUND} through ${fmtCount(MAX_SCHEMATIC_BOUND)}.`
 		);
 	}
 	return { width, height };

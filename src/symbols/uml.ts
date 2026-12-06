@@ -10,7 +10,7 @@ import {
 	type UmlSizedComponent,
 	type UmlStateComponent
 } from '../types.js';
-import { C, enumOption, only, P, R, T, u, type CommonFields, type KindDef, type LocalPort } from './common.js';
+import { byName, C, enumOption, mapKinds, only, P, R, T, u, type CommonFields, type KindDef, type LocalPort } from './common.js';
 
 const ROW = 16;
 
@@ -197,7 +197,7 @@ const uml: KindDef<UmlComponent> = {
 		const pts = sides(c);
 		if (name === 'in') return { ...pts[0]!, id: 'in' };
 		if (name === 'out') return { ...pts[1]!, id: 'out' };
-		const exact = pts.find((e) => e.id === name);
+		const exact = byName(pts, name);
 		if (exact !== undefined || c.kind !== 'lifeline') return exact;
 		const m = /^(left|right)(\d+)$/.exec(name);
 		if (m === null) return undefined;
@@ -214,6 +214,4 @@ const uml: KindDef<UmlComponent> = {
 	}
 };
 
-export const UML_KINDS: Readonly<Record<string, KindDef<never>>> = Object.fromEntries(
-	UML_COMPONENT_KINDS.map((k) => [k, uml])
-) as unknown as Readonly<Record<string, KindDef<never>>>;
+export const UML_KINDS: Readonly<Record<string, KindDef<never>>> = mapKinds(UML_COMPONENT_KINDS, uml as unknown as KindDef<never>);

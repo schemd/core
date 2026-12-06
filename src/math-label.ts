@@ -184,21 +184,18 @@ for (
 const BOLD_FACTOR = 1.043;
 const SPECIAL_MATH = /[\\_^}{]/;
 
+const inRanges = (cp: number, r: readonly number[]): boolean => {
+	for (let i = 0; i < r.length; i += 2) if (cp >= r[i]! && cp <= r[i + 1]!) return true;
+	return false;
+};
+const ZERO_WIDTH = [0x300, 0x36f, 0x1ab0, 0x1aff, 0x1dc0, 0x1dff, 0xfe00, 0xfe0f, 0xfe20, 0xfe2f, 0x200d, 0x200d];
+const WIDE_CHAR = [0x1100, 0x115f, 0x2329, 0x232a, 0x2e80, 0xa4cf, 0xac00, 0xd7a3, 0xf900, 0xfaff, 0xfe10, 0xfe6f, 0xff00, 0xff60, 0x1f300, 0x1faff];
+
 function advance(ch: string, cp: number): number {
 	const sym = SYMBOL_ADVANCE[ch];
 	if (sym !== undefined) return sym / 100;
-	if (
-		(cp >= 0x0300 && cp <= 0x036f) ||
-		(cp >= 0x1ab0 && cp <= 0x1aff) ||
-		(cp >= 0x1dc0 && cp <= 0x1dff) ||
-		(cp >= 0xfe00 && cp <= 0xfe0f) ||
-		(cp >= 0xfe20 && cp <= 0xfe2f) ||
-		cp === 0x200d
-	) return 0;
-	if (
-		cp >= 0x1100 &&
-		(cp <= 0x115f || (cp >= 0x2329 && cp <= 0x232a) || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe10 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0x1f300 && cp <= 0x1faff))
-	) return 1;
+	if (inRanges(cp, ZERO_WIDTH)) return 0;
+	if (inRanges(cp, WIDE_CHAR)) return 1;
 	const base = ch.normalize('NFD').charCodeAt(0);
 	return base >= 32 && base < 127 ? (ASCII_ADV.charCodeAt(base - 32) - 24) / 100 : 0.56;
 }
