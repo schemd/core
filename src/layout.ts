@@ -34,6 +34,7 @@ import {
 	type SchematicConnection,
 	type SchematicDocument,
 	type SchematicFence,
+	type SchematicLabelMode,
 	type SchematicOrientation,
 	type SchematicPoint,
 	type SchematicQuarterTurn,
@@ -164,58 +165,88 @@ export function componentObstacleRectangle(component: SchematicComponent, cleara
 	return rectUnits(bodyRect(component, toMilli(clearance)));
 }
 
+export interface ResolvedComponentText {
+	readonly id: boolean;
+	readonly lb: boolean;
+	readonly x: number;
+	readonly dy: number;
+	readonly ly: number;
+	readonly iw: number;
+	readonly lw: number;
+	readonly a?: 'start' | 'end';
+}
+
+export function componentTextLayout(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false): ResolvedComponentText {
+	const mode = c.labels ?? defaultLabels;
+	const id = mode === 'both' || mode === 'id';
+	const lb = c.label !== '' && (mode === 'both' || mode === 'value');
+	const iw = id ? mathLabelTextWidthAt(c.id, TEXT_SIZE) : 0;
+	const lw = lb ? mathLabelTextWidthAt(c.label, TEXT_SIZE) : 0;
+	const pos = c.labelPos ?? 'auto';
+	const [hwM, hhM] = halfExtents(c);
+	const hh = fromMilli(hhM);
+	if (pos === 'auto') {
+		return !centred && c.kind === 'junction'
+			? { id, lb, x: 10, dy: -27, ly: -10, iw, lw, a: 'start' }
+			: { id, lb, x: 0, dy: -hh - 10, ly: hh + 19, iw, lw };
+	}
+	const both = id && lb;
+	if (pos === 'top' || pos === 'bottom') {
+		const top = pos === 'top';
+		const base = top ? -hh - 10 : hh + 19;
+		return { id, lb, x: 0, dy: top && both ? base - 17 : base, ly: !top && both ? base + 17 : base, iw, lw };
+	}
+	const left = pos === 'left';
+	return { id, lb, x: (left ? -1 : 1) * (fromMilli(hwM) + 8), dy: both ? -4 : 4, ly: both ? 13 : 4, iw, lw, a: left ? 'end' : 'start' };
+}
+
 export function componentTextAnchors(component: SchematicComponent, centred = false): ComponentTextAnchors {
-	const j = !centred && component.kind === 'junction';
-	const hh = j ? 0 : fromMilli(halfExtents(component)[1]);
-	return {
-		designatorY: j ? -27 : -hh - 10,
-		labelY: j ? -10 : hh + 19,
-		designatorWidth: mathLabelTextWidthAt(component.id, TEXT_SIZE),
-		labelWidth: mathLabelTextWidthAt(component.label, TEXT_SIZE),
-		...(j ? { textX: 10 } : {})
+	const t = componentTextLayout(component, 'both', centred);
+	return t.x === 0
+		? { designatorY: t.dy, labelY: t.ly, designatorWidth: t.iw, labelWidth: t.lw }
+		: { designatorY: t.dy, labelY: t.ly, designatorWidth: t.iw, labelWidth: t.lw, textX: t.x };
+}
+
+export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false): readonly IRect[] {
+	if (UML.has(c.kind)) return [];
+	const t = componentTextLayout(c, defaultLabels, centred);
+	if (!t.id && !t.lb) return [];
+	const row = (w: number, base: number): IRect => {
+		const left = c.x + t.x - (t.a === 'start' ? 0 : t.a === 'end' ? w : w / 2);
+		return {
+			minX: toMilli(left - TEXT_HORIZONTAL_GUTTER),
+			minY: toMilli(c.y + base - TEXT_ASCENT_GUTTER),
+			maxX: toMilli(left + w + TEXT_HORIZONTAL_GUTTER),
+			maxY: toMilli(c.y + base + TEXT_DESCENT_GUTTER)
+		};
 	};
+	const out: IRect[] = [];
+	if (t.id) out.push(row(t.iw, t.dy));
+	if (t.lb) out.push(row(t.lw, t.ly));
+	return out;
 }
 
-export function labelRects(component: SchematicComponent): readonly IRect[] {
-	if (UML.has(component.kind)) return [];
-	const a = componentTextAnchors(component);
-	const x = component.x;
-	const y = component.y;
-	const start = a.textX;
-	const row = (w: number, base: number): IRect => ({
-		minX: toMilli((start === undefined ? x - w / 2 : x + start) - TEXT_HORIZONTAL_GUTTER),
-		minY: toMilli(y + base - TEXT_ASCENT_GUTTER),
-		maxX: toMilli((start === undefined ? x + w / 2 : x + start + w) + TEXT_HORIZONTAL_GUTTER),
-		maxY: toMilli(y + base + TEXT_DESCENT_GUTTER)
-	});
-	const d = row(a.designatorWidth, a.designatorY);
-	return component.label === '' ? [d] : [d, row(a.labelWidth, a.labelY)];
-}
-
-export function componentExtent(component: SchematicComponent, centred = false): IRect {
-	const [w, h] = halfExtents(component);
-	const x = toMilli(component.x);
-	const y = toMilli(component.y);
+export function componentExtent(c: SchematicComponent, centred = false, defaultLabels: SchematicLabelMode = 'both'): IRect {
+	const [w, h] = halfExtents(c);
+	const x = toMilli(c.x);
+	const y = toMilli(c.y);
 	let minX = x - w;
 	let minY = y - h;
 	let maxX = x + w;
 	let maxY = y + h;
-	if (!UML.has(component.kind)) {
-		const a = componentTextAnchors(component, centred);
-		const half = Math.max(w, toMilli(Math.max(a.designatorWidth, a.labelWidth) / 2 + TEXT_HORIZONTAL_GUTTER));
-		minX = x - half;
-		maxX = x + half;
-		minY = Math.min(minY, y + toMilli(a.designatorY - TEXT_ASCENT_GUTTER));
-		maxY = Math.max(maxY, y + toMilli(a.labelY + TEXT_DESCENT_GUTTER));
-		if (a.textX !== undefined) {
-			for (const t of labelRects(component)) {
-				minX = Math.min(minX, t.minX);
-				maxX = Math.max(maxX, t.maxX);
-			}
+	if (!UML.has(c.kind)) {
+		for (const t of labelRects(c, defaultLabels, centred)) {
+			if (t.minX < minX) minX = t.minX;
+			if (t.minY < minY) minY = t.minY;
+			if (t.maxX > maxX) maxX = t.maxX;
+			if (t.maxY > maxY) maxY = t.maxY;
+		}
+		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || c.kind !== 'junction')) {
+			maxY = Math.max(maxY, y + h + toMilli(19 + TEXT_DESCENT_GUTTER));
 		}
 	}
 	const r = PORT_HOTSPOT_RADIUS * 1000;
-	for (const p of placedPorts(component)) {
+	for (const p of placedPorts(c)) {
 		if (p.point.x - r < minX) minX = p.point.x - r;
 		if (p.point.y - r < minY) minY = p.point.y - r;
 		if (p.point.x + r > maxX) maxX = p.point.x + r;
@@ -406,7 +437,8 @@ export function routeSchematicConnections(
 	components: ReadonlyMap<string, SchematicComponent>,
 	bounds?: SchematicBounds,
 	wireCrossings: number = SCHEMATIC_LIMITS.wireCrossings,
-	routingAttempts: number = SCHEMATIC_LIMITS.routingAttempts
+	routingAttempts: number = SCHEMATIC_LIMITS.routingAttempts,
+	defaultLabels: SchematicLabelMode = 'both'
 ): { readonly routes: readonly RoutedConnection[]; readonly report: SchematicRoutingReport } {
 	if (connections.length === 0) return { routes: [], report: EMPTY_REPORT };
 
@@ -445,7 +477,7 @@ export function routeSchematicConnections(
 		const bEntry = { owner: c.id, rect: body };
 		solid.add(bEntry, body);
 		occupied.add(bEntry, body);
-		for (const rect of labelRects(c)) {
+		for (const rect of labelRects(c, defaultLabels)) {
 			obstacles.push({ owner: i, kind: 'label', rect: inflate(rect, TEXT_WIRE_CLEARANCE) });
 			occupied.add({ owner: c.id, rect }, rect);
 		}
@@ -581,7 +613,7 @@ export function routeSchematicConnections(
 		};
 		const orig = esc;
 		if (placed.normal.x === 0) {
-			for (const t of labelRects(comp)) {
+			for (const t of labelRects(comp, defaultLabels)) {
 				const r = inflate(t, TEXT_WIRE_CLEARANCE);
 				if (esc.x <= r.minX || esc.x >= r.maxX) continue;
 				if (placed.normal.y < 0 && r.minY < esc.y && r.maxY > esc.y - clearance) esc = { x: esc.x, y: r.minY };
@@ -896,10 +928,10 @@ export const SCHEMATIC_SHEET_MARGIN = 24;
 
 const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number): boolean => {
 	const maxText = Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
-	return c.kind !== 'junction' && c.kind !== 'ic' && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
+	return c.kind !== 'junction' && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
 };
 
-function measureSheet(document: SchematicDocument, routes: readonly RoutedConnection[], rects: readonly IRect[]): SchematicSheet {
+function measureSheet(document: SchematicDocument, routes: readonly RoutedConnection[], rects: readonly IRect[], defaultLabels: SchematicLabelMode): SchematicSheet {
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
@@ -914,7 +946,7 @@ function measureSheet(document: SchematicDocument, routes: readonly RoutedConnec
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
 		if (insideBox(c, rects[i]!, minX, minY, maxX, maxY)) continue;
-		const ext = componentExtent(c);
+		const ext = componentExtent(c, false, defaultLabels);
 		note(ext.minX, ext.minY, ext.maxX, ext.maxY);
 	}
 	for (let i = 0; i < routes.length; i += 1) {
@@ -981,6 +1013,7 @@ export function validateSchematicGeometry(
 		active.push(cur);
 	}
 	const bounds = fence.bounds ?? 'auto';
+	const defaultLabels = fence.labels ?? 'both';
 	const limits = resolveSchematicLimits(fence.limits);
 	const route = () =>
 		routedConnections !== undefined
@@ -992,18 +1025,19 @@ export function validateSchematicGeometry(
 						new Map(document.components.map((c) => [c.id, c])),
 						bounds === 'auto' ? undefined : bounds,
 						limits.wireCrossings,
-						limits.routingAttempts
+						limits.routingAttempts,
+						defaultLabels
 					);
 	if (bounds === 'auto') {
 		const routed = route();
-		return { ...routed, sheet: measureSheet(document, routed.routes, rects) };
+		return { ...routed, sheet: measureSheet(document, routed.routes, rects, defaultLabels) };
 	}
 	const width = toMilli(bounds.width);
 	const height = toMilli(bounds.height);
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
 		if (insideBox(c, rects[i]!, 0, 0, width, height)) continue;
-		const ext = componentExtent(c);
+		const ext = componentExtent(c, false, defaultLabels);
 		if (ext.minX >= 0 && ext.minY >= 0 && ext.maxX <= width && ext.maxY <= height) continue;
 		const x = toMilli(c.x);
 		const y = toMilli(c.y);

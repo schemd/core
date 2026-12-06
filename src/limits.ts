@@ -7,7 +7,13 @@
  *
  * @packageDocumentation
  */
-import { SchematicSyntaxError, type SchematicBounds, type SchematicDiagnosticCode } from './types.js';
+import {
+	SCHEMATIC_LABEL_MODES,
+	SchematicSyntaxError,
+	type SchematicBounds,
+	type SchematicDiagnosticCode,
+	type SchematicLabelMode
+} from './types.js';
 
 export function fail(
 	message: string,
@@ -134,6 +140,15 @@ export function normalizeSchematicTitle(value: unknown, subject: string): string
 		);
 	}
 	return value;
+}
+
+/** Validate a fence- or render-level component label visibility mode. */
+export function normalizeSchematicLabels(raw: unknown, subject: string): SchematicLabelMode {
+	if (raw === undefined) return 'both';
+	if (typeof raw !== 'string' || !(SCHEMATIC_LABEL_MODES as readonly string[]).includes(raw)) {
+		fail(`${subject} labels must be one of: ${SCHEMATIC_LABEL_MODES.join(', ')}.`);
+	}
+	return raw as SchematicLabelMode;
 }
 
 /** Every budget resolved to a number, ready to compare against. */

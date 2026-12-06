@@ -16,6 +16,8 @@ import {
 	POWER_TYPES,
 	PROTECTION_TYPES,
 	RESONATOR_TYPES,
+	SCHEMATIC_LABEL_MODES,
+	SCHEMATIC_LABEL_POSITIONS,
 	SCHEMATIC_ORIENTATIONS,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
@@ -80,6 +82,8 @@ export interface SchematicComponentSchema {
 }
 
 const orientation: SchematicEnumOption = { name: 'orientation', type: 'enum', values: SCHEMATIC_ORIENTATIONS, default: 'right' };
+const labelsOpt: SchematicEnumOption = { name: 'labels', type: 'enum', values: SCHEMATIC_LABEL_MODES, default: 'both' };
+const labelPosOpt: SchematicEnumOption = { name: 'label-pos', type: 'enum', values: SCHEMATIC_LABEL_POSITIONS, default: 'auto' };
 const fit: SchematicEnumOption = { name: 'fit', type: 'enum', values: ['wires'] };
 const FIT_CONFLICT = [['fit', 'orientation']] as const;
 const variant = (values: readonly string[], fallback: string): SchematicEnumOption => ({ name: 'type', type: 'enum', values, default: fallback });
@@ -99,7 +103,8 @@ const text = (name: string, minLength = 0, maxLength?: number): SchematicTextOpt
 
 const schemas: Partial<Record<ComponentKind, Omit<SchematicComponentSchema, 'kind'>>> = {};
 const define = (kinds: readonly string[], family: SchematicComponentFamily, options: readonly SchematicOptionSchema[], extra: Partial<SchematicComponentSchema> = {}) => {
-	for (const kind of kinds) schemas[kind as ComponentKind] = { family, options, ...extra };
+	const all = family === 'uml' ? options : [...options, labelsOpt, labelPosOpt];
+	for (const kind of kinds) schemas[kind as ComponentKind] = { family, options: all, ...extra };
 };
 
 define(['resistor'], 'electrical', [variant(['fixed', 'variable', 'rheostat', 'potentiometer', 'thermistor', 'ldr'], 'fixed'), orientation]);

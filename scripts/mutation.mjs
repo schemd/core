@@ -681,21 +681,21 @@ const mutants = [
 	{
 		name: "a junction's text sits beside its dot",
 		file: "src/layout.ts",
-		from: "\tconst j = !centred && component.kind === 'junction';",
-		to: "\tconst j = !centred && component.kind === 'nothing';",
+		from: "\t\treturn !centred && c.kind === 'junction'",
+		to: "\t\treturn !centred && c.kind === 'nothing'",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "text set beside a part starts at its anchor",
 		file: "src/renderer.ts",
-		from: "\t\t\tconst ts = isJunc ? ' style=\"text-anchor:start\"' : '';",
-		to: "\t\t\tconst ts = '';",
-		tests: ["tests/regressions.test.ts"]
+		from: "\t\t\t\tconst ts = t.a === undefined ? '' : ` style=\"text-anchor:${t.a}\"`;",
+		to: "\t\t\t\tconst ts = '';",
+		tests: ["tests/regressions.test.ts","tests/labels.test.ts"]
 	},
 	{
 		name: "a part's extent covers text set beside it",
 		file: "src/layout.ts",
-		from: "\t\t\t\tmaxX = Math.max(maxX, t.maxX);\n",
+		from: "\t\t\tif (t.maxX > maxX) maxX = t.maxX;\n",
 		to: "",
 		tests: ["tests/regressions.test.ts","tests/layout.test.ts","tests/topology.test.ts","tests/parser.test.ts"]
 	},
@@ -709,7 +709,7 @@ const mutants = [
 	{
 		name: "a ket closes with an angle bracket, not the command's text",
 		file: "src/math-label.ts",
-		from: "rangle: '⟩',",
+		from: "rangle ⟩ ",
 		to: "",
 		tests: ["tests/math-label.test.ts"]
 	},
@@ -968,8 +968,8 @@ const mutants = [
 	{
 		name: "a part without a label draws no label row",
 		file: "src/renderer.ts",
-		from: "${ts}>${id}</text>${lblHtml === '' ? '' :",
-		to: "${ts}>${id}</text>${false ? '' :",
+		from: "(t.lb ? `<text class=\"schematic-label\"",
+		to: "(true ? `<text class=\"schematic-label\"",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -982,8 +982,8 @@ const mutants = [
 	{
 		name: "wires need not keep clear of a label row that is not drawn",
 		file: "src/layout.ts",
-		from: "return component.label === '' ? [d] :",
-		to: "return false ? [d] :",
+		from: "\tif (t.lb) out.push(row(t.lw, t.ly));",
+		to: "\tout.push(row(t.lw, t.ly));",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -1041,6 +1041,62 @@ const mutants = [
 		from: "if (!byName.has(key)) err(`Option ${key} is not supported.`);",
 		to: "if (!byName.has(key)) throw new SchematicSyntaxError(`Option ${key} is not supported.`, 1);",
 		tests: ["tests/schema.test.ts"]
+	},
+	{
+		name: "a per-component labels option overrides the fence default",
+		file: "src/layout.ts",
+		from: "\tconst mode = c.labels ?? defaultLabels;",
+		to: "\tconst mode = defaultLabels;",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "hiding designators omits them from both rendering and layout",
+		file: "src/layout.ts",
+		from: "\tconst id = mode === 'both' || mode === 'id';",
+		to: "\tconst id = true;",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "label-pos=top stacks designator above the label",
+		file: "src/layout.ts",
+		from: "dy: top && both ? base - 17 : base",
+		to: "dy: base",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "label-pos=left places text to the left of the component body",
+		file: "src/layout.ts",
+		from: "x: (left ? -1 : 1) * (fromMilli(hwM) + 8)",
+		to: "x: fromMilli(hwM) + 8",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "changing fence labels invalidates cached geometry",
+		file: "src/route-cache.ts",
+		from: "${labels === 'both' ? '' : `|${labels}`}",
+		to: "",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "math spacing escapes expand to spaces",
+		file: "src/math-label.ts",
+		from: "if (next === ',' || next === ';' || next === ':' || next === ' ') return { text: ' ', end: index + 2 };",
+		to: "if (false) return { text: ' ', end: index + 2 };",
+		tests: ["tests/math-label.test.ts"]
+	},
+	{
+		name: "upright text commands strip their command name",
+		file: "src/math-label.ts",
+		from: "if (cmd === 'text' || cmd === 'mathrm' || cmd === 'rm') return { text: '', end };",
+		to: "if (false) return { text: '', end };",
+		tests: ["tests/math-label.test.ts"]
+	},
+	{
+		name: "Greek uppercase skips unassigned code point U+03A2",
+		file: "src/math-label.ts",
+		from: "if (i !== 17) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		to: "if (false) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		tests: ["tests/math-label.test.ts"]
 	}
 ];
 

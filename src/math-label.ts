@@ -17,11 +17,28 @@ interface MutableSeg {
 	baselineShiftEm?: number;
 }
 
-const MATH_SYMBOLS: Readonly<Record<string, string>> = {
-	alpha: 'α', beta: 'β', Delta: 'Δ', cdot: '·', infty: '∞', lambda: 'λ', langle: '⟨', le: '≤', ge: '≥',
-	mu: 'μ', neq: '≠', Omega: 'Ω', omega: 'ω', oplus: '⊕', phi: 'φ', pi: 'π', pm: '±', rangle: '⟩',
-	rightarrow: '→', sigma: 'σ', sqrt: '√', theta: 'θ', times: '×'
-};
+const MATH_SYMBOLS: Record<string, string> = {};
+for (
+	let g = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho varsigma sigma tau upsilon phi chi psi omega'.split(' '),
+		i = 0;
+	i < g.length;
+	i += 1
+) {
+	const name = g[i]!;
+	MATH_SYMBOLS[name] = String.fromCharCode(0x3b1 + i);
+	if (i !== 17) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);
+}
+for (
+	let p =
+		'varepsilon ε varphi φ ohm Ω cdot · times × div ÷ pm ± mp ∓ sqrt √ infty ∞ circ ∘ degree ° le ≤ leq ≤ ge ≥ geq ≥ ne ≠ neq ≠ approx ≈ propto ∝ equiv ≡ sim ∼ langle ⟨ rangle ⟩ oplus ⊕ otimes ⊗ dagger † angle ∠ parallel ∥ perp ⊥ partial ∂ nabla ∇ sum ∑ int ∫ prod ∏ neg ¬ land ∧ lor ∨ hbar ℏ ell ℓ to → rightarrow → leftarrow ← leftrightarrow ↔ Rightarrow ⇒ dots … ldots …'.split(
+			' '
+		),
+		i = 0;
+	i < p.length;
+	i += 2
+) {
+	MATH_SYMBOLS[p[i]!] = p[i + 1]!;
+}
 
 const PARSE_CACHE_LIMIT = 1024;
 const parsed = new Map<string, readonly MathLabelSegment[]>();
@@ -29,6 +46,7 @@ const parsed = new Map<string, readonly MathLabelSegment[]>();
 function commandAt(value: string, index: number): { readonly text: string; readonly end: number } {
 	const next = value[index + 1];
 	if (next === '\\' || next === '{' || next === '}' || next === '_' || next === '^') return { text: next, end: index + 2 };
+	if (next === ',' || next === ';' || next === ':' || next === ' ') return { text: ' ', end: index + 2 };
 	let end = index + 1;
 	while (end < value.length) {
 		const code = value.charCodeAt(end);
@@ -37,6 +55,7 @@ function commandAt(value: string, index: number): { readonly text: string; reado
 	}
 	if (end === index + 1) return { text: '\\', end };
 	const cmd = value.slice(index + 1, end);
+	if (cmd === 'text' || cmd === 'mathrm' || cmd === 'rm') return { text: '', end };
 	return { text: MATH_SYMBOLS[cmd] ?? `\\${cmd}`, end };
 }
 
@@ -99,29 +118,33 @@ export function parseMathLabel(value: string): readonly MathLabelSegment[] {
 				const kind: MathLabelSegmentKind = ch === '_' ? 'subscript' : 'superscript';
 				const fontScale = ctx.fontScale * 0.7;
 				const baselineShiftEm = ctx.baselineShiftEm + (ch === '_' ? 0.35 : -0.55) * ctx.fontScale;
-				if (value[i + 1] === '{') {
-					const close = matchingBraces.get(i + 1);
+				let next = i + 1;
+				let t = '';
+				if (value[next] === '\\') ({ text: t, end: next } = commandAt(value, next));
+				if (t === '' && value[next] === '{') {
+					const close = matchingBraces.get(next);
 					if (close !== undefined) {
 						contexts.push({ end: close, kind, fontScale, baselineShiftEm });
-						i += 2;
+						i = next + 1;
 						continue;
 					}
-					appendSegment(segments, ctx.kind, ch, ctx.fontScale, ctx.baselineShiftEm);
-					i += 1;
-					continue;
+					if (next === i + 1) {
+						appendSegment(segments, ctx.kind, ch, ctx.fontScale, ctx.baselineShiftEm);
+						i += 1;
+						continue;
+					}
 				}
-				let t: string;
-				if (value[i + 1] === '\\') ({ text: t, end: i } = commandAt(value, i + 1));
-				else {
-					t = String.fromCodePoint(value.codePointAt(i + 1)!);
-					i += 1 + t.length;
+				if (next === i + 1) {
+					t = String.fromCodePoint(value.codePointAt(next)!);
+					next += t.length;
 				}
-				appendSegment(segments, kind, t, fontScale, baselineShiftEm);
+				if (t !== '') appendSegment(segments, kind, t, fontScale, baselineShiftEm);
+				i = next;
 				continue;
 			}
 			if (ch === '\\') {
 				const cmd = commandAt(value, i);
-				appendSegment(segments, ctx.kind, cmd.text, ctx.fontScale, ctx.baselineShiftEm);
+				if (cmd.text !== '') appendSegment(segments, ctx.kind, cmd.text, ctx.fontScale, ctx.baselineShiftEm);
 				i = cmd.end;
 				continue;
 			}
@@ -150,9 +173,14 @@ export const MATH_LABEL_FONT_FAMILY = "Arial, Helvetica, 'Liberation Sans', Arim
 
 /* Printable ASCII (32..126) Arial advances in hundredths of an em, stored as charCode - 24. */
 const ASCII_ADV = '44<PPq[+99?R4944PPPPPPPPPP44RRRP~[[``[Uf`4J[Pk`f[f`[U`[v[[U444GP9PPJPP4PP..J.kPPPP9J4PJ`JJJ929R';
-const SYMBOL_ADVANCE: Readonly<Record<string, number>> = {
-	Δ: 67, '·': 33, '∞': 71, λ: 50, Ω: 75, ω: 78, φ: 65, π: 69, Σ: 62, '→': 100, σ: 62, '°': 40, '²': 33, '³': 33, '⊕': 72, '⟩': 37, '⟨': 37, '—': 100, '…': 100
-};
+const SYMBOL_ADVANCE: Record<string, number> = {};
+for (
+	let s = 'Δ[ΘfΛ[Π`ΣVΦgΨgΩc·9∞_λJτ@φYπ]σVωf°@∘@²9³9→|←|↔|⇒|⊕`⊗`⟨=⟩=—|…|∇_∑_∏_∫4∝_∠d∥@⊥\\', i = 0;
+	i < s.length;
+	i += 2
+) {
+	SYMBOL_ADVANCE[s[i]!] = s.charCodeAt(i + 1) - 24;
+}
 const BOLD_FACTOR = 1.043;
 const SPECIAL_MATH = /[\\_^}{]/;
 

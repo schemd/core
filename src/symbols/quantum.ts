@@ -124,11 +124,14 @@ const special: KindDef<QuantumSpecialComponent> = {
 	parse(kind, common, options, line) {
 		only(options, ['control', 'operator', 'controls', 'targets', 'wires', 'width', 'orientation', 'fit'], line);
 		if (options.has('fit') && !MULTI.has(kind)) fail(`Option fit is not supported for ${kind}; it lines up the rails of a gate that spans several qubits.`, line);
-		if (options.has('control') && kind !== 'control' && kind !== 'controlled') fail(`Option control is not supported for ${kind}.`, line);
-		if (options.has('operator') && kind !== 'controlled') fail(`Option operator is not supported for ${kind}.`, line);
+		const disallow = (k: string, ok: boolean) => {
+			if (options.has(k) && !ok) fail(`Option ${k} is not supported for ${kind}.`, line);
+		};
+		disallow('control', kind === 'control' || kind === 'controlled');
+		disallow('operator', kind === 'controlled');
 		if ((options.has('controls') || options.has('targets')) && !COUNTED.has(kind)) fail(`Control/target counts are not supported for ${kind}.`, line);
-		if (options.has('wires') && kind !== 'barrier' && kind !== 'delay') fail(`Option wires is not supported for ${kind}.`, line);
-		if (options.has('width') && kind !== 'classical-register') fail(`Option width is not supported for ${kind}.`, line);
+		disallow('wires', kind === 'barrier' || kind === 'delay');
+		disallow('width', kind === 'classical-register');
 		const controlType = enumOption(options.get('control'), 'positive', ['positive', 'negative', 'classical'] as const, 'control', line);
 		const ctrl = CONTROLLED.has(kind);
 		const comp: QuantumSpecialComponent = {

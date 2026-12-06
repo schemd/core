@@ -117,8 +117,16 @@ const BUDGETS = [
 		 * and `parseSchematic` reads both. A document that states its bounds and
 		 * every position skips both after one comparison each.
 		 */
-		maxGzipBytes: 46 * 1024,
-		maxBrotliBytes: 40 * 1024
+		/*
+		 * 47 KiB from 46, and 41 KiB brotli-11 from 40, for declarative label
+		 * control (fence-level `labels` + per-component `labels` and `label-pos`,
+		 * ~280 B br / ~330 B gz) and expanded built-in math (all 49 Greek letters,
+		 * 34 engineering/physics/quantum symbols, `\text`/`\mathrm`/`\rm`/spacing,
+		 * and 18 additional Arial glyph advances, ~375 B br / ~490 B gz). Measured:
+		 * 47,529 B gzip, 41,397 B brotli-11.
+		 */
+		maxGzipBytes: 47 * 1024,
+		maxBrotliBytes: 41 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -134,8 +142,11 @@ const BUDGETS = [
 		/* 49 KiB and 42.5 KiB brotli-11 for the measured sheet and draft
 		   placement above plus the four draft constants and the sheet margin
 		   (47,806 B to 49,662 B gzip, 41,511 B to 43,120 B brotli-11). */
-		maxGzipBytes: 49 * 1024,
-		maxBrotliBytes: 42.5 * 1024
+		/* 50 KiB and 43.5 KiB brotli-11 for the label control and expanded math
+		   features above plus `SCHEMATIC_LABEL_MODES` and `SCHEMATIC_LABEL_POSITIONS`
+		   exported from the package entry (50,785 B gzip, 44,313 B brotli-11). */
+		maxGzipBytes: 50 * 1024,
+		maxBrotliBytes: 43.5 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

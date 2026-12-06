@@ -1,12 +1,20 @@
 import { fromMilli, parseMilli, unions } from './geom.js';
-import { fail, normalizeSchematicBounds, normalizeSchematicCanvas, normalizeSchematicTitle, resolveSchematicLimits, type SchematicResolvedLimits } from './limits.js';
+import {
+	fail,
+	normalizeSchematicBounds,
+	normalizeSchematicCanvas,
+	normalizeSchematicLabels,
+	normalizeSchematicTitle,
+	resolveSchematicLimits,
+	type SchematicResolvedLimits
+} from './limits.js';
 import { validateSchematicGeometry } from './layout.js';
 import { draftPlacements } from './draft.js';
 import { fitComponents } from './fit.js';
 import { resolvePlacements, type PendingPlacement } from './placement.js';
 import { cacheParsedSchematic, isParsedSchematic } from './route-cache.js';
 import { canonicalName, KINDS } from './symbols/index.js';
-import { includesValue } from './symbols/common.js';
+import { enumOption, includesValue } from './symbols/common.js';
 import {
 	optionTokens,
 	parseAttributes,
@@ -19,6 +27,8 @@ import {
 } from './syntax.js';
 import {
 	COMPONENT_KINDS,
+	SCHEMATIC_LABEL_MODES,
+	SCHEMATIC_LABEL_POSITIONS,
 	SchematicSyntaxError,
 	UML_COMPONENT_KINDS,
 	type SchematicBounds,
@@ -28,6 +38,7 @@ import {
 	type SchematicDocument,
 	type SchematicEndpoint,
 	type SchematicFence,
+	type SchematicLabelMode,
 	type SchematicPlacementRelation,
 	type SchematicSignalKind,
 	type SchematicSourceDiagnostic
@@ -35,7 +46,7 @@ import {
 
 export { parseSchematicColor };
 
-const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?\s*$/i;
+const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?\s*$/i;
 const COMP_CACHE = new Map<string, SchematicComponent>();
 const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? Number(t) || 0 : fromMilli(parseMilli(t) + d));
 
@@ -78,6 +89,7 @@ export function assertParsedSchematicDocument(document: SchematicDocument): void
 
 interface NormalizedFence extends SchematicFence {
 	readonly bounds: SchematicBounds | 'auto';
+	readonly labels: SchematicLabelMode;
 	readonly limits: SchematicResolvedLimits;
 }
 
@@ -87,6 +99,7 @@ function normalizeFence(value: unknown): NormalizedFence {
 	return {
 		bounds: normalizeSchematicCanvas(c.bounds, 'Schematic'),
 		title: normalizeSchematicTitle(c.title, 'Schematic'),
+		labels: normalizeSchematicLabels(c.labels, 'Schematic'),
 		limits: resolveSchematicLimits(c.limits)
 	};
 }
@@ -97,10 +110,12 @@ export function parseSchematicFence(info: string | undefined, defaultTitle = 'En
 	if (match === null) {
 		fail('A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.');
 	}
-	return {
+	const fence: SchematicFence = {
 		bounds: match[1] === undefined ? 'auto' : normalizeSchematicBounds(Number(match[1]), Number(match[2]), 'Schematic'),
 		title: normalizeSchematicTitle(match[3] ?? defaultTitle, 'Schematic')
 	};
+	if (match[4] !== undefined) fence.labels = normalizeSchematicLabels(match[4], 'Schematic');
+	return fence;
 }
 
 interface SourceLine {
@@ -535,7 +550,19 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			} else {
 				const tail = splitDeclarationTail(tailRaw, lineNum, kind === 'ic');
 				const color = parseSchematicColor(tail.color === '' ? 'slate' : tail.color, lineNum);
-				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, parseAttributes(tail.options, lineNum), lineNum);
+				const attrs = parseAttributes(tail.options, lineNum);
+				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
+					if (!attrs.has(k)) return undefined;
+					const v = enumOption(attrs.get(k), vals[0]!, vals, k, lineNum);
+					attrs.delete(k);
+					return v;
+				};
+				const isNonUml = attrs.size > 0 && !includesValue(UML_COMPONENT_KINDS, kind);
+				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
+				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
+				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, attrs, lineNum);
+				if (labels !== undefined) component.labels = labels;
+				if (labelPos !== undefined) component.labelPos = labelPos;
 				if (ck !== '') {
 					if (COMP_CACHE.size >= 128) COMP_CACHE.clear();
 					COMP_CACHE.set(ck, { ...component });
@@ -677,7 +704,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		return undefined;
 	}
 	const parsed = freezeDocument(document);
-	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report);
+	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
 	return parsed;
 }
 

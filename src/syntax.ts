@@ -175,10 +175,10 @@ export function splitDeclarationTail(raw: string, line: number, allowMissingColo
 	return { color, options: src.slice(start + 1, end) };
 }
 
-const EMPTY_ATTRS: ReadonlyMap<string, string> = new Map();
+const EMPTY_ATTRS = new Map<string, string>();
 const ATTR_PAIR = /^([a-z][a-z0-9-]*)=(?:"([^"]*)"|([^\s"]\S*))$/;
 
-export function parseAttributes(raw: string | undefined, line: number): ReadonlyMap<string, string> {
+export function parseAttributes(raw: string | undefined, line: number): Map<string, string> {
 	if (raw === undefined) return EMPTY_ATTRS;
 	const attrs = new Map<string, string>();
 	const src = raw.trim();

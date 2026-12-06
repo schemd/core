@@ -1,18 +1,20 @@
 import { fmt, rotate } from './geom.js';
 import {
+	componentTextLayout,
 	connectionLabelPoint,
 	formatNumber as svgNumber,
 	isDigitalComponent,
 	isQuantumSpecial,
 	isUmlComponent,
 	PORT_HOTSPOT_RADIUS,
-	routeConnections,
 	validateSchematicGeometry,
 	type RoutedConnection
 } from './layout.js';
-import { fail,
+import {
+	fail,
 	MAX_SCHEMATIC_SVG_OUTPUT_BYTES,
 	normalizeSchematicCanvas,
+	normalizeSchematicLabels,
 	normalizeSchematicTitle,
 	resolveSchematicLimits,
 	type SchematicResolvedLimits
@@ -32,6 +34,7 @@ import {
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDocument,
+	type SchematicLabelMode,
 	type SchematicPoint,
 	type SchematicSemanticHook,
 	type SchematicSheet,
@@ -61,6 +64,7 @@ const INTERACTIVE_SVG_STYLES =
 interface NormalizedCompileOptions extends CompileSchematicOptions {
 	bounds: SchematicBounds | 'auto';
 	title: string;
+	labels: SchematicLabelMode;
 	mode: SchemdOutputMode;
 	semanticHookMask: number;
 	limits: SchematicResolvedLimits;
@@ -133,6 +137,7 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 	const c = value as Record<string, unknown>;
 	const bounds = normalizeSchematicCanvas(c.bounds, 'Render');
 	const title = normalizeSchematicTitle(c.title, 'Render');
+	const labels = normalizeSchematicLabels(c.labels, 'Render');
 	const idPrefix = c.idPrefix;
 	if (idPrefix !== undefined && (typeof idPrefix !== 'string' || idPrefix.length > 128)) {
 		fail('Render idPrefix must be a string of at most 128 characters.');
@@ -156,8 +161,8 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 	const limits = resolveSchematicLimits(c.limits);
 	const normalizedMode = (mode ?? 'default') as SchemdOutputMode;
 	return idPrefix === undefined
-		? { bounds, title, mode: normalizedMode, semanticHookMask: mask, limits }
-		: { bounds, title, idPrefix, mode: normalizedMode, semanticHookMask: mask, limits };
+		? { bounds, title, labels, mode: normalizedMode, semanticHookMask: mask, limits }
+		: { bounds, title, labels, idPrefix, mode: normalizedMode, semanticHookMask: mask, limits };
 }
 
 function stableHash(value: string): string {
@@ -314,20 +319,12 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	assertParsedSchematicDocument(document);
 	const norm = normalizeCompileOptions(options);
 	const canvas = norm.bounds;
-	const geometry =
-		parsedSchematicGeometry(document, canvas) ??
-		validateSchematicGeometry(
-			document,
-			norm,
-			canvas === 'auto'
-				? undefined
-				: routeConnections(document.connections, new Map(document.components.map((c) => [c.id, c])), canvas, norm.limits.wireCrossings)
-		);
+	const geometry = parsedSchematicGeometry(document, canvas, norm.labels) ?? validateSchematicGeometry(document, norm);
 	const routedConnections = geometry.routes;
 	const sheet = geometry.sheet;
 	const origin = sheet.x === 0 && sheet.y === 0 ? '' : ` x="${sheet.x}" y="${sheet.y}"`;
 	const sigHash = () =>
-		stableHash(`${canvas === 'auto' ? `${sheet.x},${sheet.y},` : ''}${sheet.width}x${sheet.height}:${norm.title}:${JSON.stringify(document)}`);
+		stableHash(`${canvas === 'auto' ? `${sheet.x},${sheet.y},` : ''}${sheet.width}x${sheet.height}:${norm.title}:${norm.labels === 'both' ? '' : `${norm.labels}:`}${JSON.stringify(document)}`);
 	const cand = (norm.idPrefix ?? `schematic-${sigHash()}`).replace(/[^A-Za-z0-9_-]/g, '-');
 	const safePrefix = /[A-Za-z0-9]/.test(cand) ? cand : `schematic-${sigHash()}`;
 	const titleId = `${safePrefix}-title`;
@@ -420,15 +417,15 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 		const inner = def.inner === undefined ? '' : chk(def.inner(c));
 		let extLabels = '';
 		if (!isUmlComponent(c)) {
-			const isJunc = c.kind === 'junction';
-			const hh = isJunc ? 0 : def.extents(c)[turn & 1 ? 0 : 1];
-			const dy = isJunc ? -27_000 : -hh - 10_000;
-			const ly = isJunc ? -10_000 : hh + 19_000;
-			const tx = isJunc ? 10 : 0;
-			const ts = isJunc ? ' style="text-anchor:start"' : '';
-			const lblHtml = c.label === '' ? '' : chk(renderMathLabelTspans(c.label));
-			const lbls = `<text class="schematic-designator" x="${tx}" y="${fmt(dy)}"${ts}>${id}</text>${lblHtml === '' ? '' : `<text class="schematic-label" x="${tx}" y="${fmt(ly)}"${ts}>${lblHtml}</text>`}`;
-			extLabels = styles ? lbls : `<g ${TEXT_PAINT} text-anchor="middle" font-size="12">${lbls}</g>`;
+			const t = componentTextLayout(c, norm.labels);
+			if (t.id || t.lb) {
+				const ts = t.a === undefined ? '' : ` style="text-anchor:${t.a}"`;
+				const x = svgNumber(t.x);
+				const lbls =
+					(t.id ? `<text class="schematic-designator" x="${x}" y="${svgNumber(t.dy)}"${ts}>${id}</text>` : '') +
+					(t.lb ? `<text class="schematic-label" x="${x}" y="${svgNumber(t.ly)}"${ts}>${chk(renderMathLabelTspans(c.label))}</text>` : '');
+				extLabels = styles ? lbls : `<g ${TEXT_PAINT} text-anchor="middle" font-size="12">${lbls}</g>`;
+			}
 		}
 		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${svgNumber(c.x)} ${svgNumber(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
 		if (compBuf.length + extra > limitBytes) writer.append(compBuf, compBuf.length + extra);
