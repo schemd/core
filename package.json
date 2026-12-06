@@ -1,6 +1,6 @@
 {
   "name": "@schemd/core",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Zero-dependency text-to-SVG compiler for schematics and UML.",
   "homepage": "https://schemd.johnowolabiidogun.dev",
   "bugs": {

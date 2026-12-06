@@ -2,6 +2,34 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.5.0] - 2026-12-06
+
+Authors can now choose which component labels are drawn and which side they sit on, and math labels accept the full Greek alphabet, 35 more engineering and physics symbols, upright text wrappers and math spacing escapes. The compiler also clears quadratic and cubic bottlenecks in single-net tree routing, loop-wire search and T-junction detection while shipping a smaller `dist/` tree. Every document that leaves the new label options out compiles to the same bytes as under `1.4.0`.
+
+### Added
+
+- **Component label visibility and placement are now configurable.** `SchematicFence` and fenced `schemd` headers accept `labels` (`'both' | 'value' | 'id' | 'none'`), validated centrally by `normalizeSchematicLabels` and keyed into the route cache and signature hash. Every non-UML component also accepts per-part `labels` and `label-pos` (`'auto' | 'top' | 'bottom' | 'left' | 'right'`); UML kinds reject both options, and `@schemd/core/schema` lists them on all non-UML schemas. `SCHEMATIC_LABEL_MODES`, `SCHEMATIC_LABEL_POSITIONS`, `SchematicLabelMode` and `SchematicLabelPosition` are exported from `@schemd/core` and `@schemd/core/types`. Hidden labels skip text measurement, reserve no router obstacle space, shrink `bounds: 'auto'` sheets and emit no `<text>` elements.
+- **Math labels cover the full Greek alphabet and 35 additional symbols.** The built-in symbol table grows from 23 to 96 commands: all 49 Greek commands (25 lowercase including `\varsigma` and 24 uppercase, skipping unassigned `U+03A2`, generated from Unicode code-point offsets rather than UTF-8 literals) plus `\varepsilon`, `\varphi`, `\ohm`, `\div`, `\mp`, `\circ`, `\degree`, `\leq`, `\geq`, `\ne`, `\approx`, `\propto`, `\equiv`, `\sim`, `\otimes`, `\dagger`, `\angle`, `\parallel`, `\perp`, `\partial`, `\nabla`, `\sum`, `\int`, `\prod`, `\neg`, `\land`, `\lor`, `\hbar`, `\ell`, `\to`, `\leftarrow`, `\leftrightarrow`, `\Rightarrow`, `\dots` and `\ldots`.
+- **Math labels support upright text wrappers and spacing escapes.** `\text{...}`, `\mathrm{...}` and `\rm{...}` work inline and directly after `_` or `^` (such as `V_\text{in}` and `R_{\mathrm{th}}`), and `\,`, `\;`, `\:`, and `\ ` expand to spaces. The packed Arial advance table expands from 19 to 38 wide and narrow symbols stored as one-byte ASCII offsets (`charCode - 24`).
+
+### Changed
+
+- **Tree routing, loop-wire search and T-junction joins now run in O(E log E).** Single-net tree routing in `src/route.ts` uses dense integer vertex IDs, adjacency lists, a binary-searched descending frontier, an incremental connected-copper bounding box and axis-indexed meeting-terminal lookup. Loop-wire routing (`copperPaths`) replaces its O(E³) filter-and-set Dijkstra pass with O(E log E) graph construction, reused local typed arrays and binary min-heap Dijkstra preserving lexicographic tie-breaking. `facing()` now handles omnidirectional `junction` endpoints with shrunk interior segment checks, removing A* window searches on straight combs. In `src/layout.ts`, same-net T-junction join detection and foreign-net crossing detection share one binary-search sweep over sorted horizontals, and bridge-clearance checks scan sorted verticals in O(C log V). On `darwin-arm64` (Node `v26.13.1`, uncontended warm mean vs pre-pass `865ed19`), a 512-drop comb (`comb512`) dropped from 273.405 ms to 9.015 ms (30.3×), `comb256` from 69.486 ms to 5.068 ms (13.7×) and a 16×16 single-net mesh (`mesh16`) from 64.359 ms to 5.201 ms (12.4×). `simple-rc` fell from 0.123 ms to 0.094 ms and `max512` from 0.901 ms to 0.729 ms, while `bus-12` moved from 0.611 ms to 0.705 ms (+0.094 ms) from per-unit indexing setup.
+- **Parsing, geometry and SVG serialization do less redundant work.** Strict parsing caches up to 128 parsed non-IC, non-UML `(kind, tail)` entries (returning shallow copies so downstream layout mutations never leak across documents), checks component kinds in O(1) via `isUmlKind` and `Object.hasOwn`, and uses an integer fast path for coordinates and `toMilli`. `Buckets` spatial hash keys use 31-bit SMIs, A* checks a straight-line finish fast path, `renderer.ts` tracks UTF-8 byte lengths per dynamic string without whole-SVG rescans, skips unused label width measurement (`measure = false`) during emission, and folds reusable-symbol collection into the main component render loop.
+- **Shared text layout and compacted build artifacts shrink `dist/`.** `componentTextLayout` is the single source of truth shared by `componentTextAnchors`, `labelRects`, `componentExtent`, router obstacle clearance, `measureSheet` and `renderer.ts`. `scripts/build.mjs` prunes unreachable internal `.d.ts` files (from 27 to 20, 44 to 37 total files in `dist/`) and compacts declaration whitespace without touching string literals, trimming `dist/` from 209,354 B in `1.4.0` to 202,278 B (−7,076 B, −3.4%).
+
+### Size
+
+- **Compiler and package budgets rise by 1 KiB gzip and 1 KiB brotli-11 for label control and expanded math.** Minified bundles shrink slightly against `1.4.0` after internal helper deduplication, while compressed totals grow within the updated ceilings:
+  - Compiler bundle (`compileSchematic`): 126,832 B minified (−576 B vs `1.4.0`), 41,773 B brotli-11 (211 B under the 41 KiB budget), 47,795 B gzip (333 B under the 47 KiB budget).
+  - Package bundle (all public exports): 135,604 B minified (−395 B vs `1.4.0`), 44,483 B brotli-11 (61 B under the 43.5 KiB budget), 50,992 B gzip (208 B under the 50 KiB budget).
+  - Schema entry (`@schemd/core/schema`): 10,914 B minified (+66 B vs `1.4.0`), 3,691 B brotli-11, 4,127 B gzip (481 B under the unchanged 4.5 KiB budget).
+
+### Verified
+
+- **All 1,244 tests pass across 36 suites with 100% statement, branch, function and line coverage.** All 156 targeted mutants are killed (8 added for label control and math commands), and 20,000 contract-fuzz cases hold.
+- **All 270 corpus documents remain byte-identical to `1.4.0`.** The 7 warm benchmark fixtures also match byte-for-byte in SVG digest and routing report. All 13 public entry points pass isolated consumer checks from the packed `1.5.0` tarball in Node, Bun and strict TypeScript.
+
 ## [1.4.0] - 2026-12-01
 
 A schemd document no longer has to state its canvas or the position of every part. The sheet can be measured from the drawing, and a part declared with no position is drafted from its wires. Both are opt-in by syntax. Every document that states its bounds and every position compiles to the same bytes as under `1.3.1`, although compilation is now 2× to 5× faster and the shipped package is more than 50% smaller.
