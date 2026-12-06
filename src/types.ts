@@ -324,6 +324,16 @@ export interface SchematicSheet {
 	readonly height: number;
 }
 
+/** Visibility of default designators (`id`) and author-supplied labels on non-UML components. */
+export const SCHEMATIC_LABEL_MODES = ['both', 'value', 'id', 'none'] as const;
+/** Which component texts are rendered and reserved in layout. */
+export type SchematicLabelMode = (typeof SCHEMATIC_LABEL_MODES)[number];
+
+/** Side where a non-UML component places its visible designator and label. */
+export const SCHEMATIC_LABEL_POSITIONS = ['auto', 'top', 'bottom', 'left', 'right'] as const;
+/** Component text placement relative to the symbol body. */
+export type SchematicLabelPosition = (typeof SCHEMATIC_LABEL_POSITIONS)[number];
+
 /** Validated metadata parsed from a fenced `schemd` declaration. */
 export interface SchematicFence {
 	/**
@@ -333,6 +343,8 @@ export interface SchematicFence {
 	bounds?: SchematicBounds | 'auto';
 	/** Accessible diagram title, supplied explicitly or by the host default. */
 	title: string;
+	/** Default label visibility for non-UML components; omitted defaults to `'both'`. */
+	labels?: SchematicLabelMode;
 	/** Optional per-compilation resource budget; omitted fields keep defaults. */
 	limits?: SchematicLimitOptions;
 }
@@ -399,6 +411,10 @@ interface ComponentBase extends SchematicPoint {
 	label: string;
 	/** Sanitized semantic or custom vector color. */
 	color: SchematicColor;
+	/** Per-component label visibility override; omitted inherits the fence default. */
+	labels?: SchematicLabelMode;
+	/** Per-component text side; omitted or `'auto'` keeps designator above and label below. */
+	labelPos?: SchematicLabelPosition;
 	/** One-based source line used for deterministic diagnostics. */
 	line: number;
 }

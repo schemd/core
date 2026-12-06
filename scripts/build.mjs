@@ -1,17 +1,13 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const input = Object.fromEntries(
-	Object.keys(manifest.exports).map((subpath) => {
-		const name = subpath === '.' ? 'index' : subpath.slice(2);
-		return [name, join(root, `src/${name}.ts`)];
-	})
-);
+const entries = Object.keys(manifest.exports).map((subpath) => (subpath === '.' ? 'index' : subpath.slice(2)));
+const input = Object.fromEntries(entries.map((name) => [name, join(root, `src/${name}.ts`)]));
 
 rmSync(join(root, 'dist'), { recursive: true, force: true });
 
@@ -41,3 +37,45 @@ execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '
 	cwd: root,
 	stdio: 'inherit'
 });
+
+const distDir = join(root, 'dist');
+const keepDts = new Set();
+const queue = entries.map((name) => resolve(distDir, `${name}.d.ts`));
+const refRe = /(?:from|import\()\s*['"](\.[^'"]+)['"]/g;
+const compactDts = (src) =>
+	src
+		.split(/('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g)
+		.map((part, i) =>
+			i % 2 === 1
+				? part
+				: part
+						.replace(/\s+/g, ' ')
+						.replace(/ *([{}()[\],;:|&=?]) */g, '$1')
+						.replace(/;}/g, '}')
+		)
+		.join('')
+		.trim();
+
+while (queue.length > 0) {
+	const file = queue.pop();
+	if (keepDts.has(file)) continue;
+	keepDts.add(file);
+	const raw = readFileSync(file, 'utf8');
+	for (const m of raw.matchAll(refRe)) {
+		const target = resolve(dirname(file), m[1].replace(/\.js$/, '.d.ts'));
+		if (!keepDts.has(target)) queue.push(target);
+	}
+	writeFileSync(file, compactDts(raw));
+}
+const prune = (dir) => {
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = resolve(dir, entry.name);
+		if (entry.isDirectory()) {
+			prune(full);
+			if (readdirSync(full).length === 0) rmSync(full, { recursive: true, force: true });
+		} else if (entry.name.endsWith('.d.ts') && !keepDts.has(full)) {
+			rmSync(full);
+		}
+	}
+};
+prune(distDir);

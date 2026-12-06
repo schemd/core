@@ -1,8 +1,8 @@
+import { fail } from './limits.js';
 import {
 	SEMANTIC_COLORS,
 	SCHEMATIC_SIGNAL_KINDS,
 	SCHEMATIC_SIGNAL_MARKERS,
-	SchematicSyntaxError,
 	UML_RELATION_KINDS,
 	type SchematicColor,
 	type SchematicPlacementRelation,
@@ -158,64 +158,37 @@ export function splitDeclarationTail(raw: string, line: number, allowMissingColo
 		if (quote) continue;
 		if (ch === 40) parens += 1;
 		else if (ch === 41) {
-			if (--parens < 0) throw new SchematicSyntaxError('Malformed declaration tail.', line);
+			if (--parens < 0) fail('Malformed declaration tail.', line);
 		} else if (ch === 91 && parens === 0) {
-			if (start >= 0 || (i > 0 && !isSpace(src, i - 1))) throw new SchematicSyntaxError('Malformed declaration options.', line);
+			if (start >= 0 || (i > 0 && !isSpace(src, i - 1))) fail('Malformed declaration options.', line);
 			start = i;
 		} else if (ch === 93 && parens === 0) {
-			if (start < 0 || end >= 0) throw new SchematicSyntaxError('Malformed declaration options.', line);
+			if (start < 0 || end >= 0) fail('Malformed declaration options.', line);
 			end = i;
 		}
 	}
-	if (quote || parens !== 0) throw new SchematicSyntaxError('Malformed declaration tail.', line);
+	if (quote || parens !== 0) fail('Malformed declaration tail.', line);
 	if (start < 0) return { color: src, options: undefined };
-	if (end < start || src.slice(end + 1).trim() !== '') throw new SchematicSyntaxError('Malformed declaration options.', line);
+	if (end < start || src.slice(end + 1).trim() !== '') fail('Malformed declaration options.', line);
 	const color = src.slice(0, start).trim();
-	if (color === '' && !allowMissingColor) throw new SchematicSyntaxError('A declaration color is required.', line);
+	if (color === '' && !allowMissingColor) fail('A declaration color is required.', line);
 	return { color, options: src.slice(start + 1, end) };
 }
 
-const EMPTY_ATTRS: ReadonlyMap<string, string> = new Map();
+const EMPTY_ATTRS = new Map<string, string>();
+const ATTR_PAIR = /^([a-z][a-z0-9-]*)=(?:"([^"]*)"|([^\s"]\S*))$/;
 
-export function parseAttributes(raw: string | undefined, line: number): ReadonlyMap<string, string> {
+export function parseAttributes(raw: string | undefined, line: number): Map<string, string> {
 	if (raw === undefined) return EMPTY_ATTRS;
 	const attrs = new Map<string, string>();
-	const bad = () => new SchematicSyntaxError('Malformed component options.', line, undefined, 'option');
 	const src = raw.trim();
-	if (src === '') throw bad();
-	let i = 0;
-	const len = src.length;
-	while (i < len) {
-		if (i > 0) {
-			if (!isSpace(src, i)) throw bad();
-			while (i < len && isSpace(src, i)) i += 1;
-		}
-		const ks = i;
-		const c0 = src.charCodeAt(i);
-		if (c0 < 97 || c0 > 122) throw bad();
-		i += 1;
-		while (i < len) {
-			const c = src.charCodeAt(i);
-			if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45)) break;
-			i += 1;
-		}
-		if (src.charCodeAt(i) !== 61) throw bad();
-		const key = src.slice(ks, i++);
-		let val: string;
-		if (src.charCodeAt(i) === 34) {
-			const vs = ++i;
-			while (i < len && src.charCodeAt(i) !== 34) i += 1;
-			/* v8 ignore next -- splitDeclarationTail rejects unbalanced quotes first. */
-			if (i === len) throw bad();
-			val = src.slice(vs, i++);
-		} else {
-			const vs = i;
-			while (i < len && !isSpace(src, i)) i += 1;
-			if (i === vs) throw bad();
-			val = src.slice(vs, i);
-		}
-		if (attrs.has(key)) throw new SchematicSyntaxError(`Duplicate option ${key}.`, line, undefined, 'option');
-		attrs.set(key, val);
+	if (src === '') fail('Malformed component options.', line, undefined, 'option');
+	for (const token of optionTokens(src, line)) {
+		const m = ATTR_PAIR.exec(token);
+		if (m === null) fail('Malformed component options.', line, undefined, 'option');
+		const key = m[1]!;
+		if (attrs.has(key)) fail(`Duplicate option ${key}.`, line, undefined, 'option');
+		attrs.set(key, m[2] ?? m[3]!);
 	}
 	return attrs;
 }
@@ -254,7 +227,7 @@ export function parseSchematicColor(input: string, line = 1): SchematicColor {
 	if (token !== undefined) return token;
 	const cand = raw.toLowerCase();
 	if (/^#[A-Fa-f0-9]+$/.test(value)) {
-		if (![4, 5, 7, 9].includes(value.length)) throw new SchematicSyntaxError('Hex colors require 3, 4, 6, or 8 digits.', line, undefined, 'option');
+		if (![4, 5, 7, 9].includes(value.length)) fail('Hex colors require 3, 4, 6, or 8 digits.', line, undefined, 'option');
 		return { kind: 'css', value: value.toLowerCase() };
 	}
 	const call = /^(rgb|rgba|hsl|hsla)\((.*)\)$/i.exec(value);
@@ -263,11 +236,11 @@ export function parseSchematicColor(input: string, line = 1): SchematicColor {
 		const norm = name.startsWith('rgb')
 			? functional('rgb', call[2]!, (ch) => ch.every((c) => ranged(c, 0, 255)))
 			: functional('hsl', call[2]!, ([h, s, l]) => ANGLE.test(h!) && s!.endsWith('%') && ranged(s!, 0, 100) && l!.endsWith('%') && ranged(l!, 0, 100));
-		if (!norm) throw new SchematicSyntaxError(`Invalid ${name} color.`, line, undefined, 'option');
+		if (!norm) fail(`Invalid ${name} color.`, line, undefined, 'option');
 		return { kind: 'css', value: norm };
 	}
 	if (ALIAS.test(raw)) return { kind: 'alias', value: cand };
-	throw new SchematicSyntaxError('Unsafe or unsupported color expression.', line, undefined, 'option');
+	fail('Unsafe or unsupported color expression.', line, undefined, 'option');
 }
 
 export interface ConnectionOptions {
@@ -297,7 +270,7 @@ export function optionTokens(raw: string, line: number): readonly string[] {
 		} else if (ch !== undefined && !sp && start < 0) start = i;
 	}
 	/* v8 ignore next -- splitDeclarationTail rejects unbalanced quotes before tokenization. */
-	if (quote) throw new SchematicSyntaxError('Malformed quoted connection option.', line, undefined, 'option');
+	if (quote) fail('Malformed quoted connection option.', line, undefined, 'option');
 	return tokens;
 }
 
@@ -321,10 +294,10 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 		if (raw !== undefined) opts.curve = raw;
 		return opts;
 	}
-	const fail = (msg: string) => new SchematicSyntaxError(msg, line, undefined, 'option');
+	const err: (msg: string) => never = (msg) => fail(msg, line, undefined, 'option');
 	const seen = new Set<string>();
 	const once = (key: string, label: string) => {
-		if (seen.has(key)) throw fail(`Connection ${label} can only be declared once.`);
+		if (seen.has(key)) err(`Connection ${label} can only be declared once.`);
 		seen.add(key);
 	};
 	const trimmed = raw.trim();
@@ -350,33 +323,33 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 				opts.markerEnd = token;
 			} else {
 				const m = /^(marker-start|marker-end|relation|label|signal|net|width)=(.*)$/.exec(token);
-				if (m === null) throw fail('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
+				if (m === null) err('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
 				const opt = m[1]!;
 				once(opt, opt);
 				let val = m[2]!;
 				if (val.startsWith('"') || val.endsWith('"')) {
-					if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) throw fail(`Malformed connection ${opt}.`);
+					if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) err(`Malformed connection ${opt}.`);
 					val = val.slice(1, -1);
 				}
-				if (opt === 'relation') {
-					if (!includesValue(UML_RELATION_KINDS, val)) throw fail(`relation must be one of: ${UML_RELATION_KINDS.join(', ')}.`);
-					opts.relation = val;
-				} else if (opt === 'label') {
-					if (val === '' || val.length > 256) throw fail('Connection labels require 1 through 256 characters.');
+				const pick = <const T extends readonly string[]>(list: T, name: string): T[number] => {
+					if (!includesValue(list, val)) err(`${name} must be one of: ${list.join(', ')}.`);
+					return val;
+				};
+				if (opt === 'relation') opts.relation = pick(UML_RELATION_KINDS, 'relation');
+				else if (opt === 'label') {
+					if (val === '' || val.length > 256) err('Connection labels require 1 through 256 characters.');
 					opts.label = val;
-				} else if (opt === 'signal') {
-					if (!includesValue(SCHEMATIC_SIGNAL_KINDS, val)) throw fail(`signal must be one of: ${SCHEMATIC_SIGNAL_KINDS.join(', ')}.`);
-					opts.signalKind = val;
-				} else if (opt === 'net') {
-					if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(val)) throw fail('net must begin with a letter and contain at most 64 letters, digits, underscores, or hyphens.');
+				} else if (opt === 'signal') opts.signalKind = pick(SCHEMATIC_SIGNAL_KINDS, 'signal');
+				else if (opt === 'net') {
+					if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(val)) err('net must begin with a letter and contain at most 64 letters, digits, underscores, or hyphens.');
 					opts.net = val;
 				} else if (opt === 'width') {
-					if (!/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 256) throw fail('width must be an integer from 1 through 256.');
+					if (!/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 256) err('width must be an integer from 1 through 256.');
 					opts.width = Number(val);
 				} else {
-					if (!includesValue(SCHEMATIC_SIGNAL_MARKERS, val)) throw fail(`${opt} must be one of: ${SCHEMATIC_SIGNAL_MARKERS.join(', ')}.`);
-					if (opt === 'marker-start') opts.markerStart = val;
-					else opts.markerEnd = val;
+					const mk = pick(SCHEMATIC_SIGNAL_MARKERS, opt);
+					if (opt === 'marker-start') opts.markerStart = mk;
+					else opts.markerEnd = mk;
 				}
 			}
 		}

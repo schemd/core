@@ -1,12 +1,21 @@
-import { fromMilli, parseMilli, unions } from './geom.js';
-import { normalizeSchematicBounds, normalizeSchematicCanvas, normalizeSchematicTitle, resolveSchematicLimits, type SchematicResolvedLimits } from './limits.js';
-import { validateSchematicGeometry } from './layout.js';
+import { epKey, fromMilli, parseMilli, unions } from './geom.js';
+import {
+	fail,
+	fmtCount,
+	normalizeSchematicBounds,
+	normalizeSchematicCanvas,
+	normalizeSchematicLabels,
+	normalizeSchematicTitle,
+	resolveSchematicLimits,
+	type SchematicResolvedLimits
+} from './limits.js';
+import { isUmlKind, validateSchematicGeometry } from './layout.js';
 import { draftPlacements } from './draft.js';
 import { fitComponents } from './fit.js';
 import { resolvePlacements, type PendingPlacement } from './placement.js';
 import { cacheParsedSchematic, isParsedSchematic } from './route-cache.js';
 import { canonicalName, KINDS } from './symbols/index.js';
-import { includesValue } from './symbols/common.js';
+import { enumOption } from './symbols/common.js';
 import {
 	optionTokens,
 	parseAttributes,
@@ -18,7 +27,8 @@ import {
 	type Token
 } from './syntax.js';
 import {
-	COMPONENT_KINDS,
+	SCHEMATIC_LABEL_MODES,
+	SCHEMATIC_LABEL_POSITIONS,
 	SchematicSyntaxError,
 	type SchematicBounds,
 	type SchematicComponent,
@@ -27,6 +37,7 @@ import {
 	type SchematicDocument,
 	type SchematicEndpoint,
 	type SchematicFence,
+	type SchematicLabelMode,
 	type SchematicPlacementRelation,
 	type SchematicSignalKind,
 	type SchematicSourceDiagnostic
@@ -34,7 +45,9 @@ import {
 
 export { parseSchematicColor };
 
-const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?\s*$/i;
+const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?\s*$/i;
+const COMP_CACHE = new Map<string, SchematicComponent>();
+const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? Number(t) || 0 : fromMilli(parseMilli(t) + d));
 
 function freezeDocument(document: SchematicDocument): SchematicDocument {
 	for (const c of document.components) {
@@ -75,15 +88,17 @@ export function assertParsedSchematicDocument(document: SchematicDocument): void
 
 interface NormalizedFence extends SchematicFence {
 	readonly bounds: SchematicBounds | 'auto';
+	readonly labels: SchematicLabelMode;
 	readonly limits: SchematicResolvedLimits;
 }
 
 function normalizeFence(value: unknown): NormalizedFence {
-	if (typeof value !== 'object' || value === null) throw new SchematicSyntaxError('Parser options must be an object.');
+	if (typeof value !== 'object' || value === null) fail('Parser options must be an object.');
 	const c = value as Record<string, unknown>;
 	return {
 		bounds: normalizeSchematicCanvas(c.bounds, 'Schematic'),
 		title: normalizeSchematicTitle(c.title, 'Schematic'),
+		labels: normalizeSchematicLabels(c.labels, 'Schematic'),
 		limits: resolveSchematicLimits(c.limits)
 	};
 }
@@ -92,12 +107,14 @@ export function parseSchematicFence(info: string | undefined, defaultTitle = 'En
 	if (info === undefined || !/^(?:schemd|schematic)(?:\s|$)/i.test(info.trim())) return undefined;
 	const match = SCHEMD_FENCE_PATTERN.exec(info.trim());
 	if (match === null) {
-		throw new SchematicSyntaxError('A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.');
+		fail('A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.');
 	}
-	return {
+	const fence: SchematicFence = {
 		bounds: match[1] === undefined ? 'auto' : normalizeSchematicBounds(Number(match[1]), Number(match[2]), 'Schematic'),
 		title: normalizeSchematicTitle(match[3] ?? defaultTitle, 'Schematic')
 	};
+	if (match[4] !== undefined) fence.labels = normalizeSchematicLabels(match[4], 'Schematic');
+	return fence;
 }
 
 interface SourceLine {
@@ -131,14 +148,14 @@ interface Elaborated {
 function parameters(raw: string | undefined, line: number, requireValues: boolean): Map<string, string | undefined> {
 	const result = new Map<string, string | undefined>();
 	if (raw === undefined || raw.trim() === '') return result;
-	if ((raw.match(/"/g)?.length ?? 0) % 2 !== 0) throw new SchematicSyntaxError('Subcircuit parameters have an unclosed quote.', line);
+	if ((raw.match(/"/g)?.length ?? 0) % 2 !== 0) fail('Subcircuit parameters have an unclosed quote.', line);
 	for (const token of optionTokens(raw.trim(), line)) {
 		const m = PARAMETER.exec(token);
-		if (m === null) throw new SchematicSyntaxError(`Subcircuit parameters are written name="value"; ${token} is not one.`, line);
+		if (m === null) fail(`Subcircuit parameters are written name="value"; ${token} is not one.`, line);
 		const name = m[1]!;
-		if (result.has(name)) throw new SchematicSyntaxError(`Subcircuit parameter ${name} is set twice.`, line);
+		if (result.has(name)) fail(`Subcircuit parameter ${name} is set twice.`, line);
 		const val = m[2] ?? m[3];
-		if (requireValues && val === undefined) throw new SchematicSyntaxError(`Parameter ${name} needs a value: ${name}="...".`, line);
+		if (requireValues && val === undefined) fail(`Parameter ${name} needs a value: ${name}="...".`, line);
 		result.set(name, val);
 	}
 	return result;
@@ -156,11 +173,11 @@ function elaborate(
 		if (h !== null) {
 			const name = h[1]!;
 			if (open !== undefined) {
-				throw new SchematicSyntaxError(`Subcircuit ${name} is declared inside subcircuit ${open.name}; close ${open.name} with } first. Definitions do not nest, though instances may.`, source.line);
+				fail(`Subcircuit ${name} is declared inside subcircuit ${open.name}; close ${open.name} with } first. Definitions do not nest, though instances may.`, source.line);
 			}
-			if (includesValue(COMPONENT_KINDS, name)) throw new SchematicSyntaxError(`Subcircuit ${name} would shadow the built-in ${name} component; choose another name.`, source.line);
+			if (Object.hasOwn(KINDS, name)) fail(`Subcircuit ${name} would shadow the built-in ${name} component; choose another name.`, source.line);
 			const existing = definitions.get(name);
-			if (existing !== undefined) throw new SchematicSyntaxError(`Subcircuit ${name} is already declared on line ${existing.line}.`, source.line);
+			if (existing !== undefined) fail(`Subcircuit ${name} is already declared on line ${existing.line}.`, source.line);
 			open = { name, line: source.line, parameters: parameters(h[2], source.line, false), body: [] };
 		} else if (open === undefined) top.push(source);
 		else if (source.text === '}') {
@@ -168,7 +185,7 @@ function elaborate(
 			open = undefined;
 		} else open.body.push(source);
 	}
-	if (open !== undefined) throw new SchematicSyntaxError(`Subcircuit ${open.name} is never closed; end it with a line holding only }.`, open.line);
+	if (open !== undefined) fail(`Subcircuit ${open.name} is never closed; end it with a line holding only }.`, open.line);
 
 	const instances = new Map<string, string>();
 	const exposures = new Map<string, { id: string; port: string }>();
@@ -181,32 +198,33 @@ function elaborate(
 					? source.text
 					: source.text.replace(PLACEHOLDER, (_, key: string) => {
 							const v = values.get(key);
-							if (v === undefined) throw new SchematicSyntaxError(`{{${key}}} is not a parameter of subcircuit ${stack.at(-1)}; declare it in the header as ${key}="default".`, source.line);
+							if (v === undefined) fail(`{{${key}}} is not a parameter of subcircuit ${stack.at(-1)}; declare it in the header as ${key}="default".`, source.line);
 							return v;
 						});
 			if (text === '' || text.startsWith('//')) continue;
-			const kind = /^([A-Za-z][A-Za-z0-9_-]*):/.exec(text)?.[1];
+			const colon = text.indexOf(':');
+			const kind = colon > 0 ? text.slice(0, colon) : undefined;
 			const def = kind === undefined ? undefined : definitions.get(kind);
 			if (def !== undefined) {
 				const inst = INSTANCE.exec(text);
 				if (inst === null) {
-					throw new SchematicSyntaxError(`Place subcircuit ${kind} as ${kind}:ID at (x, y), optionally followed by [name="value"]; an instance has no label or colour of its own.`, source.line);
+					fail(`Place subcircuit ${kind} as ${kind}:ID at (x, y), optionally followed by [name="value"]; an instance has no label or colour of its own.`, source.line);
 				}
 				const id = prefix + inst[2]!;
 				if (stack.includes(kind!)) {
-					throw new SchematicSyntaxError(`Subcircuit ${kind} contains itself through ${[...stack.slice(stack.indexOf(kind!)), kind].join(' -> ')}; a subcircuit cannot contain itself.`, source.line);
+					fail(`Subcircuit ${kind} contains itself through ${[...stack.slice(stack.indexOf(kind!)), kind].join(' -> ')}; a subcircuit cannot contain itself.`, source.line);
 				}
-				if (instances.has(id)) throw new SchematicSyntaxError(`Duplicate component ID ${id}.`, source.line);
+				if (instances.has(id)) fail(`Duplicate component ID ${id}.`, source.line);
 				const supplied = parameters(inst[5], source.line, true);
 				const bound = new Map<string, string>();
 				for (const [param, fb] of def.parameters) {
 					const v = supplied.get(param) ?? fb;
-					if (v === undefined) throw new SchematicSyntaxError(`${id} must set ${param}: subcircuit ${kind} declares it without a default.`, source.line);
+					if (v === undefined) fail(`${id} must set ${param}: subcircuit ${kind} declares it without a default.`, source.line);
 					bound.set(param, v);
 				}
 				for (const param of supplied.keys()) {
 					if (!def.parameters.has(param)) {
-						throw new SchematicSyntaxError(
+						fail(
 							`Subcircuit ${kind} has no parameter ${param}; it declares ${def.parameters.size === 0 ? 'none' : [...def.parameters.keys()].join(', ')}.`,
 							source.line
 						);
@@ -219,16 +237,16 @@ function elaborate(
 			}
 			const exp = EXPOSE.exec(text);
 			if (exp !== null) {
-				if (prefix === '') throw new SchematicSyntaxError('expose only belongs inside a subcircuit definition.', source.line);
+				if (prefix === '') fail('expose only belongs inside a subcircuit definition.', source.line);
 				const key = `${prefix.slice(0, -1)}.${exp[1]}`;
-				if (exposures.has(key)) throw new SchematicSyntaxError(`Subcircuit ${stack.at(-1)} exposes ${exp[1]} twice.`, source.line);
+				if (exposures.has(key)) fail(`Subcircuit ${stack.at(-1)} exposes ${exp[1]} twice.`, source.line);
 				exposures.set(key, { id: prefix + exp[2]!, port: exp[3]! });
 				continue;
 			}
 			characters += text.length + prefix.length;
 			if (characters > budget) {
-				throw new SchematicSyntaxError(
-					`Expanding subcircuits produces more than the ${budget.toLocaleString('en-US')} character source limit; place fewer instances, or raise limits.sourceCharacters.`,
+				fail(
+					`Expanding subcircuits produces more than the ${fmtCount(budget)} character source limit; place fewer instances, or raise limits.sourceCharacters.`,
 					source.line,
 					undefined,
 					'limit'
@@ -239,7 +257,7 @@ function elaborate(
 	};
 	expand(top, '', 0, 0, new Map(), []);
 	for (const [name, def] of definitions) {
-		if (!def.used) throw new SchematicSyntaxError(`Subcircuit ${name} is declared but never placed; add ${name}:ID at (x, y), or remove it.`, def.line);
+		if (!def.used) fail(`Subcircuit ${name} is declared but never placed; add ${name}:ID at (x, y), or remove it.`, def.line);
 	}
 	return { declarations, instances, exposures };
 }
@@ -263,6 +281,10 @@ class Reporter {
 			...(located.column === undefined ? {} : { column: located.column, endColumn: located.endColumn! }),
 			severity: 'error'
 		});
+	}
+
+	err(msg: string, line?: number, sp?: Span, code?: SchematicDiagnosticCode): void {
+		this.report(new SchematicSyntaxError(msg, line, sp, code));
 	}
 
 	get failed(): boolean {
@@ -291,7 +313,7 @@ function terminal(id: string, port: string, line: number, instances: ReadonlyMap
 		const target = exposures.get(`${id}.${port}`);
 		if (target === undefined) {
 			const offered = [...exposures.keys()].filter((k) => k.startsWith(`${id}.`)).map((k) => k.slice(id.length + 1));
-			throw new SchematicSyntaxError(
+			fail(
 				`${id} is a ${instances.get(id)} subcircuit, which exposes ${offered.length === 0 ? 'no terminals' : offered.join(', ')}; it has no terminal ${port}.`,
 				line,
 				undefined,
@@ -317,23 +339,20 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 	const uf = unions(connections.length);
 	const terminals = new Map<string, number>();
 	const names = new Map<string, number>();
+	const tie = (m: Map<string, number>, k: string, i: number) => {
+		const o = m.get(k);
+		if (o === undefined) m.set(k, i);
+		else uf.join(i, o);
+	};
 	for (let i = 0; i < connections.length; i += 1) {
 		const c = connections[i]!;
 		if (c.relation !== 'signal') {
-			if (c.net !== undefined) reporter.report(new SchematicSyntaxError('Only signal connections may declare a net.', c.line, undefined, 'topology'));
+			if (c.net !== undefined) reporter.err('Only signal connections may declare a net.', c.line, undefined, 'topology');
 			continue;
 		}
-		for (const end of [c.from, c.to]) {
-			const k = `${end.componentId}.${end.port}`;
-			const o = terminals.get(k);
-			if (o === undefined) terminals.set(k, i);
-			else uf.join(i, o);
-		}
-		if (c.net !== undefined) {
-			const o = names.get(c.net);
-			if (o === undefined) names.set(c.net, i);
-			else uf.join(i, o);
-		}
+		tie(terminals, `${c.from.componentId}.${c.from.port}`, i);
+		tie(terminals, `${c.to.componentId}.${c.to.port}`, i);
+		if (c.net !== undefined) tie(names, c.net, i);
 	}
 	const named = new Map<number, string>();
 	const contracts = new Map<number, { signalKind: SchematicSignalKind; width: number }>();
@@ -344,7 +363,7 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 		if (c.net !== undefined) {
 			const ex = named.get(root);
 			if (ex !== undefined && ex !== c.net) {
-				reporter.report(new SchematicSyntaxError(`Terminal joins conflicting nets ${ex} and ${c.net}.`, c.line, undefined, 'topology'));
+				reporter.err(`Terminal joins conflicting nets ${ex} and ${c.net}.`, c.line, undefined, 'topology');
 				continue;
 			}
 			named.set(root, c.net);
@@ -353,7 +372,7 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 		const width = c.width ?? 1;
 		const ct = contracts.get(root);
 		if (ct !== undefined && (ct.signalKind !== signalKind || ct.width !== width)) {
-			reporter.report(new SchematicSyntaxError(`Net segments must share one signal kind and width; expected ${ct.signalKind} width ${ct.width}.`, c.line, undefined, 'topology'));
+			reporter.err(`Net segments must share one signal kind and width; expected ${ct.signalKind} width ${ct.width}.`, c.line, undefined, 'topology');
 			continue;
 		}
 		contracts.set(root, { signalKind, width });
@@ -376,10 +395,10 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 function resolveTrunks(connections: readonly SchematicConnection[], reporter: Reporter): void {
 	const wired = new Set<string>();
 	for (const c of connections) {
-		const from = `${c.from.componentId}.${c.from.port}`;
-		const to = `${c.to.componentId}.${c.to.port}`;
+		const from = epKey(c.from);
+		const to = epKey(c.to);
 		if (c.trunk !== undefined) {
-			const fail = (msg: string) => reporter.report(new SchematicSyntaxError(msg, c.line, undefined, 'topology'));
+			const fail = (msg: string) => reporter.err(msg, c.line, undefined, 'topology');
 			if (c.relation !== 'signal' || c.curve !== 'ortho') {
 				fail(`${from} -> ${to} is marked trunk, which only applies to orthogonal signal wires; add ortho, or drop trunk.`);
 			} else {
@@ -408,18 +427,21 @@ function resolveTrunks(connections: readonly SchematicConnection[], reporter: Re
 
 function boundsOffences(c: SchematicComponent, fence: NormalizedFence): string | undefined {
 	if (fence.bounds === 'auto') return undefined;
+	const w = fence.bounds.width;
+	const h = fence.bounds.height;
+	if (c.x >= 0 && c.x <= w && c.y >= 0 && c.y <= h) return undefined;
 	const off: string[] = [];
-	if (c.x < 0 || c.x > fence.bounds.width) off.push(`x is ${c.x}, and must be between 0 and ${fence.bounds.width}`);
-	if (c.y < 0 || c.y > fence.bounds.height) off.push(`y is ${c.y}, and must be between 0 and ${fence.bounds.height}`);
-	return off.length === 0 ? undefined : `${c.id} is outside the declared ${fence.bounds.width}x${fence.bounds.height} bounds: ${off.join('; ')}.`;
+	if (c.x < 0 || c.x > w) off.push(`x is ${c.x}, and must be between 0 and ${w}`);
+	if (c.y < 0 || c.y > h) off.push(`y is ${c.y}, and must be between 0 and ${h}`);
+	return `${c.id} is outside the declared ${w}x${h} bounds: ${off.join('; ')}.`;
 }
 
 function analyze(source: string, fence: SchematicFence, reporter: Reporter): SchematicDocument | undefined {
-	if (typeof source !== 'string') throw new SchematicSyntaxError('Schematic source must be a string.');
+	if (typeof source !== 'string') fail('Schematic source must be a string.');
 	const normalized = normalizeFence(fence);
 	const limits = normalized.limits;
 	if (source.length > limits.sourceCharacters) {
-		throw new SchematicSyntaxError(`Schematic source exceeds the ${limits.sourceCharacters.toLocaleString('en-US')} character limit.`, undefined, undefined, 'limit');
+		fail(`Schematic source exceeds the ${fmtCount(limits.sourceCharacters)} character limit.`, undefined, undefined, 'limit');
 	}
 	const rawText = source.includes('\r') ? source.replace(/\r\n?/g, '\n') : source;
 	const rawLines = rawText.split('\n');
@@ -464,12 +486,12 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 		const lineNum = line.line;
 		if (syntax === undefined) {
-			reporter.report(new SchematicSyntaxError('Unrecognized schematic declaration.', lineNum, span(line, undefined)));
+			reporter.err('Unrecognized schematic declaration.', lineNum, span(line, undefined));
 			continue;
 		}
 		if (syntax.form === 'connection') {
 			if (connections.length >= limits.connections) {
-				reporter.report(new SchematicSyntaxError(`Schematic exceeds the ${limits.connections.toLocaleString('en-US')} connection limit.`, lineNum, undefined, 'limit'));
+				reporter.err(`Schematic exceeds the ${fmtCount(limits.connections)} connection limit.`, lineNum, undefined, 'limit');
 				break;
 			}
 			try {
@@ -501,45 +523,66 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			continue;
 		}
 		if (components.length >= limits.components) {
-			reporter.report(new SchematicSyntaxError(`Schematic exceeds the ${limits.components.toLocaleString('en-US')} component limit.`, lineNum, undefined, 'limit'));
+			reporter.err(`Schematic exceeds the ${fmtCount(limits.components)} component limit.`, lineNum, undefined, 'limit');
 			break;
 		}
 		const id = prefix + syntax.id.text;
 		if (hasSub && instances.has(id)) {
-			reporter.report(new SchematicSyntaxError(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(line, syntax.id)));
+			reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(line, syntax.id));
 			continue;
 		}
 		let component: SchematicComponent;
 		try {
-			const kind = syntax.kind.text.toLowerCase();
-			const definition = KINDS[kind];
-			if (definition === undefined) {
-				throw new SchematicSyntaxError(`Unsupported component kind ${syntax.kind.text}.`, lineNum, span(line, syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
+			const rawKind = syntax.kind.text;
+			const kind = KINDS[rawKind] !== undefined ? rawKind : rawKind.toLowerCase();
+			const def = KINDS[kind];
+			if (def === undefined) {
+				fail(`Unsupported component kind ${rawKind}.`, lineNum, span(line, syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
 			}
-			const tail = splitDeclarationTail(syntax.tail.text, lineNum, kind === 'ic');
-			const options = parseAttributes(tail.options, lineNum);
-			const x = syntax.form === 'absolute' ? fromMilli(parseMilli(syntax.x.text) + dx) : 0;
-			const y = syntax.form === 'absolute' ? fromMilli(parseMilli(syntax.y.text) + dy) : 0;
-			component = definition.parse(
-				kind,
-				{ id, label: syntax.label?.text ?? '', x, y, color: parseSchematicColor(tail.color === '' ? 'slate' : tail.color, lineNum), line: lineNum },
-				options,
-				lineNum
-			);
+			const x = syntax.form === 'absolute' ? coord(syntax.x.text, dx) : 0;
+			const y = syntax.form === 'absolute' ? coord(syntax.y.text, dy) : 0;
+			const label = syntax.label?.text ?? '';
+			const tailRaw = syntax.tail.text;
+			const uml = isUmlKind(kind);
+			const ck = kind !== 'ic' && !uml ? `${kind}\0${tailRaw}` : '';
+			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
+			if (hit !== undefined) {
+				component = { ...hit, id, label, x, y, line: lineNum } as SchematicComponent;
+			} else {
+				const tail = splitDeclarationTail(tailRaw, lineNum, kind === 'ic');
+				const color = parseSchematicColor(tail.color === '' ? 'slate' : tail.color, lineNum);
+				const attrs = parseAttributes(tail.options, lineNum);
+				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
+					if (!attrs.has(k)) return undefined;
+					const v = enumOption(attrs.get(k), vals[0]!, vals, k, lineNum);
+					attrs.delete(k);
+					return v;
+				};
+				const isNonUml = attrs.size > 0 && !uml;
+				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
+				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
+				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, attrs, lineNum);
+				if (labels !== undefined) component.labels = labels;
+				if (labelPos !== undefined) component.labelPos = labelPos;
+				if (ck !== '') {
+					if (COMP_CACHE.size >= 128) COMP_CACHE.clear();
+					COMP_CACHE.set(ck, { ...component });
+				}
+			}
 		} catch (error) {
 			poisoned.add(id);
 			reporter.report(error, 'option', span(line, syntax.tail, (s) => s.tail));
 			continue;
 		}
 		if (byId.has(id)) {
-			reporter.report(new SchematicSyntaxError(`Duplicate component ID ${id}.`, lineNum, span(line, syntax.id, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).id), 'reference'));
+			reporter.err(`Duplicate component ID ${id}.`, lineNum, span(line, syntax.id, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).id), 'reference');
 			continue;
 		}
 		byId.set(id, component);
 		components.push(component);
 		if (syntax.form === 'absolute') {
 			const offences = boundsOffences(component, normalized);
-			if (offences !== undefined) reporter.report(new SchematicSyntaxError(offences, lineNum, undefined, 'geometry'));
+			if (offences !== undefined) reporter.err(offences, lineNum, undefined, 'geometry');
 		} else if (syntax.form === 'unplaced') {
 			drafted.add(component);
 		} else {
@@ -549,7 +592,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					const ref = prefix + rel.ref;
 					if (!instances.has(ref)) return { ...rel, ref };
 					if (rel.port === undefined) {
-						throw new SchematicSyntaxError(
+						fail(
 							`Place ${id} relative to a terminal of ${ref}, such as ${rel.kind} ${ref}.TERMINAL; a subcircuit instance has no body of its own to measure from.`,
 							lineNum,
 							undefined,
@@ -568,7 +611,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 	}
 	if (components.length === 0 && !reporter.failed) {
-		reporter.report(new SchematicSyntaxError('A schematic must declare at least one component.'));
+		reporter.err('A schematic must declare at least one component.');
 		return undefined;
 	}
 
@@ -589,7 +632,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	const checkPlaced = (entries: readonly PendingPlacement[]): void => {
 		for (const entry of entries) {
 			const off = boundsOffences(entry.component, normalized);
-			if (off !== undefined) reporter.report(new SchematicSyntaxError(off, entry.component.line, undefined, 'geometry'));
+			if (off !== undefined) reporter.err(off, entry.component.line, undefined, 'geometry');
 		}
 	};
 	let placements: ReturnType<typeof resolvePlacements> = [];
@@ -603,33 +646,32 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		const cn = connections[ci]!;
 		if (poisoned.has(cn.from.componentId) || poisoned.has(cn.to.componentId)) continue;
 		try {
-			const { line: srcLine, syn } = connMeta[ci]!;
 			const checkEnd = (ep: SchematicEndpoint, isTo: boolean): string => {
 				const comp = byId.get(ep.componentId);
 				if (comp === undefined) {
-					const sp = span(srcLine, isTo ? syn.toId : syn.fromId, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toId : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromId));
-					throw new SchematicSyntaxError(`Unknown component ${ep.componentId}.`, cn.line, sp, 'reference');
+					const meta = connMeta[ci]!;
+					fail(`Unknown component ${ep.componentId}.`, cn.line, span(meta.line, isTo ? meta.syn.toId : meta.syn.fromId, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toId : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromId)), 'reference');
 				}
 				const canon = canonicalName(comp, ep.port);
 				if (canon === undefined) {
-					const sp = span(srcLine, isTo ? syn.toPort : syn.fromPort, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toPort : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromPort));
-					throw new SchematicSyntaxError(`Port ${ep.componentId}.${ep.port} is invalid for ${comp.kind}.`, cn.line, sp, 'reference');
+					const meta = connMeta[ci]!;
+					fail(`Port ${ep.componentId}.${ep.port} is invalid for ${comp.kind}.`, cn.line, span(meta.line, isTo ? meta.syn.toPort : meta.syn.fromPort, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toPort : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromPort)), 'reference');
 				}
 				return canon;
 			};
 			cn.from.port = checkEnd(cn.from, false);
 			cn.to.port = checkEnd(cn.to, true);
 			if (cn.from.componentId === cn.to.componentId && cn.from.port === cn.to.port) {
-				throw new SchematicSyntaxError(`${cn.from.componentId}.${cn.from.port} cannot connect to itself; a connection needs two distinct terminals.`, cn.line, undefined, 'reference');
+				fail(`${epKey(cn.from)} cannot connect to itself; a connection needs two distinct terminals.`, cn.line, undefined, 'reference');
 			}
 			const sw = endpointWidth(cn.from, byId);
 			const tw = endpointWidth(cn.to, byId);
 			const w = cn.width ?? 1;
 			if ((sw > 1 || tw > 1) && cn.width === undefined) {
-				throw new SchematicSyntaxError('Bus connections require an explicit width option.', cn.line, undefined, 'topology');
+				fail('Bus connections require an explicit width option.', cn.line, undefined, 'topology');
 			}
 			if (sw !== tw || w !== sw) {
-				throw new SchematicSyntaxError(`Connection width ${w} is incompatible with ${sw}-bit source and ${tw}-bit target ports.`, cn.line, undefined, 'topology');
+				fail(`Connection width ${w} is incompatible with ${sw}-bit source and ${tw}-bit target ports.`, cn.line, undefined, 'topology');
 			}
 			valid.push(cn);
 		} catch (error) {
@@ -663,7 +705,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		return undefined;
 	}
 	const parsed = freezeDocument(document);
-	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report);
+	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
 	return parsed;
 }
 

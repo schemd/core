@@ -12,6 +12,7 @@
  *
  * @packageDocumentation
  */
+import { epKey } from './geom.js';
 import { enumerateComponentPorts } from './layout.js';
 import type { SchematicComponent, SchematicDocument, SchematicSignalKind } from './types.js';
 
@@ -138,7 +139,6 @@ export const SCHEMATIC_RULES: Readonly<
  */
 const RAIL_TERMINALS: Readonly<Record<string, string>> = { source: 'positive', power: 'in', ground: 'in' };
 const DRIVER_PORT = /^(?:out|q)(?:\d+)?$/;
-const tk = (t: NetlistTerminal): string => `${t.componentId}.${t.port}`;
 
 export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 	const nodes: NetlistNode[] = document.components.map((c: SchematicComponent) => ({
@@ -149,44 +149,42 @@ export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 		y: c.y,
 		ports: enumerateComponentPorts(c).map((p) => p.id)
 	}));
-	const edges: NetlistEdge[] = document.connections.map((c) => ({
-		from: { componentId: c.from.componentId, port: c.from.port },
-		to: { componentId: c.to.componentId, port: c.to.port },
-		netId: c.netId ?? `$line-${c.line}`,
-		signalKind: c.signalKind ?? 'electrical',
-		width: c.width,
-		line: c.line
-	}));
-	const nets = new Map<string, { name: string | undefined; signalKinds: Set<SchematicSignalKind>; widths: Set<number>; terminals: NetlistTerminal[]; seen: Set<string>; lines: number[] }>();
-	document.connections.forEach((c, i) => {
-		const e = edges[i]!;
+	const edges: NetlistEdge[] = [];
+	const nets = new Map<string, { id: string; name: string | undefined; signalKinds: Set<SchematicSignalKind>; widths: Set<number>; terminals: NetlistTerminal[]; seen: Set<string>; lines: number[] }>();
+	for (const c of document.connections) {
+		const e: NetlistEdge = {
+			from: { ...c.from },
+			to: { ...c.to },
+			netId: c.netId ?? `$line-${c.line}`,
+			signalKind: c.signalKind ?? 'electrical',
+			width: c.width,
+			line: c.line
+		};
+		edges.push(e);
 		let net = nets.get(e.netId);
-		if (!net) {
-			net = { name: c.net, signalKinds: new Set(), widths: new Set(), terminals: [], seen: new Set(), lines: [] };
-			nets.set(e.netId, net);
-		}
+		if (!net) nets.set(e.netId, (net = { id: e.netId, name: c.net, signalKinds: new Set(), widths: new Set(), terminals: [], seen: new Set(), lines: [] }));
 		net.name ??= c.net;
 		net.signalKinds.add(e.signalKind);
 		if (e.width !== undefined) net.widths.add(e.width);
 		net.lines.push(e.line);
 		for (const t of [e.from, e.to]) {
-			const k = tk(t);
+			const k = epKey(t);
 			if (!net.seen.has(k)) {
 				net.seen.add(k);
 				net.terminals.push(t);
 			}
 		}
-	});
+	}
 	return {
 		nodes,
 		edges,
-		nets: [...nets.entries()].map(([id, net]) => ({
-			id,
-			name: net.name,
-			signalKinds: [...net.signalKinds],
-			widths: [...net.widths],
-			terminals: net.terminals,
-			lines: net.lines
+		nets: [...nets.values()].map((n) => ({
+			id: n.id,
+			name: n.name,
+			signalKinds: [...n.signalKinds],
+			widths: [...n.widths],
+			terminals: n.terminals,
+			lines: n.lines
 		}))
 	};
 }
@@ -206,34 +204,27 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 		if (net.widths.length > 1) emit('width-mismatch', `Net ${subject} declares widths ${[...net.widths].sort((a, b) => a - b).join(' and ')}.`, [subject], line);
 		if (net.signalKinds.length > 1) emit('domain-mismatch', `Net ${subject} mixes the ${[...net.signalKinds].sort().join(' and ')} domains.`, [subject], line);
 		if (net.signalKinds.some((d) => d === 'digital' || d === 'classical')) {
-			const drivers = net.terminals.filter((t) => DRIVER_PORT.test(t.port)).map(tk);
+			const drivers = net.terminals.filter((t) => DRIVER_PORT.test(t.port)).map(epKey);
 			if (drivers.length > 1) emit('multiple-drivers', `Net ${subject} is driven by ${drivers.join(', ')}.`, drivers, line);
 		}
 	}
 
 	const connected = new Set<string>();
 	const seenEdges = new Map<string, number>();
-	const parent = new Map<string, string>(netlist.nodes.map((n) => [n.id, n.id]));
+	const parent = new Map<string, string>();
 	const find = (id: string): string => {
-		let r = parent.get(id);
-		if (r === undefined) {
-			parent.set(id, id);
-			return id;
-		}
-		while (r !== parent.get(r)) r = parent.get(r)!;
-		parent.set(id, r);
+		let r = id;
+		for (let p: string | undefined; (p = parent.get(r)) && p !== r; ) r = p;
+		if (r !== id) parent.set(id, r);
 		return r;
 	};
 	for (const e of netlist.edges) {
 		const a = e.from.componentId;
 		const b = e.to.componentId;
-		connected.add(a);
-		connected.add(b);
-		const ra = find(a);
-		const rb = find(b);
-		if (ra !== rb) parent.set(ra, rb);
-		const fk = tk(e.from);
-		const ek = tk(e.to);
+		connected.add(a).add(b);
+		parent.set(find(a), find(b));
+		const fk = epKey(e.from);
+		const ek = epKey(e.to);
 		const key = fk < ek ? `${fk}|${ek}` : `${ek}|${fk}`;
 		const first = seenEdges.get(key);
 		if (first === undefined) seenEdges.set(key, e.line);

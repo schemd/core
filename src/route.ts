@@ -1,4 +1,4 @@
-import { append, axisSegmentEntersRect, segmentContact, type IPoint, type IRect } from './geom.js';
+import { append, axisSegmentEntersRect, bsearch, emptyRect, growRect, lowerBound, segmentContact, spanOf, type IPoint, type IRect } from './geom.js';
 
 export const PITCH = 12_000;
 const BEND = 100_000;
@@ -68,11 +68,12 @@ interface Copper {
 	readonly net: number;
 	readonly unit: number;
 	readonly stub: boolean;
+	aId?: number;
 	dead?: boolean;
 }
 
 const CELL = 256_000;
-const CELL_OFFSET = 2 ** 20;
+const CELL_OFFSET = 16_384;
 
 export class Buckets<T> {
 	private readonly cells = new Map<number, number[]>();
@@ -91,7 +92,7 @@ export class Buckets<T> {
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
 		for (let x = Math.floor(rect.minX / CELL); x <= x1; x += 1) {
-			const base = (x + CELL_OFFSET) * 2 ** 21 + CELL_OFFSET;
+			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
 			for (let y = y0; y <= y1; y += 1) append(this.cells, base + y, id);
 		}
 	}
@@ -110,7 +111,7 @@ export class Buckets<T> {
 		let prev = -1;
 		let unsorted = false;
 		for (let x = x0; x <= x1; x += 1) {
-			const base = (x + CELL_OFFSET) * 2 ** 21 + CELL_OFFSET;
+			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
 			for (let y = y0; y <= y1; y += 1) {
 				const bucket = this.cells.get(base + y);
 				if (bucket === undefined) continue;
@@ -137,6 +138,49 @@ interface Unit {
 	readonly net: number;
 	readonly wires: readonly number[];
 	readonly tree: boolean;
+	readonly own: ReadonlySet<number>;
+	readonly escapes: readonly IPoint[];
+	readonly pins?: readonly IPoint[];
+}
+
+function findX(pts: readonly IPoint[], lo: number): number {
+	let l = 0;
+	let h = pts.length;
+	while (l < h) {
+		const m = (l + h) >>> 1;
+		if (pts[m]!.x <= lo) l = m + 1;
+		else h = m;
+	}
+	return l;
+}
+
+type AxisIndex = readonly [Map<number, number[]>, Map<number, number[]>];
+
+function groupAxes(ids: Iterable<number>, pts: readonly IPoint[]): AxisIndex {
+	const bx = new Map<number, number[]>();
+	const by = new Map<number, number[]>();
+	for (const id of ids) {
+		const p = pts[id]!;
+		append(bx, p.x, id);
+		append(by, p.y, id);
+	}
+	for (const list of bx.values()) list.sort((a, b) => pts[a]!.y - pts[b]!.y);
+	for (const list of by.values()) list.sort((a, b) => pts[a]!.x - pts[b]!.x);
+	return [bx, by];
+}
+
+function walkSeg(idx: AxisIndex, pts: readonly IPoint[], a: IPoint, b: IPoint, visit: (id: number, v: number) => void): void {
+	const h = a.y === b.y;
+	const list = (h ? idx[1] : idx[0]).get(h ? a.y : a.x);
+	if (list === undefined) return;
+	const lo = h ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+	const hi = h ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+	for (let i = bsearch(list.length, (k) => (h ? pts[list[k]!]!.x : pts[list[k]!]!.y) < lo); i < list.length; i += 1) {
+		const id = list[i]!;
+		const v = h ? pts[id]!.x : pts[id]!.y;
+		if (v > hi) break;
+		visit(id, v);
+	}
 }
 
 const axisOf = (t: RouterTerminal): number => (t.point.y !== t.escape.y ? 2 : t.point.x !== t.escape.x ? 1 : 0);
@@ -147,25 +191,9 @@ const axesOf = (from: RouterTerminal | undefined, to: RouterTerminal): Axes => [
 	faceOf(to),
 	from === undefined ? 0 : faceOf(from)
 ];
-const spanOf = (a: IPoint, b: IPoint): IRect => ({
-	minX: a.x < b.x ? a.x : b.x,
-	minY: a.y < b.y ? a.y : b.y,
-	maxX: a.x > b.x ? a.x : b.x,
-	maxY: a.y > b.y ? a.y : b.y
-});
 const pointKey = (p: IPoint): string => `${p.x},${p.y}`;
 const sameAs = (a: IPoint, b: IPoint): boolean => a.x === b.x && a.y === b.y;
 const cmpPt = (a: IPoint, b: IPoint): number => a.x - b.x || a.y - b.y;
-
-function lowerBound(values: ArrayLike<number>, target: number, low = 0): number {
-	let high = values.length;
-	while (low < high) {
-		const mid = (low + high) >>> 1;
-		if (values[mid]! < target) low = mid + 1;
-		else high = mid;
-	}
-	return low;
-}
 
 function uniqueSorted(values: number[]): number[] {
 	values.sort((a, b) => a - b);
@@ -336,17 +364,11 @@ export function routeWires(input: RouterInput): RouterResult {
 	const wires = input.wires;
 	const xsRaw: number[] = [];
 	const ysRaw: number[] = [];
-	let minX = Infinity;
-	let minY = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
+	const bounds = emptyRect();
 	const note = (x: number, y: number): void => {
 		xsRaw.push(x);
 		ysRaw.push(y);
-		if (x < minX) minX = x;
-		if (y < minY) minY = y;
-		if (x > maxX) maxX = x;
-		if (y > maxY) maxY = y;
+		growRect(bounds, x, y);
 	};
 	let maxLabel = 0;
 	const obstacles = new Buckets<RouterObstacle>();
@@ -370,9 +392,9 @@ export function routeWires(input: RouterInput): RouterResult {
 	const canvas: IRect =
 		input.bounds !== undefined
 			? (note(0, 0), note(input.bounds.width, input.bounds.height), { minX: 0, minY: 0, maxX: input.bounds.width, maxY: input.bounds.height })
-			: { minX: minX - 4 * WINDOW_MARGIN, minY: minY - 4 * WINDOW_MARGIN, maxX: maxX + 4 * WINDOW_MARGIN, maxY: maxY + 4 * WINDOW_MARGIN };
-	const specialsX = uniqueSorted(xsRaw);
-	const specialsY = uniqueSorted(ysRaw);
+			: { minX: bounds.minX - 4 * WINDOW_MARGIN, minY: bounds.minY - 4 * WINDOW_MARGIN, maxX: bounds.maxX + 4 * WINDOW_MARGIN, maxY: bounds.maxY + 4 * WINDOW_MARGIN };
+	let specialsX: number[] | undefined;
+	let specialsY: number[] | undefined;
 	const routes: (RoutedWire | undefined)[] = new Array(wires.length);
 	const labels: (RouterObstacle | undefined)[] = new Array(wires.length);
 	const unitOf = new Int32Array(wires.length);
@@ -387,14 +409,20 @@ export function routeWires(input: RouterInput): RouterResult {
 	for (const f of input.fixed) fixed.add(f, spanOf(f.a, f.b));
 
 	const groups = new Map<number, number[]>();
-	const drafts: { net: number; wires: number[]; tree: boolean; key: [number, number, number, number]; sig: string }[] = [];
+	const drafts: { net: number; wires: number[]; tree: boolean; key: [number, number, number, number]; sig?: string }[] = [];
+	const sigOf = (d: (typeof drafts)[number]): string =>
+		(d.sig ??= d.wires
+			.map((i) => {
+				const w = wires[i]!;
+				return `${w.from.point.x},${w.from.point.y},${w.to.point.x},${w.to.point.y}`;
+			})
+			.sort()
+			.join(';'));
 	const makeDraft = (members: number[], tree: boolean): void => {
 		let best: IPoint | undefined;
 		let second: IPoint | undefined;
-		const sigs: string[] = [];
 		for (const i of members) {
 			const w = wires[i]!;
-			sigs.push(`${w.from.point.x},${w.from.point.y},${w.to.point.x},${w.to.point.y}`);
 			const swap = cmpPt(w.from.escape, w.to.escape) > 0;
 			const low = swap ? w.to.escape : w.from.escape;
 			const high = swap ? w.from.escape : w.to.escape;
@@ -403,8 +431,7 @@ export function routeWires(input: RouterInput): RouterResult {
 				second = high;
 			}
 		}
-		sigs.sort();
-		drafts.push({ net: wires[members[0]!]!.net, wires: members, tree, key: [best!.x, best!.y, second!.x, second!.y], sig: sigs.join(';') });
+		drafts.push({ net: wires[members[0]!]!.net, wires: members, tree, key: [best!.x, best!.y, second!.x, second!.y] });
 	};
 	for (let i = 0; i < wires.length; i += 1) {
 		const g = wires[i]!.group;
@@ -418,13 +445,23 @@ export function routeWires(input: RouterInput): RouterResult {
 			a.key[1] - b.key[1] ||
 			a.key[2] - b.key[2] ||
 			a.key[3] - b.key[3] ||
-			(a.sig > b.sig ? 1 : a.sig < b.sig ? -1 : 0) ||
+			(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||
 			a.wires[0]! - b.wires[0]!
 	);
 	const units: Unit[] = drafts.map((d, index) => {
 		unitCopper.push([]);
-		for (const w of d.wires) unitOf[w] = index;
-		return { index, net: d.net, wires: d.wires, tree: d.tree };
+		const own = new Set<number>();
+		const escRaw: IPoint[] = [];
+		const pinRaw: IPoint[] = [];
+		for (const wi of d.wires) {
+			unitOf[wi] = index;
+			const w = wires[wi]!;
+			own.add(w.from.owner);
+			own.add(w.to.owner);
+			escRaw.push(w.from.escape, w.to.escape);
+			if (d.tree) pinRaw.push(w.from.point, w.to.point);
+		}
+		return { index, net: d.net, wires: d.wires, tree: d.tree, own, escapes: escRaw.sort(cmpPt), ...(d.tree ? { pins: pinRaw.sort(cmpPt) } : {}) };
 	});
 
 	const lay = (piece: Copper): void => {
@@ -449,22 +486,39 @@ export function routeWires(input: RouterInput): RouterResult {
 		const a = wire.from.point;
 		const b = wire.to.point;
 		if ((a.x !== b.x && a.y !== b.y) || sameAs(a, b) || history.size > 0) return undefined;
+		const fe = wire.from.escape;
+		const te = wire.to.escape;
+		const free = sameAs(a, fe) || sameAs(b, te);
 		const toward = (t: RouterTerminal, at: IPoint) =>
-			Math.sign(t.escape.x - t.point.x) === Math.sign(at.x - t.point.x) && Math.sign(t.escape.y - t.point.y) === Math.sign(at.y - t.point.y);
+			sameAs(t.point, t.escape) || (Math.sign(t.escape.x - t.point.x) === Math.sign(at.x - t.point.x) && Math.sign(t.escape.y - t.point.y) === Math.sign(at.y - t.point.y));
 		if (!toward(wire.from, b) || !toward(wire.to, a)) return undefined;
+		const man = (p: IPoint, q: IPoint) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
+		if (free && man(a, b) < Math.max(2, man(a, fe) + man(b, te))) return undefined;
 		const span = spanOf(a, b);
 		for (const ob of obstacles.query(span)) {
-			if ((ob.kind === 'body' || (ob.owner !== wire.from.owner && ob.owner !== wire.to.owner)) && axisSegmentEntersRect(a, b, ob.rect)) return undefined;
+			if (
+				ob.kind === 'body' || (ob.owner !== wire.from.owner && ob.owner !== wire.to.owner)
+					? axisSegmentEntersRect(a, b, ob.rect)
+					: free && ob.kind === 'label' && axisSegmentEntersRect(fe, te, ob.rect)
+			) {
+				return undefined;
+			}
 		}
 		for (const lb of labelIndex.query(span)) {
 			if (labels[-1 - lb.owner] === lb && axisSegmentEntersRect(a, b, lb.rect)) return undefined;
 		}
+		const sx = Math.sign(b.x - a.x);
+		const sy = Math.sign(b.y - a.y);
+		const ia = { x: a.x + sx, y: a.y + sy };
+		const ib = { x: b.x - sx, y: b.y - sy };
 		let crosses = 0;
 		for (const p of copper.query(span)) {
 			/* v8 ignore next -- facing only runs when history is empty, where dead copper only exists after a soft pass-1 retry. */
 			if (p.dead) continue;
 			if (p.net === unit.net) {
-				if (p.unit !== unit.index && segmentContact(a, b, p.a, p.b) !== undefined) return undefined;
+				if (p.unit !== unit.index ? segmentContact(a, b, p.a, p.b) !== undefined : free && !(p.stub && (sameAs(p.a, a) || sameAs(p.a, b))) && segmentContact(ia, ib, p.a, p.b) !== undefined) {
+					return undefined;
+				}
 				continue;
 			}
 			const c = segmentContact(a, b, p.a, p.b);
@@ -484,18 +538,17 @@ export function routeWires(input: RouterInput): RouterResult {
 		win: IRect,
 		sources: readonly IPoint[],
 		target: IPoint,
-		avoid: readonly Copper[],
 		wireIndex: number,
 		mode: 'tree' | 'point',
-		connected: ReadonlySet<string>,
+		conn: Uint8Array | undefined,
+		freePt: IPoint | undefined,
 		cap: number,
-		axes: Axes,
-		tryAvoidCross: boolean
+		axes: Axes
 	): { path: IPoint[]; crossings: number; expanded: number; cost: number; priced: boolean } | undefined => {
 		const hasHistory = history.size > 0;
 		const kg = !hasHistory && labelIndex.items.length === 0 && fixed.items.length === 0 ? gapKeep : 0;
-		const xs = axisCoordinates(specialsX, win.minX, win.maxX, kg);
-		const ys = axisCoordinates(specialsY, win.minY, win.maxY, kg);
+		const xs = axisCoordinates((specialsX ??= uniqueSorted(xsRaw)), win.minX, win.maxX, kg);
+		const ys = axisCoordinates((specialsY ??= uniqueSorted(ysRaw)), win.minY, win.maxY, kg);
 		const width = xs.length;
 		const height = ys.length;
 		const cells = width * height;
@@ -508,14 +561,14 @@ export function routeWires(input: RouterInput): RouterResult {
 		const row = (y: number): number => idxOf(ys, y);
 
 		const relaxed = new Set<number>();
-		const own = new Set<number>();
-		const escapes: IPoint[] = [];
-		for (const wi of unit.wires) {
-			const w = wires[wi]!;
-			own.add(w.from.owner);
-			own.add(w.to.owner);
-			escapes.push(w.from.escape, w.to.escape);
-		}
+		const own = unit.own;
+		const esc = unit.escapes;
+		const holdsEscape = (r: IRect): boolean => {
+			for (let i = findX(esc, r.minX); i < esc.length && esc[i]!.x < r.maxX; i += 1) {
+				if (esc[i]!.y > r.minY && esc[i]!.y < r.maxY) return true;
+			}
+			return false;
+		};
 		const block = (r: IRect, val = 1): void => {
 			if (r.maxX <= win.minX || r.minX >= win.maxX || r.maxY <= win.minY || r.minY >= win.maxY) return;
 			const x0 = lowerBound(xs, r.minX + 1);
@@ -533,7 +586,6 @@ export function routeWires(input: RouterInput): RouterResult {
 				for (let sp = x0 > 0 ? x0 - 1 : 0; sp <= h1; sp += 1) if (val === 1 || sBlockH[base + sp] === 0) sBlockH[base + sp] = val;
 			}
 		};
-		const holdsEscape = (r: IRect): boolean => escapes.some((at) => at.x > r.minX && at.x < r.maxX && at.y > r.minY && at.y < r.maxY);
 		const obs = obstacles.query(win);
 		for (const ob of obs) if (ob.kind === 'expanded' && holdsEscape(ob.rect)) relaxed.add(ob.owner);
 		for (const ob of obs) {
@@ -552,39 +604,45 @@ export function routeWires(input: RouterInput): RouterResult {
 		const mark = (piece: Copper, role: number): void => {
 			const horiz = piece.a.y === piece.b.y;
 			const along = horiz ? xs : ys;
+			const alen = along.length;
 			const line = horiz ? row(piece.a.y) : col(piece.a.x);
 			if (line < 0) return;
-			const p0 = horiz ? piece.a.x : piece.a.y;
-			const p1 = horiz ? piece.b.x : piece.b.y;
-			const low = p0 < p1 ? p0 : p1;
-			const high = p0 > p1 ? p0 : p1;
+			const low = horiz ? Math.min(piece.a.x, piece.b.x) : Math.min(piece.a.y, piece.b.y);
+			const high = horiz ? Math.max(piece.a.x, piece.b.x) : Math.max(piece.a.y, piece.b.y);
+			let lo = lowerBound(along, low);
+			if (lo >= alen || along[lo]! > high) return;
+			let hi = lo;
+			while (hi + 1 < alen && along[hi + 1]! <= high) hi += 1;
+			if (along[lo]! !== low) lo -= 1;
+			if (along[hi]! !== high) hi += 1;
+			const i0 = lo > 0 ? lo : 0;
+			const i1 = hi < alen ? hi : alen - 1;
 			const flag = horiz ? OTHER_H : OTHER_V;
 			const occ = horiz ? sOccH : sOccV;
-			for (let idx = lowerBound(along, low); idx < along.length && along[idx]! <= high; idx += 1) {
+			const ov = role === 0 ? 1 : 2;
+			const nBit = role === 3 ? AVOID : role === 1 ? OWN : SAME;
+			for (let idx = i0; idx <= i1; idx += 1) {
 				const cell = horiz ? line * width + idx : idx * width + line;
-				const at = along[idx]!;
-				if (role === 3) sNode[cell] = sNode[cell]! | AVOID;
-				else if (role === 1 && !piece.stub) sNode[cell] = sNode[cell]! | OWN;
-				else if (role !== 0) sNode[cell] = sNode[cell]! | SAME;
-				else sNode[cell] = sNode[cell]! | (piece.stub || at === low || at === high ? OTHER_END : flag);
-				if (at < high && idx + 1 < along.length) occ[cell] = role === 0 ? 1 : 2;
+				sNode[cell] = sNode[cell]! | (role === 0 ? (piece.stub || idx === lo || idx === hi ? OTHER_END : flag) : nBit);
+				if (idx < hi && idx + 1 < alen) occ[cell] = ov;
 			}
 		};
+		const winStubs: Copper[] = [];
 		for (const p of copper.query(win)) {
 			if (p.dead || (p.a.x < win.minX && p.b.x < win.minX) || (p.a.x > win.maxX && p.b.x > win.maxX) || (p.a.y < win.minY && p.b.y < win.minY) || (p.a.y > win.maxY && p.b.y > win.maxY)) continue;
 			if (p.net !== unit.net) mark(p, 0);
-			else if (mode === 'tree' && p.unit === unit.index && (!p.stub || connected.has(pointKey(p.a)))) mark(p, 1);
-			else mark(p, 2);
+			else {
+				if (p.unit === unit.index && p.stub) winStubs.push(p);
+				mark(p, mode === 'tree' && p.unit === unit.index && !p.stub ? 1 : 2);
+			}
 		}
-		for (const p of avoid) mark(p, 3);
-		for (const p of unitCopper[unit.index]!) {
-			if (!p.stub) continue;
+		for (const p of winStubs) {
+			if (conn !== undefined && conn[p.aId!] === 0 && !sameAs(p.a, freePt!)) mark(p, 3);
 			const isEnd = sameAs(p.b, target) || (mode === 'point' && sameAs(p.b, sources[0]!));
 			if (mode !== 'tree' && !isEnd) continue;
 			const vert = p.a.x === p.b.x;
 			const along = vert ? ys : xs;
 			const line = vert ? col(p.a.x) : row(p.a.y);
-			if (line < 0) continue;
 			const from = vert ? p.a.y : p.a.x;
 			const to = vert ? p.b.y : p.b.x;
 			const lo = from < to ? from : to;
@@ -606,8 +664,9 @@ export function routeWires(input: RouterInput): RouterResult {
 			for (let r = r0; r <= r1; r += 1) {
 				for (let c = c0; c <= c1; c += 1) {
 					const here = { x: xs[c]!, y: ys[r]! };
-					if (c + 1 < width && segmentContact(here, { x: xs[c + 1]!, y: ys[r]! }, f.a, f.b) !== undefined) sOccH[r * width + c] = 1;
-					if (r + 1 < height && segmentContact(here, { x: xs[c]!, y: ys[r + 1]! }, f.a, f.b) !== undefined) sOccV[r * width + c] = 1;
+					const idx = r * width + c;
+					if (c + 1 < width && segmentContact(here, { x: xs[c + 1]!, y: ys[r]! }, f.a, f.b) !== undefined) sOccH[idx] = 1;
+					if (r + 1 < height && segmentContact(here, { x: xs[c]!, y: ys[r + 1]! }, f.a, f.b) !== undefined) sOccV[idx] = 1;
 				}
 			}
 		}
@@ -631,11 +690,7 @@ export function routeWires(input: RouterInput): RouterResult {
 		if (mode === 'point') {
 			for (const src of sources) startCells.push(row(src.y) * width + col(src.x));
 		} else {
-			const pins: IPoint[] = [];
-			for (const wi of unit.wires) {
-				const w = wires[wi]!;
-				pins.push(w.from.point, w.to.point);
-			}
+			const pins = unit.pins!;
 			for (let cell = 0; cell < cells; cell += 1) {
 				if ((sNode[cell]! & OWN) === 0) continue;
 				const c = cell % width;
@@ -648,15 +703,15 @@ export function routeWires(input: RouterInput): RouterResult {
 				if (deg >= 3) continue;
 				const x = xs[c]!;
 				const y = ys[r]!;
-				let crowded = false;
-				for (let i = 0; i < pins.length; i += 1) {
+				let near = false;
+				for (let i = findX(pins, x - 2 * PITCH); i < pins.length && pins[i]!.x < x + 2 * PITCH; i += 1) {
 					const pin = pins[i]!;
 					if (Math.abs(pin.x - x) + Math.abs(pin.y - y) < 2 * PITCH) {
-						crowded = true;
+						near = true;
 						break;
 					}
 				}
-				if (!crowded) startCells.push(cell);
+				if (!near) startCells.push(cell);
 			}
 		}
 
@@ -673,16 +728,15 @@ export function routeWires(input: RouterInput): RouterResult {
 				const ahead = (end === 1 ? dx : dy) * face;
 				const aside = end === 1 ? dy : dx;
 				const along = dir === end;
-				const across = dir !== 0 && !along;
-				if (aside === 0) bends = ahead > 0 ? (across ? 1 : 0) : along ? 4 : 3;
+				if (aside === 0) bends = ahead > 0 ? (along ? 0 : dir !== 0 ? 1 : 0) : along ? 4 : 3;
 				else if (ahead >= 0) bends = along ? 2 : 1;
-				else bends = across ? 3 : 2;
+				else bends = dir !== 0 && !along ? 3 : 2;
 			}
-			return Math.abs(dx) + Math.abs(dy) + bends * BEND;
+			return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + bends * BEND;
 		};
 
 		const heading = mode === 'point' ? axes[0] : 0;
-		const node = sNode;
+		const nodeArr = sNode;
 		const blockH = sBlockH;
 		const blockV = sBlockV;
 		const occH = sOccH;
@@ -693,29 +747,33 @@ export function routeWires(input: RouterInput): RouterResult {
 		const prevArr = sPrev;
 		const stampArr = sStamp;
 		const paidArr = sPaid;
+		const canShot = !hasHistory && contact === Infinity && (nodeArr[targetCell]! & OTHER_ANY) === 0;
+
 		const run = (crossCost: number, limit: number, maxF = Infinity) => {
 			const ep = ++sEpoch;
 			hSize = 0;
 			for (let i = 0; i < startCells.length; i += 1) {
 				const cell = startCells[i]!;
 				const st = (cell << 2) | heading;
-				const c = cell % width;
+				const r = (cell / width) | 0;
+				const c = cell - r * width;
 				gArr[st] = 0;
 				crossArr[st] = 0;
 				prevArr[st] = -1;
 				stampArr[st] = ep;
 				paidArr[st] = 0;
-				heapPush(st, 0, heuristic(c, (cell - c) / width, heading));
+				heapPush(st, 0, heuristic(c, r, heading));
 			}
 			let expanded = 0;
 			let found = -1;
+			let shotCross = -1;
+			let f = 0;
 			let hotSt = -1;
 			let hotG = 0;
 			let hotF = 0;
 			while (hotSt >= 0 || hSize > 0) {
 				let st: number;
 				let g: number;
-				let f: number;
 				if (hotSt >= 0) {
 					st = hotSt;
 					g = hotG;
@@ -737,11 +795,37 @@ export function routeWires(input: RouterInput): RouterResult {
 					throw new RouterComplexityError(wireIndex);
 				}
 				const dir = st & 3;
-				const c = cell % width;
-				const r = (cell - c) / width;
-				const flags = node[cell]!;
+				const r = (cell / width) | 0;
+				const c = cell - r * width;
+				const flags = nodeArr[cell]!;
 				const prevSt = prevArr[st]!;
 				const prevCell = prevSt < 0 ? -1 : prevSt >>> 2;
+				const baseCross = crossArr[st]!;
+				const basePaid = paidArr[st]!;
+
+				if (canShot && (dir === 1 ? r === targetRow : dir === 2 && c === targetCol) && (end === 0 || end === dir) && (prevSt < 0 || (prevSt & 3) !== dir)) {
+					const h = dir === 1;
+					const stp = h ? (targetCol > c ? 1 : -1) : targetRow > r ? width : -width;
+					if (cell + stp !== prevCell && g + Math.abs(h ? targetX - xs[c]! : targetY - ys[r]!) === f) {
+						const perp = h ? OTHER_V : OTHER_H;
+						const blk = h ? blockH : blockV;
+						const occ = h ? occH : occV;
+						let cr = 0;
+						let cur = cell;
+						for (; cur !== targetCell; cur += stp) {
+							const cf = nodeArr[cur]!;
+							const nx = cur + stp;
+							const e = stp < 0 ? nx : cur;
+							if ((cf & OTHER_END) !== 0 || blk[e] !== 0 || occ[e] !== 0 || (nx !== targetCell && (nodeArr[nx]! & (AVOID | OWN | SAME)) !== 0)) break;
+							if ((cf & perp) !== 0) cr += 1;
+						}
+						if (cur === targetCell && (crossCost === 0 || cr === 0)) {
+							found = st;
+							shotCross = baseCross + cr;
+							break;
+						}
+					}
+				}
 
 				for (let step = 0; step < 4; step += 1) {
 					const horiz = step < 2;
@@ -749,31 +833,28 @@ export function routeWires(input: RouterInput): RouterResult {
 					if (horiz ? (neg ? c === 0 : c + 1 === width) : neg ? r === 0 : r + 1 === height) continue;
 					const next = horiz ? (neg ? cell - 1 : cell + 1) : neg ? cell - width : cell + width;
 					if (next === prevCell) continue;
-					const ndir = horiz ? 1 : 2;
 					const edge = neg ? next : cell;
 					const soft = horiz ? blockH[edge]! : blockV[edge]!;
 					const occ = horiz ? occH[edge]! : occV[edge]!;
 					if (soft === 1 || occ === 2) continue;
-					const nf = node[next]!;
+					const nf = nodeArr[next]!;
 					if ((nf & AVOID) !== 0) continue;
+					const ndir = horiz ? 1 : 2;
 					const nc = horiz ? (neg ? c - 1 : c + 1) : c;
 					const nr = horiz ? r : neg ? r - 1 : r + 1;
-					const len = horiz ? (neg ? xs[c]! - xs[nc]! : xs[nc]! - xs[c]!) : neg ? ys[r]! - ys[nr]! : ys[nr]! - ys[r]!;
+					const len = Math.abs(horiz ? xs[nc]! - xs[c]! : ys[nr]! - ys[r]!);
 					const hist = hasHistory ? histArr[next]! : 0;
 					let cost = g + len * (soft === 2 ? 2 : 1) + hist;
-					let crossed = crossArr[st]!;
+					let crossed = baseCross;
 					let pen = occ === 1 ? contact : 0;
-					if (dir !== 0 && dir !== ndir) {
-						cost += BEND;
-						if ((flags & OTHER_ANY) !== 0) pen += contact;
-					} else if (dir === ndir) {
-						if ((flags & OTHER_END) !== 0) pen += contact;
+					if (dir !== 0 && dir !== ndir) cost += BEND;
+					if ((flags & OTHER_ANY) !== 0) {
+						if (dir !== ndir) pen += contact;
+						else if ((flags & OTHER_END) !== 0) pen += contact;
 						else if ((flags & (horiz ? OTHER_V : OTHER_H)) !== 0) {
 							crossed += 1;
 							cost += crossCost;
 						}
-					} else if ((flags & OTHER_ANY) !== 0) {
-						pen += contact;
 					}
 					if ((nf & (OWN | SAME)) !== 0 && next !== targetCell) cost += SAME_NET_CROSSING;
 					if (next === targetCell) {
@@ -795,7 +876,7 @@ export function routeWires(input: RouterInput): RouterResult {
 					crossArr[nst] = crossed;
 					prevArr[nst] = st;
 					stampArr[nst] = ep;
-					paidArr[nst] = pen > 0 || hist > 0 ? 1 : paidArr[st]!;
+					paidArr[nst] = pen > 0 || hist > 0 ? 1 : basePaid;
 					if ((fNext < f || (fNext === f && cost > g)) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
 						if (hotSt >= 0) heapPush(hotSt, hotG, hotF);
 						hotSt = nst;
@@ -808,16 +889,24 @@ export function routeWires(input: RouterInput): RouterResult {
 			}
 			if (found < 0) return undefined;
 			const rev: IPoint[] = [];
-			for (let st = found; st !== -1; st = prevArr[st]!) {
-				const cell = st >>> 2;
-				const c = cell % width;
-				rev.push({ x: xs[c]!, y: ys[(cell - c) / width]! });
+			for (let s = found; s !== -1; s = prevArr[s]!) {
+				const cell = s >>> 2;
+				const r = (cell / width) | 0;
+				rev.push({ x: xs[cell - r * width]!, y: ys[r]! });
 			}
-			return { path: compact(rev.reverse()), crossings: crossArr[found]!, expanded, cost: gArr[found]!, priced: paidArr[found] === 1 };
+			rev.reverse();
+			if (shotCross >= 0) rev.push(target);
+			return {
+				path: compact(rev),
+				crossings: shotCross >= 0 ? shotCross : crossArr[found]!,
+				expanded,
+				cost: shotCross >= 0 ? f : gArr[found]!,
+				priced: paidArr[found] === 1
+			};
 		};
 		const first = run(0, cap);
 		if (first === undefined) return undefined;
-		if (tryAvoidCross && !first.priced && first.crossings > 0 && first.crossings <= MAX_AVOIDABLE_CROSSINGS) {
+		if (!first.priced && first.crossings > 0 && first.crossings <= MAX_AVOIDABLE_CROSSINGS) {
 			const better = run(CROSS, 1_000 + first.expanded, first.cost + first.crossings * CROSS);
 			if (better !== undefined && better.crossings < first.crossings) return better;
 		}
@@ -828,10 +917,10 @@ export function routeWires(input: RouterInput): RouterResult {
 		unit: Unit,
 		sources: readonly IPoint[],
 		target: IPoint,
-		avoid: readonly Copper[],
 		wireIndex: number,
 		mode: 'tree' | 'point',
-		connected: ReadonlySet<string> = new Set(),
+		conn?: Uint8Array,
+		freePt?: IPoint,
 		axes: Axes = [0, 0, 0, 0]
 	): IPoint[] | undefined => {
 		let flip = false;
@@ -847,37 +936,30 @@ export function routeWires(input: RouterInput): RouterResult {
 				axes = [axes[1], axes[0], axes[3], axes[2]];
 			}
 		}
-		let bMinX = target.x;
-		let bMinY = target.y;
-		let bMaxX = target.x;
-		let bMaxY = target.y;
-		for (const s of sources) {
-			if (s.x < bMinX) bMinX = s.x;
-			if (s.y < bMinY) bMinY = s.y;
-			if (s.x > bMaxX) bMaxX = s.x;
-			if (s.y > bMaxY) bMaxY = s.y;
-		}
+		const box = emptyRect();
+		growRect(box, target.x, target.y);
+		for (const s of sources) growRect(box, s.x, s.y);
 		const win: IRect = {
-			minX: Math.min(bMinX, Math.max(canvas.minX, bMinX - WINDOW_MARGIN)),
-			minY: Math.min(bMinY, Math.max(canvas.minY, bMinY - WINDOW_MARGIN)),
-			maxX: Math.max(bMaxX, Math.min(canvas.maxX, bMaxX + WINDOW_MARGIN)),
-			maxY: Math.max(bMaxY, Math.min(canvas.maxY, bMaxY + WINDOW_MARGIN))
+			minX: Math.min(box.minX, Math.max(canvas.minX, box.minX - WINDOW_MARGIN)),
+			minY: Math.min(box.minY, Math.max(canvas.minY, box.minY - WINDOW_MARGIN)),
+			maxX: Math.max(box.maxX, Math.min(canvas.maxX, box.maxX + WINDOW_MARGIN)),
+			maxY: Math.max(box.maxY, Math.min(canvas.maxY, box.maxY + WINDOW_MARGIN))
 		};
 		const whole: IRect = {
-			minX: Math.min(bMinX, canvas.minX),
-			minY: Math.min(bMinY, canvas.minY),
-			maxX: Math.max(bMaxX, canvas.maxX),
-			maxY: Math.max(bMaxY, canvas.maxY)
+			minX: Math.min(box.minX, canvas.minX),
+			minY: Math.min(box.minY, canvas.minY),
+			maxX: Math.max(box.maxX, canvas.maxX),
+			maxY: Math.max(box.maxY, canvas.maxY)
 		};
 		const cap = input.states ?? MAX_ROUTER_STATES;
-		let found = searchWindow(unit, win, sources, target, avoid, wireIndex, mode, connected, cap, axes, true);
-		if (found === undefined) found = searchWindow(unit, whole, sources, target, avoid, wireIndex, mode, connected, cap, axes, true);
+		let found = searchWindow(unit, win, sources, target, wireIndex, mode, conn, freePt, cap, axes);
+		if (found === undefined) found = searchWindow(unit, whole, sources, target, wireIndex, mode, conn, freePt, cap, axes);
 		if (found === undefined) return undefined;
 		if (found.priced) {
-			const wide = searchWindow(unit, whole, sources, target, avoid, wireIndex, mode, connected, cap, axes, true)!;
+			const wide = searchWindow(unit, whole, sources, target, wireIndex, mode, conn, freePt, cap, axes)!;
 			if (wide.cost < found.cost) found = wide;
 			else if (found.crossings > 0 && found.crossings <= MAX_AVOIDABLE_CROSSINGS) {
-				const better = searchWindow(unit, win, sources, target, avoid, wireIndex, mode, connected, cap, axes, true);
+				const better = searchWindow(unit, win, sources, target, wireIndex, mode, conn, freePt, cap, axes);
 				/* v8 ignore next */
 				if (better !== undefined && better.crossings < found.crossings) found = better;
 			}
@@ -915,49 +997,56 @@ export function routeWires(input: RouterInput): RouterResult {
 			pts.set(pointKey(p.b), p.b);
 		}
 		for (const p of ends) pts.set(pointKey(p), p);
-		const edges = new Map<string, { to: string; length: number }[]>();
-		const allPts = [...pts.values()];
+		const entries = [...pts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+		const n = entries.length;
+		const ptArr = entries.map((e) => e[1]);
+		const idOf = new Map(entries.map((e, i) => [e[0], i]));
+		const edges: number[][] = Array.from({ length: n }, () => []);
+		const axIdx = groupAxes(idOf.values(), ptArr);
 		for (const p of pieces) {
-			const on = allPts.filter((pt) => segmentContact(p.a, p.b, pt, pt) !== undefined);
-			on.sort((a, b) => Math.abs(a.x - p.a.x) + Math.abs(a.y - p.a.y) - (Math.abs(b.x - p.a.x) + Math.abs(b.y - p.a.y)));
-			for (let i = 1; i < on.length; i += 1) {
-				const a = on[i - 1]!;
-				const b = on[i]!;
-				const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-				const ka = pointKey(a);
-				const kb = pointKey(b);
-				append(edges, ka, { to: kb, length });
-				append(edges, kb, { to: ka, length });
-			}
-		}
-		return (from: IPoint, to: IPoint): IPoint[] | undefined => {
-			const start = pointKey(from);
-			const goal = pointKey(to);
-			const dist = new Map<string, number>([[start, 0]]);
-			const prev = new Map<string, string>();
-			const open = new Set([start]);
-			while (open.size > 0) {
-				let cur = '';
-				let curD = Infinity;
-				for (const k of open) {
-					const d = dist.get(k)!;
-					if (cur === '' || d < curD || (d === curD && k < cur)) {
-						cur = k;
-						curD = d;
-					}
+			let prev = -1;
+			let prevV = 0;
+			walkSeg(axIdx, ptArr, p.a, p.b, (id, v) => {
+				if (prev >= 0) {
+					const len = v - prevV;
+					edges[prev]!.push(id, len);
+					edges[id]!.push(prev, len);
 				}
-				open.delete(cur);
+				prev = id;
+				prevV = v;
+			});
+		}
+		const dist = new Float64Array(n);
+		const prev = new Int32Array(n);
+		const stamp = new Int32Array(n);
+		let ep = 0;
+		return (from: IPoint, to: IPoint): IPoint[] | undefined => {
+			const start = idOf.get(pointKey(from))!;
+			const goal = idOf.get(pointKey(to))!;
+			ep += 1;
+			hSize = 0;
+			dist[start] = 0;
+			prev[start] = -1;
+			stamp[start] = ep;
+			heapPush(start, 0, 0);
+			while (hSize > 0) {
+				const curD = hG[0]!;
+				const cur = heapPop();
+				if (dist[cur] !== curD) continue;
 				if (cur === goal) {
 					const path: IPoint[] = [];
-					for (let k: string | undefined = cur; k !== undefined; k = prev.get(k)) path.push(pts.get(k)!);
+					for (let k = cur; k !== -1; k = prev[k]!) path.push(ptArr[k]!);
 					return compact(path.reverse());
 				}
-				for (const e of edges.get(cur)!) {
-					const nd = curD + e.length;
-					if (nd < (dist.get(e.to) ?? Infinity)) {
-						dist.set(e.to, nd);
-						prev.set(e.to, cur);
-						open.add(e.to);
+				const es = edges[cur]!;
+				for (let i = 0; i < es.length; i += 2) {
+					const toId = es[i]!;
+					const nd = curD + es[i + 1]!;
+					if (stamp[toId] !== ep || nd < dist[toId]!) {
+						dist[toId] = nd;
+						prev[toId] = cur;
+						stamp[toId] = ep;
+						heapPush(toId, nd, nd);
 					}
 				}
 			}
@@ -970,88 +1059,130 @@ export function routeWires(input: RouterInput): RouterResult {
 		if (!unit.tree) {
 			const idx = unit.wires[0]!;
 			const w = wires[idx]!;
-			const path = facing(unit, w) ?? search(unit, [w.from.escape], w.to.escape, [], idx, 'point', undefined, axesOf(w.from, w.to));
+			const path = facing(unit, w) ?? search(unit, [w.from.escape], w.to.escape, idx, 'point', undefined, undefined, axesOf(w.from, w.to));
 			if (path === undefined) return idx;
 			commit(idx, path, false, false);
 			return -1;
 		}
+		const uw = unit.wires;
+		const m = uw.length;
+		const ptMap = new Map<string, number>();
+		const pts: IPoint[] = [];
+		const adj: number[][] = [];
+		const idOf = (p: IPoint): number => {
+			const k = pointKey(p);
+			let id = ptMap.get(k);
+			if (id === undefined) {
+				id = pts.length;
+				ptMap.set(k, id);
+				pts.push(p);
+				adj.push([]);
+			}
+			return id;
+		};
+		const wFrom = new Int32Array(m);
+		const wTo = new Int32Array(m);
+		const meetIds = new Set<number>();
 		let root: RouterTerminal | undefined;
-		for (const i of unit.wires) {
-			const w = wires[i]!;
+		for (let k = 0; k < m; k += 1) {
+			const w = wires[uw[k]!]!;
 			if (root === undefined || cmpPt(w.from.escape, root.escape) < 0) root = w.from;
 			if (cmpPt(w.to.escape, root.escape) < 0) root = w.to;
+			const fi = idOf(w.from.point);
+			const ti = idOf(w.to.point);
+			wFrom[k] = fi;
+			wTo[k] = ti;
+			adj[fi]!.push(k);
+			adj[ti]!.push(k);
+			if (w.meetFrom === true) meetIds.add(fi);
+			if (w.meetTo === true) meetIds.add(ti);
 		}
-		const connected = new Set<string>([pointKey(root!.point)]);
-		const pending = new Set(unit.wires);
+		const stubOf: (Copper | undefined)[] = [];
+		for (const p of unitCopper[unit.index]!) {
+			const id = idOf(p.a);
+			p.aId = id;
+			stubOf[id] = p;
+		}
+		const meetIdx = meetIds.size > 0 ? groupAxes(meetIds, pts) : undefined;
+		const cuBox = emptyRect();
+		const fLt = (a: number, b: number): boolean => {
+			const af = (a & 1) === 1;
+			const bf = (b & 1) === 1;
+			const ai = uw[a >>> 1]!;
+			const bi = uw[b >>> 1]!;
+			const aw = wires[ai]!;
+			const bw = wires[bi]!;
+			const aF = af ? aw.to : aw.from;
+			const bF = bf ? bw.to : bw.from;
+			const aA = af ? aw.from : aw.to;
+			const bA = bf ? bw.from : bw.to;
+			return (
+				(cmpPt(aF.escape, bF.escape) ||
+					cmpPt(aA.escape, bA.escape) ||
+					cmpPt(aF.point, bF.point) ||
+					cmpPt(aA.point, bA.point) ||
+					(af ? 0 : 1) - (bf ? 0 : 1) ||
+					((af ? aw.joinFrom : aw.joinTo) ? 0 : 1) - ((bf ? bw.joinFrom : bw.joinTo) ? 0 : 1) ||
+					(aw.label === undefined ? 0 : 1) - (bw.label === undefined ? 0 : 1) ||
+					ai - bi) < 0
+			);
+		};
+		const frontier: number[] = [];
+		const conn = new Uint8Array(pts.length);
+		const done = new Uint8Array(m);
 		const loops: number[] = [];
-		while (pending.size > 0) {
-			let chosen = -1;
-			let anchor: RouterTerminal | undefined;
-			let free: RouterTerminal | undefined;
-			let forward = false;
-			for (const i of pending) {
-				const w = wires[i]!;
-				const fromIn = connected.has(pointKey(w.from.point));
-				const toIn = connected.has(pointKey(w.to.point));
-				if (fromIn && toIn) {
-					loops.push(i);
-					pending.delete(i);
-					continue;
-				}
-				if (fromIn === toIn) continue;
-				const cFree = fromIn ? w.to : w.from;
-				const cAnc = fromIn ? w.from : w.to;
-				const cw = chosen >= 0 ? wires[chosen]! : undefined;
-				const ord =
-					free === undefined
-						? -1
-						: cmpPt(cFree.escape, free.escape) ||
-							cmpPt(cAnc.escape, anchor!.escape) ||
-							cmpPt(cFree.point, free.point) ||
-							cmpPt(cAnc.point, anchor!.point) ||
-							(fromIn ? 0 : 1) - (forward ? 0 : 1) ||
-							((fromIn ? w.joinFrom : w.joinTo) ? 0 : 1) - ((forward ? cw!.joinFrom : cw!.joinTo) ? 0 : 1) ||
-							(w.label === undefined ? 0 : 1) - (cw!.label === undefined ? 0 : 1) ||
-							i - chosen;
-				if (ord < 0) {
-					chosen = i;
-					free = cFree;
-					anchor = cAnc;
-					forward = fromIn;
+		let connCount = 0;
+		const markConn = (vid: number): void => {
+			if (conn[vid] === 1) return;
+			conn[vid] = 1;
+			connCount += 1;
+			const st = stubOf[vid];
+			if (st !== undefined) {
+				growRect(cuBox, st.a.x, st.a.y);
+				growRect(cuBox, st.b.x, st.b.y);
+			}
+			for (const k of adj[vid]!) {
+				if (done[k] === 1) continue;
+				const fIn = conn[wFrom[k]!] === 1;
+				if (fIn && conn[wTo[k]!] === 1) {
+					done[k] = 1;
+					loops.push(uw[k]!);
+				} else {
+					const entry = (k << 1) | (fIn ? 1 : 0);
+					frontier.splice(bsearch(frontier.length, (i) => fLt(entry, frontier[i]!)), 0, entry);
 				}
 			}
-			if (chosen < 0) break;
-			pending.delete(chosen);
+		};
+		markConn(idOf(root!.point));
+		while (frontier.length > 0) {
+			const entry = frontier.pop()!;
+			const k = entry >>> 1;
+			if (done[k] === 1) continue;
+			done[k] = 1;
+			const chosen = uw[k]!;
 			const w = wires[chosen]!;
-			const freeIsTo = free === w.to;
+			const freeIsTo = (entry & 1) === 1;
+			const free = freeIsTo ? w.to : w.from;
+			const anchor = freeIsTo ? w.from : w.to;
 			const mayJoin = freeIsTo ? w.joinFrom : w.joinTo;
-			const first = connected.size === 1;
+			const first = connCount === 1;
 			const meet = (freeIsTo ? w.meetFrom : w.meetTo) === true;
 			let branch = mayJoin && !first && !meet;
-			const avoid = unitCopper[unit.index]!.filter((p) => p.stub && !connected.has(pointKey(p.a)) && !sameAs(p.a, free!.point));
-			const grow = () => {
-				const srcs: IPoint[] = [];
-				for (const p of unitCopper[unit.index]!) if (!p.stub || connected.has(pointKey(p.a))) srcs.push(p.a, p.b);
-				return search(unit, srcs, free!.escape, avoid, chosen, 'tree', connected, axesOf(undefined, free!));
-			};
-			let path = branch ? grow() : (facing(unit, w) ?? search(unit, [anchor!.escape], free!.escape, avoid, chosen, 'point', undefined, axesOf(anchor!, free!)));
+			const grow = () =>
+				search(unit, [{ x: cuBox.minX, y: cuBox.minY }, { x: cuBox.maxX, y: cuBox.maxY }], free.escape, chosen, 'tree', conn, free.point, axesOf(undefined, free));
+			let path = branch
+				? grow()
+				: (facing(unit, w) ?? search(unit, [anchor.escape], free.escape, chosen, 'point', conn, free.point, axesOf(anchor, free)));
 			if (path === undefined && meet && mayJoin && !first) {
 				branch = true;
 				path = grow();
 			}
 			if (path === undefined) return chosen;
 			commit(chosen, path, branch && freeIsTo, branch && !freeIsTo);
-			connected.add(pointKey(free!.point));
-			for (const i of pending) {
-				const ow = wires[i]!;
-				for (const [end, meets] of [
-					[ow.from, ow.meetFrom],
-					[ow.to, ow.meetTo]
-				] as const) {
-					if (meets === true && path.some((pt, at) => at > 0 && segmentContact(path[at - 1]!, pt, end.point, end.point) !== undefined)) {
-						connected.add(pointKey(end.point));
-					}
-				}
+			for (const pt of path) growRect(cuBox, pt.x, pt.y);
+			markConn(freeIsTo ? wTo[k]! : wFrom[k]!);
+			if (meetIdx !== undefined) {
+				for (let at = 1; at < path.length; at += 1) walkSeg(meetIdx, pts, path[at - 1]!, path[at]!, markConn);
 			}
 		}
 		if (loops.length > 0) {

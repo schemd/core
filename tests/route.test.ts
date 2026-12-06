@@ -338,6 +338,79 @@ describe('search', () => {
 		});
 		expect(result.failed).toBeUndefined();
 	});
+	test('falls back to grid search when a junction sits inside a facing pin stub', () => {
+		const result = routeWires({
+			bounds,
+			obstacles: [],
+			wires: [wire(pin(1, 40, 100, 70, 100), pin(2, 55, 100), 1)],
+			fixed: [],
+			attempts: 1
+		});
+		expect(result.failed).toBeUndefined();
+		expect(units(result.wires[0]!.points)[0]).toEqual([40, 100]);
+		expect(units(result.wires[0]!.points).at(-1)).toEqual([55, 100]);
+	});
+
+	test('ignores an earlier copper segment compressed out of a later wide search window', () => {
+		/* Stacked 18-unit labels keep gapKeep = (2 + 4) * 12 = 72 < WINDOW_MARGIN (96).
+		   Wire 1 (x=50..90, y=290) routes FIRST (smallest x), detours onto y=384 (> 290+72=362),
+		   with a short horizontal jog [384..396] inside the gap skipped by Wire 2 (x=60..800, y=100..800). */
+		const labels = [];
+		for (let i = 0; i < 12; i += 1) {
+			const c = 190 + i * 16;
+			labels.push({ owner: 200 + i, kind: 'label' as const, rect: { minX: 60 * U, minY: c * U, maxX: 78 * U, maxY: (c + 18) * U } });
+			if (c < 355) labels.push({ owner: 300 + i, kind: 'label' as const, rect: { minX: 28 * U, minY: c * U, maxX: 44 * U, maxY: (c + 18) * U } });
+		}
+		labels.push({ owner: 299, kind: 'label' as const, rect: { minX: 45 * U, minY: 374 * U, maxX: 65 * U, maxY: 382 * U } });
+		const result = routeWires({
+			bounds: { width: 1000 * U, height: 1000 * U },
+			obstacles: labels,
+			wires: [
+				wire(pin(1, 50, 290), pin(2, 90, 290), 1),
+				wire(pin(3, 60, 100, 72, 100), pin(4, 800, 800, 788, 800), 2)
+			],
+			fixed: [],
+			attempts: 1
+		});
+		expect(result.failed).toBeUndefined();
+	});
+
+	test('relaxes shorter paths over stale heap entries when a single-net copper graph contains a cycle', () => {
+		/* q(100,20) has smallest x, so q->g(260,20) beats a(120,80)->g, leaving a->g as a loop.
+		   Walls force r(200,80)->s(200,5) to cross q->g at x(200,20). From a: p@20, q@80 (pushes x@180),
+		   r@80 (relaxes x@140), x@140 (pushes g@200), then stale x@180 is popped and skipped before g@200. */
+		const group = { group: 0, joinFrom: false, joinTo: false, meetFrom: true, meetTo: true };
+		const q = pin(1, 100, 20);
+		const p = pin(2, 100, 80);
+		const a = pin(3, 115, 80);
+		const r = pin(4, 200, 80);
+		const s = pin(5, 200, 0);
+		const g = pin(6, 260, 20);
+		const x = pin(7, 200, 20);
+		const result = routeWires({
+			bounds,
+			obstacles: [
+				wall(10, 0, 0, 200, 15),
+				wall(11, 200, 0, 400, 15),
+				wall(12, 190, 20, 200, 80),
+				wall(13, 190, 80, 200, 300)
+			],
+			wires: [
+				wire(q, p, 1, group),
+				wire(p, a, 1, group),
+				wire(q, g, 1, group),
+				wire(a, r, 1, group),
+				wire(r, s, 1, group),
+				wire(r, x, 1, group),
+				wire(a, g, 1, group)
+			],
+			fixed: [],
+			attempts: 1
+		});
+		expect(result.failed).toBeUndefined();
+		expect(units(result.wires[6]!.points)[0]).toEqual([115, 80]);
+		expect(units(result.wires[6]!.points).at(-1)).toEqual([260, 20]);
+	});
 });
 
 describe('budgets and failures', () => {

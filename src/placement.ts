@@ -1,5 +1,6 @@
-import { append, fromMilli, parseMilli, toMilli, type IRect } from './geom.js';
+import { append, fromMilli, indexById, parseMilli, toMilli, type IRect } from './geom.js';
 import { componentExtent } from './layout.js';
+import { fmtCount } from './limits.js';
 import { canonicalName, resolvePlaced } from './symbols/index.js';
 import { SchematicSyntaxError, type SchematicComponent, type SchematicPlacementRelation, type SchematicPoint } from './types.js';
 
@@ -37,7 +38,7 @@ export function resolvePlacements(
 	report?: (error: SchematicSyntaxError) => void,
 	failedDeclarations?: ReadonlySet<string>
 ): readonly SchematicPlacement[] {
-	const byId = new Map(components.map((c) => [c.id, c]));
+	const byId = indexById(components);
 	const pendingById = new Map(pending.map((e) => [e.component.id, e]));
 	const failed = new Set<string>();
 	const fail = (entry: PendingPlacement, msg: string, idx?: number): void => {
@@ -104,9 +105,9 @@ export function resolvePlacements(
 	}
 	const abandon = (id: string): void => {
 		const q = [id];
-		for (let i = 0; i < q.length; i += 1) {
-			failed.add(q[i]!);
-			for (const dep of dependents.get(q[i]!) ?? []) if (!failed.has(dep)) q.push(dep);
+		for (const cur of q) {
+			failed.add(cur);
+			for (const dep of dependents.get(cur) ?? []) if (!failed.has(dep)) q.push(dep);
 		}
 	};
 	for (const id of [...failed]) abandon(id);
@@ -139,7 +140,7 @@ export function resolvePlacements(
 			chain = Math.max(chain, (depth.get(rel.ref) ?? 0) + 1);
 		}
 		if (chain > placementDepth) {
-			fail(entry, `${c.id} sits ${chain} placements deep, past the ${placementDepth.toLocaleString('en-US')} chain budget. Anchor one component in the chain with at (x, y).`);
+			fail(entry, `${c.id} sits ${chain} placements deep, past the ${fmtCount(placementDepth)} chain budget. Anchor one component in the chain with at (x, y).`);
 			abandon(id);
 			continue;
 		}
@@ -155,6 +156,7 @@ export function resolvePlacements(
 		}
 	}
 
+	const openRef = (r: SchematicPlacementRelation): boolean => pendingById.has(r.ref) && !resolved.has(r.ref);
 	for (const entry of pending) {
 		const id = entry.component.id;
 		if (resolved.has(id) || failed.has(id)) continue;
@@ -164,10 +166,10 @@ export function resolvePlacements(
 		while (!seen.has(cur)) {
 			seen.add(cur);
 			path.push(cur);
-			cur = pendingById.get(cur)!.relations.find((r) => pendingById.has(r.ref) && !resolved.has(r.ref))!.ref;
+			cur = pendingById.get(cur)!.relations.find(openRef)!.ref;
 		}
 		const cycle = [...path.slice(path.indexOf(cur)), cur];
-		const idx = normalized.get(id)!.findIndex((r) => pendingById.has(r.ref) && !resolved.has(r.ref));
+		const idx = normalized.get(id)!.findIndex(openRef);
 		fail(entry, `Placement cycle: ${cycle.join(' -> ')}. One component in a cycle must be placed with at (x, y).`, idx);
 		for (const m of cycle) abandon(m);
 		abandon(id);

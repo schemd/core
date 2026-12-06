@@ -1,9 +1,9 @@
+import { fail } from '../limits.js';
 import { fmt, roundDiv, toMilli } from '../geom.js';
 import { mathLabelTextWidthAt } from '../math-label.js';
 import { escapeXml } from '../xml.js';
 import {
 	SCHEMATIC_ORIENTATIONS,
-	SchematicSyntaxError,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicFit,
@@ -77,21 +77,22 @@ export function includesValue<const T extends readonly string[]>(values: T, valu
 }
 
 export function only(options: ReadonlyMap<string, string>, allowed: readonly string[], line: number): void {
+	if (options.size === 0) return;
 	for (const key of options.keys()) {
-		if (!allowed.includes(key)) throw new SchematicSyntaxError(`Option ${key} is not supported.`, line);
+		if (!allowed.includes(key)) fail(`Option ${key} is not supported.`, line);
 	}
 }
 
 export function enumOption<const T extends readonly string[]>(value: string | undefined, fallback: T[number], values: T, name: string, line: number): T[number] {
 	if (value === undefined) return fallback;
-	if (!includesValue(values, value)) throw new SchematicSyntaxError(`Option ${name} must be one of: ${values.join(', ')}.`, line);
+	if (!includesValue(values, value)) fail(`Option ${name} must be one of: ${values.join(', ')}.`, line);
 	return value;
 }
 
 function intRange(value: string | undefined, fallback: number, max: number, name: string, line: number): number {
 	if (value === undefined) return fallback;
 	const v = Number(value);
-	if (!/^\d+$/.test(value) || v < 1 || v > max) throw new SchematicSyntaxError(`${name} must be an integer from 1 through ${max}.`, line);
+	if (!/^\d+$/.test(value) || v < 1 || v > max) fail(`${name} must be an integer from 1 through ${max}.`, line);
 	return v;
 }
 
@@ -108,7 +109,7 @@ export function fit(options: ReadonlyMap<string, string>, line: number): { fit?:
 	if (value === undefined) return {};
 	const chosen = enumOption(value, 'wires', SCHEMATIC_FITS, 'fit', line);
 	if (options.has('orientation')) {
-		throw new SchematicSyntaxError('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', line, undefined, 'option');
+		fail('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', line, undefined, 'option');
 	}
 	return { fit: chosen };
 }
@@ -124,3 +125,9 @@ export function indexed(name: string, inputs: number, outputs: number): { output
 }
 
 export const byName = (ports: readonly LocalPort[], name: string): LocalPort | undefined => ports.find((e) => e.id === name);
+
+export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4): string =>
+	`<text ${colorAttributes(color, 'schematic-gate-symbol')} stroke="none" x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
+
+export const mapKinds = (keys: readonly string[], def: KindDef<never>): Record<string, KindDef<never>> =>
+	Object.fromEntries(keys.map((k) => [k, def]));

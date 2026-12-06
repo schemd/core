@@ -25,7 +25,7 @@
  *
  * @packageDocumentation
  */
-import { fromMilli, overlaps, toMilli, type IPoint, type IRect } from './geom.js';
+import { append, emptyRect, fromMilli, growRect, indexById, inflate, overlaps, toMilli, type IPoint, type IRect } from './geom.js';
 import { componentExtent } from './layout.js';
 import type { SchematicPlacement } from './placement.js';
 import { resolvePlaced } from './symbols/index.js';
@@ -59,18 +59,13 @@ export function draftPlacements(
 	waiting: ReadonlySet<SchematicComponent>,
 	connections: readonly SchematicConnection[]
 ): SchematicPlacement[] {
-	const byId = new Map(components.map((component) => [component.id, component]));
+	const byId = indexById(components);
 	const wires = new Map<SchematicComponent, { readonly own: string; readonly other: SchematicComponent; readonly otherPort: string; readonly forward: boolean }[]>();
-	const link = (a: SchematicComponent, aPort: string, b: SchematicComponent, bPort: string, forward: boolean): void => {
-		let list = wires.get(a);
-		if (list === undefined) wires.set(a, (list = []));
-		list.push({ own: aPort, other: b, otherPort: bPort, forward });
-	};
-	for (const connection of connections) {
-		const from = byId.get(connection.from.componentId)!;
-		const to = byId.get(connection.to.componentId)!;
-		link(from, connection.from.port, to, connection.to.port, true);
-		link(to, connection.to.port, from, connection.from.port, false);
+	for (const cn of connections) {
+		const from = byId.get(cn.from.componentId)!;
+		const to = byId.get(cn.to.componentId)!;
+		append(wires, from, { own: cn.from.port, other: to, otherPort: cn.to.port, forward: true });
+		append(wires, to, { own: cn.to.port, other: from, otherPort: cn.from.port, forward: false });
 	}
 
 	/* Everything already down, as the rectangle a newcomer must keep clear of. */
@@ -91,8 +86,7 @@ export function draftPlacements(
 	const crowded = (component: SchematicComponent, x: number, y: number): SchematicComponent[] => {
 		component.x = fromMilli(x);
 		component.y = fromMilli(y);
-		const own = componentExtent(component);
-		const rect = { minX: own.minX - clearance, minY: own.minY - clearance, maxX: own.maxX + clearance, maxY: own.maxY + clearance };
+		const rect = inflate(componentExtent(component), clearance);
 		return down.filter((entry) => overlaps(entry.rect, rect)).map((entry) => entry.component);
 	};
 
@@ -102,26 +96,24 @@ export function draftPlacements(
 	 * DRAFT_BAND_WIDTH is closed and the next one opened beneath everything.
 	 */
 	let band = 0;
+	const spanDown = (from = 0): IRect => {
+		const box = emptyRect();
+		for (let i = from; i < down.length; i += 1) {
+			const r = down[i]!.rect;
+			growRect(box, r.minX, r.minY, r.maxX, r.maxY);
+		}
+		return box;
+	};
 	const apart = (component: SchematicComponent): IPoint => {
 		component.x = 0;
 		component.y = 0;
 		const own = componentExtent(component);
 		if (down.length === 0) return { x: DRAFT_ORIGIN * 1000 - own.minX, y: DRAFT_ORIGIN * 1000 - own.minY };
-		let left = Infinity;
-		let bottom = -Infinity;
-		for (const entry of down) {
-			left = Math.min(left, entry.rect.minX);
-			bottom = Math.max(bottom, entry.rect.maxY);
-		}
-		let top = Infinity;
-		let right = -Infinity;
-		for (const entry of down.slice(band)) {
-			top = Math.min(top, entry.rect.minY);
-			right = Math.max(right, entry.rect.maxX);
-		}
-		if (right - left < DRAFT_BAND_WIDTH * 1000) return { x: right + 2 * clearance - own.minX, y: top - own.minY };
+		const all = spanDown();
+		const row = spanDown(band);
+		if (row.maxX - all.minX < DRAFT_BAND_WIDTH * 1000) return { x: row.maxX + 2 * clearance - own.minX, y: row.minY - own.minY };
 		band = down.length;
-		return { x: left - own.minX, y: bottom + 2 * clearance - own.minY };
+		return { x: all.minX - own.minX, y: all.maxY + 2 * clearance - own.minY };
 	};
 
 	/** Set `subject` down so its `port` faces `pin`, the placed end of their wire. */
@@ -204,14 +196,9 @@ export function draftPlacements(
 
 	/* A document that states no position at all starts at a tidy corner. */
 	if (wholeDocument) {
-		let left = Infinity;
-		let top = Infinity;
-		for (const entry of down) {
-			left = Math.min(left, entry.rect.minX);
-			top = Math.min(top, entry.rect.minY);
-		}
-		const dx = DRAFT_ORIGIN * 1000 - Math.floor(left / 1000) * 1000;
-		const dy = DRAFT_ORIGIN * 1000 - Math.floor(top / 1000) * 1000;
+		const all = spanDown();
+		const dx = DRAFT_ORIGIN * 1000 - Math.floor(all.minX / 1000) * 1000;
+		const dy = DRAFT_ORIGIN * 1000 - Math.floor(all.minY / 1000) * 1000;
 		for (const component of pendingOrder) {
 			component.x = fromMilli(toMilli(component.x) + dx);
 			component.y = fromMilli(toMilli(component.y) + dy);

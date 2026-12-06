@@ -7,7 +7,24 @@
  *
  * @packageDocumentation
  */
-import { SchematicSyntaxError, type SchematicBounds } from './types.js';
+import {
+	SCHEMATIC_LABEL_MODES,
+	SchematicSyntaxError,
+	type SchematicBounds,
+	type SchematicDiagnosticCode,
+	type SchematicLabelMode
+} from './types.js';
+
+export const fmtCount = (n: number): string => n.toLocaleString('en-US');
+
+export function fail(
+	message: string,
+	line?: number,
+	span?: { readonly column: number; readonly endColumn: number },
+	code?: SchematicDiagnosticCode
+): never {
+	throw new SchematicSyntaxError(message, line, span, code);
+}
 /**
  * Smallest canvas a fence may declare, in viewBox units.
  *
@@ -85,8 +102,8 @@ export function normalizeSchematicBounds(
 		width > MAX_SCHEMATIC_BOUND ||
 		height > MAX_SCHEMATIC_BOUND
 	) {
-		throw new SchematicSyntaxError(
-			`${subject} bounds must be integers from ${MIN_SCHEMATIC_BOUND} through ${MAX_SCHEMATIC_BOUND.toLocaleString('en-US')}.`
+		fail(
+			`${subject} bounds must be integers from ${MIN_SCHEMATIC_BOUND} through ${fmtCount(MAX_SCHEMATIC_BOUND)}.`
 		);
 	}
 	return { width, height };
@@ -101,7 +118,7 @@ export function normalizeSchematicBounds(
 export function normalizeSchematicCanvas(raw: unknown, subject: string): SchematicBounds | 'auto' {
 	if (raw === undefined || raw === 'auto') return 'auto';
 	if (typeof raw !== 'object' || raw === null) {
-		throw new SchematicSyntaxError(`${subject} bounds must be { width, height } or 'auto'; leave bounds out to have the sheet measured.`);
+		fail(`${subject} bounds must be { width, height } or 'auto'; leave bounds out to have the sheet measured.`);
 	}
 	const fields = raw as Record<string, unknown>;
 	return normalizeSchematicBounds(fields.width, fields.height, subject);
@@ -117,14 +134,23 @@ const MAX_TITLE_LENGTH = 512;
  */
 export function normalizeSchematicTitle(value: unknown, subject: string): string {
 	if (typeof value !== 'string' || value.trim() === '') {
-		throw new SchematicSyntaxError(`${subject} titles cannot be empty.`);
+		fail(`${subject} titles cannot be empty.`);
 	}
 	if (value.length > MAX_TITLE_LENGTH) {
-		throw new SchematicSyntaxError(
+		fail(
 			`${subject} titles cannot exceed ${MAX_TITLE_LENGTH} characters.`
 		);
 	}
 	return value;
+}
+
+/** Validate a fence- or render-level component label visibility mode. */
+export function normalizeSchematicLabels(raw: unknown, subject: string): SchematicLabelMode {
+	if (raw === undefined) return 'both';
+	if (typeof raw !== 'string' || !(SCHEMATIC_LABEL_MODES as readonly string[]).includes(raw)) {
+		fail(`${subject} labels must be one of: ${SCHEMATIC_LABEL_MODES.join(', ')}.`);
+	}
+	return raw as SchematicLabelMode;
 }
 
 /** Every budget resolved to a number, ready to compare against. */
@@ -200,17 +226,17 @@ export const SCHEMATIC_LIMITS = Object.freeze({
  */
 export function resolveSchematicLimits(value: unknown): SchematicResolvedLimits {
 	if (value === undefined || value === LIMIT_DEFAULTS) return LIMIT_DEFAULTS;
-	if (typeof value !== 'object' || value === null) throw new SchematicSyntaxError('Compiler limits must be an object.');
+	if (typeof value !== 'object' || value === null) fail('Compiler limits must be an object.');
 	const supplied = value as Record<string, unknown>;
 	for (const name of Object.keys(supplied)) {
-		if (!CONFIGURABLE_LIMITS.includes(name)) throw new SchematicSyntaxError(`Unknown compiler limit ${name}.`);
+		if (!CONFIGURABLE_LIMITS.includes(name)) fail(`Unknown compiler limit ${name}.`);
 	}
 	const resolved = { ...LIMIT_DEFAULTS } as Record<string, number> & SchematicResolvedLimits;
 	for (const name of CONFIGURABLE_LIMITS) {
 		const limit = supplied[name];
 		if (limit === undefined) continue;
 		if (typeof limit !== 'number' || limit < 1 || !(Number.isInteger(limit) || limit === Infinity)) {
-			throw new SchematicSyntaxError(`Compiler limit ${name} must be a positive integer or Infinity.`);
+			fail(`Compiler limit ${name} must be a positive integer or Infinity.`);
 		}
 		resolved[name] = limit;
 	}

@@ -23,8 +23,8 @@ const mutants = [
 	{
 		name: "a misspelled budget field fails instead of being ignored",
 		file: "src/limits.ts",
-		from: "\t\tif (!CONFIGURABLE_LIMITS.includes(name)) throw new SchematicSyntaxError",
-		to: "\t\tif (false && !CONFIGURABLE_LIMITS.includes(name)) throw new SchematicSyntaxError",
+		from: "\t\tif (!CONFIGURABLE_LIMITS.includes(name)) fail",
+		to: "\t\tif (false && !CONFIGURABLE_LIMITS.includes(name)) fail",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -128,15 +128,15 @@ const mutants = [
 	{
 		name: "the SVG writer refuses a chunk that overruns the budget",
 		file: "src/renderer.ts",
-		from: "\t\t\tif (written > rem) throw this.overBudget();",
-		to: "\t\t\tif (false) throw this.overBudget();",
+		from: "\t\tif (bytes > this.limit - this.at) {",
+		to: "\t\tif (false) {",
 		tests: ["tests/byte-writer.test.ts"]
 	},
 	{
 		name: "a rejected SVG append commits nothing",
 		file: "src/renderer.ts",
-		from: "\t\t\tif (written > rem) throw this.overBudget();",
-		to: "\t\t\tif (written > rem) { this.at += written; throw this.overBudget(); }",
+		from: "\t\tif (bytes > this.limit - this.at) {",
+		to: "\t\tif (bytes > this.limit - this.at) { this.at += bytes;",
 		tests: ["tests/byte-writer.test.ts"]
 	},
 	{
@@ -177,15 +177,15 @@ const mutants = [
 	{
 		name: "shared terminals must unify inferred nets",
 		file: "src/parser.ts",
-		from: "if (o === undefined) terminals.set(k, i);\n\t\t\telse uf.join(i, o);",
-		to: "if (o === undefined) terminals.set(k, i);\n\t\t\telse uf.join(i, i);",
+		from: "\t\ttie(terminals, `${c.from.componentId}.${c.from.port}`, i);\n\t\ttie(terminals, `${c.to.componentId}.${c.to.port}`, i);",
+		to: "",
 		tests: ["tests/topology.test.ts"]
 	},
 	{
 		name: "equal explicit net names must unify disconnected terminals",
 		file: "src/parser.ts",
-		from: "if (o === undefined) names.set(c.net, i);\n\t\t\telse uf.join(i, o);",
-		to: "if (o === undefined) names.set(c.net, i);\n\t\t\telse uf.join(i, i);",
+		from: "\t\tif (c.net !== undefined) tie(names, c.net, i);",
+		to: "",
 		tests: ["tests/topology.test.ts"]
 	},
 	{
@@ -352,8 +352,8 @@ const mutants = [
 	{
 		name: "formatted decimals carry no trailing zeros",
 		file: "src/geom.ts",
-		from: "while (d.endsWith('0')) d = d.slice(0, -1);",
-		to: "",
+		from: "return value === 0 ? '0' : String(value / UNIT);",
+		to: "return value === 0 ? '0' : (value / UNIT).toFixed(3);",
 		tests: ["tests/geom.test.ts"]
 	},
 	{
@@ -366,8 +366,8 @@ const mutants = [
 	{
 		name: "an unknown endpoint is reported at its token",
 		file: "src/parser.ts",
-		from: "throw new SchematicSyntaxError(`Unknown component ${ep.componentId}.`, cn.line, sp, 'reference');",
-		to: "throw new SchematicSyntaxError(`Unknown component ${ep.componentId}.`, cn.line, undefined, 'reference');",
+		from: "fail(`Unknown component ${ep.componentId}.`, cn.line, span(meta.line, isTo ? meta.syn.toId : meta.syn.fromId, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toId : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromId)), 'reference');",
+		to: "fail(`Unknown component ${ep.componentId}.`, cn.line, undefined, 'reference');",
 		tests: ["tests/diagnose.test.ts"]
 	},
 	{
@@ -394,8 +394,8 @@ const mutants = [
 	{
 		name: "copied coordinates are offset by the instance position",
 		file: "src/parser.ts",
-		from: "fromMilli(parseMilli(syntax.x.text) + dx)",
-		to: "fromMilli(parseMilli(syntax.x.text))",
+		from: "coord(syntax.x.text, dx)",
+		to: "coord(syntax.x.text, 0)",
 		tests: ["tests/subcircuit.test.ts"]
 	},
 	{
@@ -520,8 +520,8 @@ const mutants = [
 	{
 		name: "a lead of another net is contact, not open board",
 		file: "src/route.ts",
-		from: "\t\t\t\t\t\tif ((flags & OTHER_END) !== 0) pen += contact;",
-		to: "\t\t\t\t\t\tif ((flags & OTHER_END) !== 0) pen += 0;",
+		from: "\t\t\t\t\t\telse if ((flags & OTHER_END) !== 0) pen += contact;",
+		to: "\t\t\t\t\t\telse if ((flags & OTHER_END) !== 0) pen += 0;",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
@@ -541,7 +541,7 @@ const mutants = [
 	{
 		name: "equal-key drafts are ordered by their endpoints, not by source order",
 		file: "src/route.ts",
-		from: "\t\t\t(a.sig > b.sig ? 1 : a.sig < b.sig ? -1 : 0) ||\n",
+		from: "\t\t\t(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -597,8 +597,8 @@ const mutants = [
 	{
 		name: "a register numbers its extra inputs from two",
 		file: "src/symbols/logic.ts",
-		from: "left: ['in', ...range('in', c.inputs).slice(1)],",
-		to: "left: ['in', ...range('in', c.inputs)],",
+		from: "return mk(['in', ...range('in', c.inputs).slice(1)],",
+		to: "return mk(['in', ...range('in', c.inputs)],",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/layout.test.ts"]
 	},
 	{
@@ -611,7 +611,7 @@ const mutants = [
 	{
 		name: "a splitter's tap is its first output",
 		file: "src/symbols/logic.ts",
-		from: "if (c.kind === 'bus' && name === 'tap') return pts.find((e) => e.id === right[0]);",
+		from: "if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);",
 		to: "if (c.kind === 'bus' && name === 'tap') return undefined;",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/parser.test.ts"]
 	},
@@ -681,21 +681,21 @@ const mutants = [
 	{
 		name: "a junction's text sits beside its dot",
 		file: "src/layout.ts",
-		from: "\tif (component.kind === 'junction') {\n\t\treturn {",
-		to: "\tif (component.kind === 'nothing') {\n\t\treturn {",
+		from: "\t\treturn !centred && c.kind === 'junction'",
+		to: "\t\treturn !centred && c.kind === 'nothing'",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "text set beside a part starts at its anchor",
 		file: "src/renderer.ts",
-		from: "\t\t\tconst ts = isJunc ? ' style=\"text-anchor:start\"' : '';",
-		to: "\t\t\tconst ts = '';",
-		tests: ["tests/regressions.test.ts"]
+		from: "\t\t\t\tconst ts = t.a === undefined ? '' : ` style=\"text-anchor:${t.a}\"`;",
+		to: "\t\t\t\tconst ts = '';",
+		tests: ["tests/regressions.test.ts","tests/labels.test.ts"]
 	},
 	{
 		name: "a part's extent covers text set beside it",
 		file: "src/layout.ts",
-		from: "\t\t\t\tmaxX = Math.max(maxX, t.maxX);\n",
+		from: "\t\t\tif (t.maxX > maxX) maxX = t.maxX;\n",
 		to: "",
 		tests: ["tests/regressions.test.ts","tests/layout.test.ts","tests/topology.test.ts","tests/parser.test.ts"]
 	},
@@ -709,7 +709,7 @@ const mutants = [
 	{
 		name: "a ket closes with an angle bracket, not the command's text",
 		file: "src/math-label.ts",
-		from: "rangle: '⟩',",
+		from: "rangle ⟩ ",
 		to: "",
 		tests: ["tests/math-label.test.ts"]
 	},
@@ -765,7 +765,7 @@ const mutants = [
 	{
 		name: "a measured sheet holds its wire labels",
 		file: "src/layout.ts",
-		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst mid = connectionLabelPoint(route);\n\t\t\tconst lb = labelRectAt(cn, { x: toMilli(mid.x), y: toMilli(mid.y) })!;\n\t\t\tnote(lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
+		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst mid = connectionLabelPoint(route);\n\t\t\tconst lb = labelRectAt(cn, { x: toMilli(mid.x), y: toMilli(mid.y) })!;\n\t\t\tgrowRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
 		to: "\t\tvoid cn;",
 		tests: ["tests/auto-canvas.test.ts"]
 	},
@@ -849,8 +849,8 @@ const mutants = [
 	{
 		name: "a junction its net's copper already runs through joins the tree there",
 		file: "src/route.ts",
-		from: "\t\t\t\t\t\tconnected.add(pointKey(end.point));",
-		to: "\t\t\t\t\t\tvoid end;",
+		from: "\t\t\t\tfor (let at = 1; at < path.length; at += 1) walkSeg(meetIdx, pts, path[at - 1]!, path[at]!, markConn);",
+		to: "\t\t\t\tvoid meetIdx;",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -961,15 +961,15 @@ const mutants = [
 	{
 		name: "a part declared without a label has the empty label",
 		file: "src/parser.ts",
-		from: "label: syntax.label?.text ?? ''",
-		to: "label: syntax.label?.text ?? syntax.id.text",
+		from: "const label = syntax.label?.text ?? '';",
+		to: "const label = syntax.label?.text ?? syntax.id.text;",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
 		name: "a part without a label draws no label row",
 		file: "src/renderer.ts",
-		from: "${ts}>${id}</text>${c.label === '' ? '' :",
-		to: "${ts}>${id}</text>${false ? '' :",
+		from: "(t.lb ? `<text class=\"schematic-label\"",
+		to: "(true ? `<text class=\"schematic-label\"",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -982,8 +982,8 @@ const mutants = [
 	{
 		name: "wires need not keep clear of a label row that is not drawn",
 		file: "src/layout.ts",
-		from: "return component.label === '' ? [d] :",
-		to: "return false ? [d] :",
+		from: "\tif (t.lb) out.push(row(t.lw, t.ly));",
+		to: "\tout.push(row(t.lw, t.ly));",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -1038,9 +1038,65 @@ const mutants = [
 	{
 		name: "a ports error carries no line, since there is no document",
 		file: "src/schema.ts",
-		from: "if (!byName.has(key)) throw new SchematicSyntaxError(`Option ${key} is not supported.`);",
+		from: "if (!byName.has(key)) err(`Option ${key} is not supported.`);",
 		to: "if (!byName.has(key)) throw new SchematicSyntaxError(`Option ${key} is not supported.`, 1);",
 		tests: ["tests/schema.test.ts"]
+	},
+	{
+		name: "a per-component labels option overrides the fence default",
+		file: "src/layout.ts",
+		from: "\tconst mode = c.labels ?? defaultLabels;",
+		to: "\tconst mode = defaultLabels;",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "hiding designators omits them from both rendering and layout",
+		file: "src/layout.ts",
+		from: "\tconst id = mode === 'both' || mode === 'id';",
+		to: "\tconst id = true;",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "label-pos=top stacks designator above the label",
+		file: "src/layout.ts",
+		from: "dy: top && both ? base - 17 : base",
+		to: "dy: base",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "label-pos=left places text to the left of the component body",
+		file: "src/layout.ts",
+		from: "x: (left ? -1 : 1) * (fromMilli(hwM) + 8)",
+		to: "x: fromMilli(hwM) + 8",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "changing fence labels invalidates cached geometry",
+		file: "src/route-cache.ts",
+		from: "${labels === 'both' ? '' : `|${labels}`}",
+		to: "",
+		tests: ["tests/labels.test.ts"]
+	},
+	{
+		name: "math spacing escapes expand to spaces",
+		file: "src/math-label.ts",
+		from: "if (next === ',' || next === ';' || next === ':' || next === ' ') return { text: ' ', end: index + 2 };",
+		to: "if (false) return { text: ' ', end: index + 2 };",
+		tests: ["tests/math-label.test.ts"]
+	},
+	{
+		name: "upright text commands strip their command name",
+		file: "src/math-label.ts",
+		from: "if (cmd === 'text' || cmd === 'mathrm' || cmd === 'rm') return { text: '', end };",
+		to: "if (false) return { text: '', end };",
+		tests: ["tests/math-label.test.ts"]
+	},
+	{
+		name: "Greek uppercase skips unassigned code point U+03A2",
+		file: "src/math-label.ts",
+		from: "if (i !== 17) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		to: "if (false) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		tests: ["tests/math-label.test.ts"]
 	}
 ];
 

@@ -1,18 +1,20 @@
+import { fail } from '../limits.js';
 import { toMilli } from '../geom.js';
 import { escapeXml } from '../xml.js';
 import { renderMathLabelTspans } from '../math-label.js';
 import {
 	AMPLIFIER_TYPES,
 	DIODE_TYPES,
+	ELECTRICAL_COMPONENT_KINDS,
 	GROUND_STYLES,
 	LOAD_TYPES,
 	METER_TYPES,
+	PASSIVE_KINDS,
 	POWER_TYPES,
 	PROTECTION_TYPES,
 	RESONATOR_TYPES,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
-	SchematicSyntaxError,
 	TRANSISTOR_TYPES,
 	type DiodeComponent,
 	type ElectricalComponent,
@@ -31,6 +33,8 @@ import {
 	enumOption,
 	fit,
 	fitText,
+	gateLabel,
+	mapKinds,
 	n,
 	named,
 	only,
@@ -59,10 +63,11 @@ const PASSIVE_ALLOWED: Readonly<Record<PassiveComponent['kind'], readonly string
 	capacitor: ['fixed', 'variable', 'polarized'],
 	inductor: ['fixed', 'coupled', 'transformer']
 };
+const DIAG_ARROW = 'M -18 20 L 18 -20 M 11 -20 H 18 V -13';
 const PASSIVE_RES_EXTRA: Readonly<Record<string, string>> = {
-	variable: 'M -18 20 L 18 -20 M 11 -20 H 18 V -13',
-	rheostat: 'M -18 20 L 18 -20 M 11 -20 H 18 V -13',
-	potentiometer: 'M -18 20 L 18 -20 M 11 -20 H 18 V -13 M 0 28 V 12',
+	variable: DIAG_ARROW,
+	rheostat: DIAG_ARROW,
+	potentiometer: `${DIAG_ARROW} M 0 28 V 12`,
 	thermistor: 'M -18 19 L 18 -19 M 10 -19 H 18 V -11',
 	ldr: 'M 15 -27 L 4 -16 M 4 -16 H 9 V -21 M 27 -20 L 16 -9 M 16 -9 H 21 V -14'
 };
@@ -72,8 +77,7 @@ const passive: KindDef<PassiveComponent> = {
 		only(options, ['type', 'orientation'], line);
 		const k = kind as PassiveComponent['kind'];
 		const passiveType = enumOption(options.get('type'), 'fixed', PASSIVE_ALLOWED[k], 'type', line) as PassiveComponent['passiveType'];
-		const ori = orientation(options, line);
-		return passiveType === 'fixed' ? { kind: k, ...common, ...ori } : { kind: k, ...common, passiveType: passiveType!, ...ori };
+		return { kind: k, ...common, ...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }), ...orientation(options, line) };
 	},
 	extents: () => [42_000, 18_000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
@@ -87,7 +91,7 @@ const passive: KindDef<PassiveComponent> = {
 		if (c.kind === 'capacitor') {
 			return (
 				P(p, `M -42 0 H -7 M -7 -18 V 18 ${v === 'polarized' ? 'M 7 -18 Q 13 0 7 18' : 'M 7 -18 V 18'} M 7 0 H 42`) +
-				(v === 'variable' ? P(p, 'M -18 20 L 18 -20 M 11 -20 H 18 V -13') : v === 'polarized' ? P(p, 'M -17 -12 H -9 M -13 -16 V -8') : '')
+				(v === 'variable' ? P(p, DIAG_ARROW) : v === 'polarized' ? P(p, 'M -17 -12 H -9 M -13 -16 V -8') : '')
 			);
 		}
 		const base = P(p, 'M -42 0 H -28 C -28 -16 -14 -16 -14 0 C -14 -16 0 -16 0 0 C 0 -16 14 -16 14 0 C 14 -16 28 -16 28 0 H 42');
@@ -163,8 +167,7 @@ const boundary: KindDef<PortComponent> = {
 	parse(_, common, options, line) {
 		only(options, ['width', 'orientation'], line);
 		const bits = width(options.get('width'), 1, line);
-		const ori = orientation(options, line);
-		return bits === 1 ? { kind: 'port', ...common, ...ori } : { kind: 'port', ...common, width: bits, ...ori };
+		return { kind: 'port', ...common, ...(bits === 1 ? {} : { width: bits }), ...orientation(options, line) };
 	},
 	extents: () => [42_000, 18_000],
 	...twoTerminal([IN, OUT], { in: 0, out: 1 }),
@@ -172,6 +175,7 @@ const boundary: KindDef<PortComponent> = {
 };
 
 const GROUND_IN = port('in', 0, -42, 0, -1);
+const GROUND_PORTS = [GROUND_IN] as const;
 const GROUND_PATHS: Readonly<Record<GroundComponent['groundStyle'], string>> = {
 	signal: 'M -15 -10 H 15 L 0 15 Z',
 	earth: 'M -20 -10 H 20 M -13 -3 H 13 M -6 4 H 6',
@@ -184,13 +188,15 @@ const ground: KindDef<GroundComponent> = {
 		return { kind: 'ground', ...common, groundStyle: enumOption(options.get('style'), 'signal', GROUND_STYLES, 'style', line), ...orientation(options, line) };
 	},
 	extents: () => [22_000, 42_000],
-	ports: () => [GROUND_IN],
+	ports: () => GROUND_PORTS,
 	resolve: (_, name) => (name === 'in' ? GROUND_IN : undefined),
 	draw: (c, p) => P(p, 'M 0 -42 V -10') + P(p, GROUND_PATHS[c.groundStyle]),
 	symbol: (c) => `ground-${c.groundStyle}`
 };
 
 const NODE = port('node', 0, 0, -1, 0);
+const NODE_PORTS = [NODE] as const;
+const IO_PORTS = [IN, OUT] as const;
 const DEPENDENT = new Set(['vcvs', 'vccs', 'ccvs', 'cccs']);
 const ELEC_DEFAULTS: Readonly<Record<string, readonly [string, readonly string[]]>> = {
 	source: ['voltage-dc', SOURCE_TYPES],
@@ -218,11 +224,11 @@ const LOAD_PATHS: Readonly<Record<string, string>> = {
 	buzzer: 'M -12 -9 H -3 L 8 -18 V 18 L -3 9 H -12 Z M 13 -8 L 20 -14 M 15 0 H 24 M 13 8 L 20 14'
 };
 
-function electricalPorts(c: ElectricalComponent): LocalPort[] {
+function electricalPorts(c: ElectricalComponent): readonly LocalPort[] {
 	const v = c.variant ?? '';
 	switch (c.kind) {
 		case 'junction':
-		case 'testpoint': return [NODE];
+		case 'testpoint': return NODE_PORTS;
 		case 'connector': return [port('in', -32, 0, -1, 0), port('out', 32, 0, 1, 0)];
 		case 'source': {
 			const pts = [named(IN, 'negative'), named(OUT, 'positive')];
@@ -233,9 +239,9 @@ function electricalPorts(c: ElectricalComponent): LocalPort[] {
 		case 'switch':
 			if (v === 'spdt') return [named(IN, 'common'), port('normally-open', 42, -12, 1, 0), port('normally-closed', 42, 12, 1, 0)];
 			if (v === 'relay') return [IN, OUT, port('coil1', -12, 34, 0, 1), port('coil2', 12, 34, 0, 1)];
-			return [IN, OUT];
+			return IO_PORTS;
 		case 'amplifier': return [port('positive', -48, -13, -1, 0), port('negative', -48, 13, -1, 0), port('out', 48, 0, 1, 0), port('v+', 0, -36, 0, -1), port('v-', 0, 36, 0, 1)];
-		default: return [IN, OUT];
+		default: return IO_PORTS;
 	}
 }
 
@@ -304,7 +310,7 @@ const electrical: KindDef<ElectricalComponent> = {
 			return P(colorAttributes(c.color), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
 		}
 		const ch = c.variant === 'voltmeter' ? 'V' : c.variant === 'ammeter' ? 'A' : c.variant === 'motor' ? 'M' : '';
-		return ch === '' ? '' : `<text ${colorAttributes(c.color, 'schematic-gate-symbol')} stroke="none" x="0" y="5" text-anchor="middle" font-size="14">${ch}</text>`;
+		return ch === '' ? '' : gateLabel(c.color, ch, 14, 5);
 	},
 	symbol: (c) => `${c.kind}-${c.variant ?? ''}`
 };
@@ -335,17 +341,17 @@ const ic: KindDef<IcComponent> = {
 			const src = options.get(name);
 			if (src === undefined || src.trim() === '') return [];
 			const list = src.split(',').map((p) => p.trim());
-			if (list.length > 64) throw new SchematicSyntaxError(`${name} supports at most 64 IC pins.`, line);
+			if (list.length > 64) fail(`${name} supports at most 64 IC pins.`, line);
 			for (const pin of list) {
-				if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(pin)) throw new SchematicSyntaxError(`Invalid IC pin name ${pin || '(empty)'}.`, line);
-				if (pin === 'in' || pin === 'out') throw new SchematicSyntaxError(`IC pin ${pin} collides with the reserved ${pin} alias. Use ${pin}1 or another pin name.`, line);
-				if (reg.has(pin)) throw new SchematicSyntaxError(`Duplicate IC pin ${pin}.`, line);
+				if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(pin)) fail(`Invalid IC pin name ${pin || '(empty)'}.`, line);
+				if (pin === 'in' || pin === 'out') fail(`IC pin ${pin} collides with the reserved ${pin} alias. Use ${pin}1 or another pin name.`, line);
+				if (reg.has(pin)) fail(`Duplicate IC pin ${pin}.`, line);
 				reg.add(pin);
 			}
 			return list;
 		};
 		const pins: IntegratedCircuitPins = { left: side('left'), right: side('right'), top: side('top'), bottom: side('bottom') };
-		if (reg.size === 0) throw new SchematicSyntaxError('An IC must declare at least one pin.', line);
+		if (reg.size === 0) fail('An IC must declare at least one pin.', line);
 		return {
 			kind: 'ic',
 			...common,
@@ -376,28 +382,24 @@ const ic: KindDef<IcComponent> = {
 		let pins = '';
 		for (const side of SIDES) {
 			const list = c.pins[side];
-			const sign = side === 'left' || side === 'top' ? -1 : 1;
-			if (side === 'left' || side === 'right') {
-				const stub = n(sign * (w / 2 + 16_000));
-				const body = n((sign * w) / 2);
-				const [hd, tl] = side === 'left' ? [stub, body] : [body, stub];
-				const lx = n(sign * (w / 2 - 5_000));
-				const fitted = Math.max(8, c.bodyWidth / 2 - 10);
-				for (let i = 0; i < list.length; i += 1) {
-					const pin = list[i]!;
+			const lr = side === 'left' || side === 'right';
+			const neg = side === 'left' || side === 'top';
+			const span = lr ? w : h;
+			const sign = neg ? -1 : 1;
+			const stub = n(sign * (span / 2 + 16_000));
+			const body = n((sign * span) / 2);
+			const [hd, tl] = neg ? [stub, body] : [body, stub];
+			const lp = n(sign * (span / 2 - 5_000));
+			const fitted = Math.max(8, (lr ? c.bodyWidth : c.bodyHeight) / 2 - 10);
+			for (let i = 0; i < list.length; i += 1) {
+				const pin = list[i]!;
+				const fit = fitText(pin, fitted, 10);
+				if (lr) {
 					const { y } = icPin(c, side, i);
-					pins += P(p, `M ${hd} ${n(y)} H ${tl}`) + T('schematic-pin-label', lx, n(y + 3_000), 10, escapeXml(pin), ` text-anchor="${side === 'left' ? 'start' : 'end'}"`, fitText(pin, fitted, 10));
-				}
-			} else {
-				const stub = n(sign * (h / 2 + 16_000));
-				const body = n((sign * h) / 2);
-				const [hd, tl] = side === 'top' ? [stub, body] : [body, stub];
-				const ly = n(sign * (h / 2 - 5_000));
-				const fitted = Math.max(8, c.bodyHeight / 2 - 10);
-				for (let i = 0; i < list.length; i += 1) {
-					const pin = list[i]!;
+					pins += P(p, `M ${hd} ${n(y)} H ${tl}`) + T('schematic-pin-label', lp, n(y + 3_000), 10, escapeXml(pin), ` text-anchor="${neg ? 'start' : 'end'}"`, fit);
+				} else {
 					const x = n(distributed(i, list.length, w));
-					pins += P(p, `M ${x} ${hd} V ${tl}`) + T('schematic-pin-label', x, ly, 10, escapeXml(pin), ' text-anchor="start"', `${fitText(pin, fitted, 10)} transform="rotate(${side === 'top' ? 90 : -90} ${x} ${ly})"`);
+					pins += P(p, `M ${x} ${hd} V ${tl}`) + T('schematic-pin-label', x, lp, 10, escapeXml(pin), ' text-anchor="start"', `${fit} transform="rotate(${neg ? 90 : -90} ${x} ${lp})"`);
 				}
 			}
 		}
@@ -407,8 +409,11 @@ const ic: KindDef<IcComponent> = {
 };
 
 export const ELECTRICAL_KINDS: Readonly<Record<string, KindDef<never>>> = {
-	resistor: passive, capacitor: passive, inductor: passive, diode, transistor, port: boundary, ground,
-	source: electrical, junction: electrical, testpoint: electrical, connector: electrical, power: electrical,
-	switch: electrical, protection: electrical, amplifier: electrical, resonator: electrical, meter: electrical,
-	load: electrical, ic
+	...mapKinds(PASSIVE_KINDS, passive as unknown as KindDef<never>),
+	diode,
+	transistor,
+	port: boundary,
+	ground,
+	...mapKinds(ELECTRICAL_COMPONENT_KINDS, electrical as unknown as KindDef<never>),
+	ic
 } as unknown as Readonly<Record<string, KindDef<never>>>;

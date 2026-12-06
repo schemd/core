@@ -116,8 +116,40 @@ describe('measured text width', () => {
 describe('bra-ket notation', () => {
 	test('angle brackets and the circled plus are symbols, measured like the rest', () => {
 		expect(mathLabelText('|0\\rangle')).toBe('|0⟩');
-		expect(mathLabelText('\\langle\\psi|\\phi\\rangle')).toBe('⟨\\psi|φ⟩');
+		expect(mathLabelText('\\langle\\psi|\\phi\\rangle')).toBe('⟨ψ|φ⟩');
 		expect(mathLabelText('a \\oplus b')).toBe('a ⊕ b');
 		expect(mathLabelTextWidthAt('|0\\rangle', 12)).toBe(mathLabelTextWidthAt('|0⟩', 12));
+	});
+});
+
+describe('expanded math symbols, text wrappers, and spacing', () => {
+	test('resolves the full Greek alphabet and engineering, physics, quantum, and logic symbols', () => {
+		expect(mathLabelText('\\Gamma\\gamma\\delta\\varepsilon\\zeta\\eta\\Theta\\kappa\\Lambda\\nu\\xi\\Pi\\rho\\Sigma\\tau\\varphi\\Phi\\chi\\Psi\\Omega\\varsigma')).toBe(
+			'ΓγδεζηΘκΛνξΠρΣτφΦχΨΩς'
+		);
+		expect(mathLabelText('10\\,\\ohm \\approx 10\\;\\text{k}\\Omega')).toBe('10 Ω ≈ 10 kΩ');
+		expect(mathLabelText('R_1 \\parallel R_2 \\perp \\angle 30^\\circ 25\\degree')).toBe('R1 ∥ R2 ⊥ ∠ 30∘ 25°');
+		expect(mathLabelText('a \\mp b \\div c \\leq d \\geq e \\ne f \\propto g \\equiv h \\sim k')).toBe('a ∓ b ÷ c ≤ d ≥ e ≠ f ∝ g ≡ h ∼ k');
+		expect(mathLabelText('\\partial\\nabla\\sum\\int\\prod\\otimes\\dagger\\neg\\land\\lor\\hbar\\ell')).toBe('∂∇∑∫∏⊗†¬∧∨ℏℓ');
+		expect(mathLabelText('\\to\\leftarrow\\leftrightarrow\\Rightarrow\\dots\\ldots')).toBe('→←↔⇒……');
+		expect(mathLabelText('a\\:b\\ c')).toBe('a b c');
+	});
+
+	test('handles \\text, \\mathrm, and \\rm inside and directly after scripts', () => {
+		expect(parseMathLabel('V_\\text{in} + R_{\\mathrm{th}} + I_\\rm{rms}')).toEqual([
+			{ kind: 'text', value: 'V' },
+			{ kind: 'subscript', value: 'in' },
+			{ kind: 'text', value: ' + R' },
+			{ kind: 'subscript', value: 'th' },
+			{ kind: 'text', value: ' + I' },
+			{ kind: 'subscript', value: 'rms' }
+		]);
+		expect(parseMathLabel('V_\\text{unclosed')).toEqual([{ kind: 'text', value: 'V{unclosed' }]);
+	});
+
+	test('measures wide and narrow math symbols accurately', () => {
+		expect(mathLabelTextWidthAt('\\Phi', 12)).toBeGreaterThan(mathLabelTextWidthAt('\\tau', 12));
+		expect(mathLabelTextWidthAt('\\Rightarrow', 12)).toBeGreaterThan(mathLabelTextWidthAt('\\int', 12));
+		expect(mathLabelTextWidthAt('\\angle', 12)).toBeGreaterThan(mathLabelTextWidthAt('\\parallel', 12));
 	});
 });

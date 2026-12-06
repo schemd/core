@@ -20,7 +20,7 @@ export function roundDiv(numerator: number, denominator: number): number {
 }
 
 export function toMilli(value: number): number {
-	return roundDiv(value * UNIT, 1);
+	return Number.isInteger(value) ? (value === 0 ? 0 : value * UNIT) : roundDiv(value * UNIT, 1);
 }
 
 export function fromMilli(value: number): number {
@@ -28,14 +28,55 @@ export function fromMilli(value: number): number {
 }
 
 export function fmt(value: number): string {
-	if (value % UNIT === 0) return value === 0 ? '0' : String(value / UNIT);
-	const neg = value < 0;
-	const mag = neg ? -value : value;
-	const whole = (mag / UNIT) | 0;
-	let frac = mag - whole * UNIT;
-	let d = String(frac).padStart(3, '0');
-	while (d.endsWith('0')) d = d.slice(0, -1);
-	return `${neg ? '-' : ''}${whole}.${d}`;
+	return value === 0 ? '0' : String(value / UNIT);
+}
+
+export function bsearch(length: number, before: (index: number) => boolean, low = 0): number {
+	let high = length;
+	while (low < high) {
+		const mid = (low + high) >>> 1;
+		if (before(mid)) low = mid + 1;
+		else high = mid;
+	}
+	return low;
+}
+
+export function lowerBound(values: ArrayLike<number>, target: number, low = 0): number {
+	let high = values.length;
+	while (low < high) {
+		const mid = (low + high) >>> 1;
+		if (values[mid]! < target) low = mid + 1;
+		else high = mid;
+	}
+	return low;
+}
+
+export const epKey = (e: { readonly componentId: string; readonly port: string }): string => `${e.componentId}.${e.port}`;
+export const indexById = <T extends { readonly id: string }>(items: readonly T[]): Map<string, T> => new Map(items.map((item) => [item.id, item]));
+
+export interface MutableRect {
+	minX: number;
+	minY: number;
+	maxX: number;
+	maxY: number;
+}
+
+export const emptyRect = (): MutableRect => ({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+
+export function growRect(r: MutableRect, x0: number, y0: number, x1 = x0, y1 = y0): void {
+	if (x0 < r.minX) r.minX = x0;
+	if (y0 < r.minY) r.minY = y0;
+	if (x1 > r.maxX) r.maxX = x1;
+	if (y1 > r.maxY) r.maxY = y1;
+}
+
+export function spanOf(a: IPoint, b: IPoint): IRect {
+	return {
+		minX: a.x < b.x ? a.x : b.x,
+		minY: a.y < b.y ? a.y : b.y,
+		maxX: a.x > b.x ? a.x : b.x,
+		maxY: a.y > b.y ? a.y : b.y
+	};
 }
 
 export function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {

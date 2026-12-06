@@ -15,9 +15,11 @@ export const KINDS: Readonly<Record<string, KindDef>> = {
 
 export const definition = (component: SchematicComponent): KindDef => KINDS[component.kind]!;
 
-const TURNS: Readonly<Record<string, Turn>> = { right: 0, down: 1, left: 2, up: 3 };
-export const turnOf = (component: SchematicComponent): Turn =>
-	'orientation' in component && component.orientation !== undefined ? TURNS[component.orientation]! : 0;
+export const TURNS: Readonly<Record<string, Turn>> = { right: 0, down: 1, left: 2, up: 3 };
+export const turnOf = (component: SchematicComponent): Turn => {
+	const o = (component as { readonly orientation?: string }).orientation;
+	return o === undefined ? 0 : TURNS[o]!;
+};
 
 export interface PlacedPort {
 	readonly id: string;
@@ -52,6 +54,6 @@ export function canonicalName(component: SchematicComponent, name: string): stri
 }
 
 export function halfExtents(component: SchematicComponent): readonly [number, number] {
-	const [w, h] = definition(component).extents(component);
-	return turnOf(component) % 2 === 1 ? [h, w] : [w, h];
+	const ext = definition(component).extents(component);
+	return turnOf(component) % 2 === 1 ? [ext[1], ext[0]] : ext;
 }

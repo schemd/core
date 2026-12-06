@@ -1,6 +1,6 @@
 import type { RoutedConnection, SchematicRoutingReport } from './layout.js';
 import type { SchematicPlacement } from './placement.js';
-import type { SchematicBounds, SchematicDocument, SchematicSheet } from './types.js';
+import type { SchematicBounds, SchematicDocument, SchematicLabelMode, SchematicSheet } from './types.js';
 
 interface CachedDoc {
 	readonly key: string;
@@ -11,7 +11,8 @@ interface CachedDoc {
 }
 
 const cache = new WeakMap<SchematicDocument, CachedDoc>();
-const canvasKey = (bounds: SchematicBounds | 'auto'): string => (bounds === 'auto' ? bounds : `${bounds.width}x${bounds.height}`);
+const canvasKey = (bounds: SchematicBounds | 'auto', labels: SchematicLabelMode = 'both'): string =>
+	`${bounds === 'auto' ? bounds : `${bounds.width}x${bounds.height}`}${labels === 'both' ? '' : `|${labels}`}`;
 export const isParsedSchematic = (document: SchematicDocument): boolean => cache.has(document);
 
 export function cacheParsedSchematic(
@@ -20,17 +21,19 @@ export function cacheParsedSchematic(
 	routes: readonly RoutedConnection[],
 	sheet: SchematicSheet,
 	placements: readonly SchematicPlacement[],
-	routing: SchematicRoutingReport
+	routing: SchematicRoutingReport,
+	labels: SchematicLabelMode = 'both'
 ): void {
-	cache.set(document, { key: canvasKey(bounds), routes, sheet, placements, routing });
+	cache.set(document, { key: canvasKey(bounds, labels), routes, sheet, placements, routing });
 }
 
 export function parsedSchematicGeometry(
 	document: SchematicDocument,
-	bounds: SchematicBounds | 'auto'
+	bounds: SchematicBounds | 'auto',
+	labels: SchematicLabelMode = 'both'
 ): { readonly routes: readonly RoutedConnection[]; readonly sheet: SchematicSheet } | undefined {
 	const entry = cache.get(document);
-	return entry?.key === canvasKey(bounds) ? entry : undefined;
+	return entry?.key === canvasKey(bounds, labels) ? entry : undefined;
 }
 
 const NO_EVIDENCE: { readonly placements: readonly SchematicPlacement[]; readonly routing: SchematicRoutingReport } = Object.freeze({
