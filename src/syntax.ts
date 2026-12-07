@@ -81,6 +81,12 @@ const tok = (m: RegExpExecArray, g: number): Token => {
 const optTok = (m: RegExpExecArray, g: number): Token | undefined => (m[g] === undefined ? undefined : tok(m, g));
 
 export function scanDeclaration(text: string, spans = true): DeclarationSyntax | undefined {
+	const dot = text.indexOf('.');
+	const col = dot > 0 ? text.indexOf(':') : 0;
+	if (dot > 0 && (col < 0 || dot < col)) {
+		const cn = (spans ? CONNECTION : CONN_FAST).exec(text);
+		return cn === null ? undefined : { form: 'connection', fromId: tok(cn, 1), fromPort: tok(cn, 2), toId: tok(cn, 3), toPort: tok(cn, 4), tail: tok(cn, 5) };
+	}
 	const c = (spans ? COMPONENT : COMP_FAST).exec(text);
 	if (c !== null) return { form: 'absolute', kind: tok(c, 1), id: tok(c, 2), label: optTok(c, 3), x: tok(c, 4), y: tok(c, 5), tail: tok(c, 6) };
 	const head = HEAD.exec(text);
@@ -94,30 +100,18 @@ export function scanDeclaration(text: string, spans = true): DeclarationSyntax |
 		};
 		let cur = head.indices![4]![0];
 		for (;;) {
-			DIRECTION.lastIndex = cur;
+			DIRECTION.lastIndex = ALIGNMENT.lastIndex = cur;
 			const d = DIRECTION.exec(text);
-			if (d !== null) {
-				relations.push({
-					kind: d[1] as SchematicPlacementRelation['kind'],
-					ref: d[2]!,
-					...(d[3] === undefined ? {} : { port: d[3] }),
-					...(d[4] === undefined ? {} : { gap: Number(d[4]) })
-				});
-				references.push(refTok(d));
-				cur = DIRECTION.lastIndex;
-				continue;
-			}
-			ALIGNMENT.lastIndex = cur;
-			const a = ALIGNMENT.exec(text);
-			if (a === null) break;
+			const m = d ?? ALIGNMENT.exec(text);
+			if (m === null) break;
 			relations.push({
-				kind: a[1] as SchematicPlacementRelation['kind'],
-				ref: a[2]!,
-				...(a[3] === undefined ? {} : { port: a[3] }),
-				...(a[4] === undefined ? {} : { at: a[4] })
+				kind: m[1] as SchematicPlacementRelation['kind'],
+				ref: m[2]!,
+				...(m[3] === undefined ? {} : { port: m[3] }),
+				...(m[4] === undefined ? {} : d !== null ? { gap: Number(m[4]) } : { at: m[4] })
 			});
-			references.push(refTok(a));
-			cur = ALIGNMENT.lastIndex;
+			references.push(refTok(m));
+			cur = (d !== null ? DIRECTION : ALIGNMENT).lastIndex;
 		}
 		if (relations.length > 0 && cur < text.length) {
 			return {
@@ -134,8 +128,7 @@ export function scanDeclaration(text: string, spans = true): DeclarationSyntax |
 			return { form: 'unplaced', kind: tok(head, 1), id: tok(head, 2), label: optTok(head, 3), tail: tok(head, 4) };
 		}
 	}
-	const cn = (spans ? CONNECTION : CONN_FAST).exec(text);
-	return cn === null ? undefined : { form: 'connection', fromId: tok(cn, 1), fromPort: tok(cn, 2), toId: tok(cn, 3), toPort: tok(cn, 4), tail: tok(cn, 5) };
+	return undefined;
 }
 
 export interface DeclarationTail {

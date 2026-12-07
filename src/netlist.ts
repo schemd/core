@@ -81,18 +81,15 @@ export interface SchematicDiagnostic {
 	readonly line: number | undefined;
 }
 
-/** Every rule `verifyNetlist` can report. */
-export const SCHEMATIC_RULE_CODES = [
-	'shorted-supply',
-	'width-mismatch',
-	'domain-mismatch',
-	'unconnected-component',
-	'duplicate-connection',
-	'multiple-drivers',
-	'disconnected-subcircuit'
-] as const;
 /** A design-rule identifier. */
-export type SchematicRuleCode = (typeof SCHEMATIC_RULE_CODES)[number];
+export type SchematicRuleCode =
+	| 'shorted-supply'
+	| 'width-mismatch'
+	| 'domain-mismatch'
+	| 'unconnected-component'
+	| 'duplicate-connection'
+	| 'multiple-drivers'
+	| 'disconnected-subcircuit';
 
 /** Human-readable rule catalogue, for documentation and tooling surfaces. */
 export const SCHEMATIC_RULES: Readonly<
@@ -127,6 +124,17 @@ export const SCHEMATIC_RULES: Readonly<
 		summary: 'The diagram contains more than one independent connected group.'
 	}
 };
+
+/** Every rule `verifyNetlist` can report. */
+export const SCHEMATIC_RULE_CODES = Object.keys(SCHEMATIC_RULES) as unknown as readonly [
+	'shorted-supply',
+	'width-mismatch',
+	'domain-mismatch',
+	'unconnected-component',
+	'duplicate-connection',
+	'multiple-drivers',
+	'disconnected-subcircuit'
+];
 
 /**
  * Terminals that *are* a supply rail, keyed by component kind.

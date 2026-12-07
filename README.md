@@ -10,7 +10,7 @@
 
 Requires Node.js 24 or newer.
 
-[Docs](https://schemd.johnowolabiidogun.dev/docs/1.0/overview) · [Playground](https://schemd.johnowolabiidogun.dev/playground) · [Inspector](https://schemd.johnowolabiidogun.dev/inspector/1.0.2) · [Changelog](./CHANGELOG.md) · [Roadmap](./ROADMAP.md)
+[Docs](https://schemd.johnowolabiidogun.dev/docs/1.0/overview) · [Playground](https://schemd.johnowolabiidogun.dev/playground) · [Inspector](https://schemd.johnowolabiidogun.dev/inspector/1.0.2) · [Changelog](https://github.com/schemd/core/blob/main/CHANGELOG.md) · [Roadmap](./ROADMAP.md)
 
 ## Install
 
@@ -96,7 +96,7 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.0/over
 
 ## Compatibility
 
-1.0 reads the same language and keeps every entry point's signature; its API additions are `diagnoseSchematic`, `SCHEMATIC_DIAGNOSTIC_CODES` and the `column`, `endColumn` and `code` fields on `SchematicSyntaxError`. Drawings change, because the router is new: multi-terminal nets are trees, wires written to a junction part meet at it, a wire crossing its own net is dotted, bridges sit on vertical runs, text is measured rather than squeezed, every terminal of a digital block has its own slot, and geometry is exact to three decimals. A document 0.8 rejected is rejected with the same message, except that a crossing the new router can route around now compiles. There are two new rejections: a line or Bézier wire drawn through another component's pin, which reads as a connection it is not, and a flip-flop terminal named with another variant's letter, which 0.8 drew on the first input. The [changelog](./CHANGELOG.md) lists every change.
+1.0 reads the same language and keeps every entry point's signature; its API additions are `diagnoseSchematic`, `SCHEMATIC_DIAGNOSTIC_CODES` and the `column`, `endColumn` and `code` fields on `SchematicSyntaxError`. Drawings change, because the router is new: multi-terminal nets are trees, wires written to a junction part meet at it, a wire crossing its own net is dotted, bridges sit on vertical runs, text is measured rather than squeezed, every terminal of a digital block has its own slot, and geometry is exact to three decimals. A document 0.8 rejected is rejected with the same message, except that a crossing the new router can route around now compiles. There are two new rejections: a line or Bézier wire drawn through another component's pin, which reads as a connection it is not, and a flip-flop terminal named with another variant's letter, which 0.8 drew on the first input. The [changelog](https://github.com/schemd/core/blob/main/CHANGELOG.md) lists every change.
 
 Upgrading across 0.4 as well? See [migration](https://schemd.johnowolabiidogun.dev/docs/1.0/overview#migrate) — port aliases now report their canonical terminal, and the component and connection ceilings are gone.
 

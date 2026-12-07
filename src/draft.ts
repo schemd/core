@@ -82,12 +82,18 @@ export function draftPlacements(
 	const wholeDocument = down.length === 0 && waiting.size === 0;
 
 	const clearance = DRAFT_CLEARANCE * 1000;
-	/** The parts a candidate position would crowd. */
-	const crowded = (component: SchematicComponent, x: number, y: number): SchematicComponent[] => {
+	/** Whether placing `component` at `(x, y)` hits nothing (`0`), only `only` (`1`), or anything else (`2`). */
+	const crowd = (component: SchematicComponent, x: number, y: number, only?: SchematicComponent): number => {
 		component.x = fromMilli(x);
 		component.y = fromMilli(y);
 		const rect = inflate(componentExtent(component), clearance);
-		return down.filter((entry) => overlaps(entry.rect, rect)).map((entry) => entry.component);
+		let hit = 0;
+		for (const entry of down) {
+			if (!overlaps(entry.rect, rect)) continue;
+			if (entry.component !== only) return 2;
+			hit = 1;
+		}
+		return hit;
 	};
 
 	/*
@@ -144,14 +150,13 @@ export function draftPlacements(
 			/* Too close to the anchor alone is a matter of distance, not of room. */
 			for (let tries = 0; tries < 20; tries += 1) {
 				const point = at(distance, 0);
-				const blocking = crowded(subject, point.x, point.y);
-				if (blocking.length !== 1 || blocking[0] !== anchor) break;
+				if (crowd(subject, point.x, point.y, anchor) !== 1) break;
 				distance += STEP;
 			}
 			for (let step = 0; step <= 2 * SIDE_STEPS; step += 1) {
 				const offset = (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * STEP;
 				const point = at(distance, offset);
-				if (crowded(subject, point.x, point.y).length === 0) return point;
+				if (crowd(subject, point.x, point.y) === 0) return point;
 			}
 		}
 		return apart(subject);

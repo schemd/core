@@ -50,8 +50,11 @@ const compactDts = (src) =>
 				? part
 				: part
 						.replace(/\s+/g, ' ')
-						.replace(/ *([{}()[\],;:|&=?]) */g, '$1')
+						.replace(/ *([{}()[\],;:|&=?<>]) */g, '$1')
+						.replace(/=> /g, '=>')
+						.replace(/\bfrom $/g, 'from')
 						.replace(/;}/g, '}')
+						.replace(/export\{\};?/g, '')
 		)
 		.join('')
 		.trim();

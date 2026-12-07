@@ -1,5 +1,5 @@
 import { fail } from './limits.js';
-import { epKey, fromMilli, indexById, roundDiv, toMilli } from './geom.js';
+import { epKey, fmt, fromMilli, indexById, roundDiv, toMilli } from './geom.js';
 import { distributed } from './symbols/common.js';
 import { definition, resolvePlaced } from './symbols/index.js';
 import {
@@ -15,7 +15,7 @@ export const FIT_GAP = 16;
 
 type Fitted = (IcComponent | DigitalComponent | QuantumGateComponent | QuantumSpecialComponent) & { fit: 'wires' };
 const isFitted = (c: SchematicComponent): c is Fitted => 'fit' in c && c.fit === 'wires';
-const u = (m: number): string => String(fromMilli(m));
+const u = fmt;
 
 function arrival(c: SchematicComponent, port: string, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): number | undefined {
 	let bestDx = Infinity;
@@ -58,10 +58,11 @@ function fill(known: readonly (number | undefined)[], pitch: number): number[] |
 	});
 }
 
+const sidePorts = (c: SchematicComponent, right: boolean) => definition(c).ports(c).filter((e) => e.ny === 0 && (right ? e.nx > 0 : e.nx < 0));
+
 function fitRails(c: QuantumGateComponent | QuantumSpecialComponent, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
-	const ports = definition(c).ports(c);
-	const ins = ports.filter((e) => e.nx < 0 && e.ny === 0);
-	const outs = ports.filter((e) => e.nx > 0 && e.ny === 0);
+	const ins = sidePorts(c, false);
+	const outs = sidePorts(c, true);
 	const rails = fill(
 		ins.map((p, i) => arrival(c, p.id, connections, byId, pending) ?? arrival(c, outs[i]!.id, connections, byId, pending)),
 		18_000
@@ -86,10 +87,9 @@ function fitRails(c: QuantumGateComponent | QuantumSpecialComponent, connections
 }
 
 function fitRows(c: IcComponent | DigitalComponent, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
-	const ports = definition(c).ports(c);
 	const pitch = c.kind === 'ic' ? 18_000 : 16_000;
 	const sides = (['left', 'right'] as const).map((side) => {
-		const terms = ports.filter((e) => e.ny === 0 && (side === 'left' ? e.nx < 0 : e.nx > 0));
+		const terms = sidePorts(c, side === 'right');
 		return { side, terms, rows: fill(terms.map((e) => arrival(c, e.id, connections, byId, pending)), pitch) };
 	});
 	const wired = sides.flatMap((e) => e.rows ?? []);

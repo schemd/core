@@ -64,7 +64,8 @@ function sides(c: UmlComponent): LocalPort[] {
 }
 
 const rowText = (v: string, x: number, y: number) => T('schematic-uml-text schematic-uml-row', u(x), u(y), 12, renderMathLabelTspans(v));
-const labelText = (c: UmlComponent, y = '4', sz = 12) => T('schematic-uml-text', 0, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"');
+const labelText = (c: UmlComponent, y = '4', sz = 12, post = '') => T('schematic-uml-text', 0, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
+const rowLines = (list: readonly string[], x: number, y0: number) => list.map((v, i) => rowText(v, x, y0 + i * ROW)).join('');
 
 function classShape(c: UmlClassComponent, p: string): string {
 	const l = -c.bodyWidth / 2;
@@ -76,9 +77,9 @@ function classShape(c: UmlClassComponent, p: string): string {
 		R(p, u(l), u(t), u(c.bodyWidth), u(c.bodyHeight), 2) +
 		P(p, `M ${u(l)} ${u(attrY)} H ${u(-l)} M ${u(l)} ${u(opY)} H ${u(-l)}`) +
 		stereo +
-		T('schematic-uml-text', 0, u(t + (c.stereotype === undefined ? 23 : 32)), 13, renderMathLabelTspans(c.label), ' text-anchor="middle"', ' font-weight="600"') +
-		c.attributes.map((v, i) => rowText(v, l + 8, attrY + 17 + i * ROW)).join('') +
-		c.operations.map((v, i) => rowText(v, l + 8, opY + 17 + i * ROW)).join('')
+		labelText(c, u(t + (c.stereotype === undefined ? 23 : 32)), 13, ' font-weight="600"') +
+		rowLines(c.attributes, l + 8, attrY + 17) +
+		rowLines(c.operations, l + 8, opY + 17)
 	);
 }
 
@@ -89,8 +90,8 @@ function stateShape(c: UmlStateComponent, p: string): string {
 	return (
 		R(p, u(l), u(t), u(c.bodyWidth), u(c.bodyHeight), 10) +
 		(c.details.length === 0 ? '' : P(p, `M ${u(l)} ${u(sep)} H ${u(-l)}`)) +
-		T('schematic-uml-text', 0, u(t + 21), 13, renderMathLabelTspans(c.label), ' text-anchor="middle"', ' font-weight="600"') +
-		c.details.map((v, i) => rowText(v, l + 8, sep + 17 + i * ROW)).join('')
+		labelText(c, u(t + 21), 13, ' font-weight="600"') +
+		rowLines(c.details, l + 8, sep + 17)
 	);
 }
 
@@ -154,19 +155,19 @@ function smallShape(c: UmlActorComponent | UmlPseudostateComponent, p: string, n
 
 const uml: KindDef<UmlComponent> = {
 	parse(kind, common: CommonFields, options, line): UmlComponent {
+		const dim = (base: number, name = 'width') => Math.max(base, dimension(options.get(name), base, name, line));
 		if (CLASS_KINDS.has(kind)) {
 			only(options, ['attributes', 'operations', 'stereotype', 'width'], line);
 			const attributes = rows(options.get('attributes'), 'attributes', line);
 			const operations = rows(options.get('operations'), 'operations', line);
 			const stereotype = options.get('stereotype') ?? (kind === 'interface' || kind === 'enumeration' || kind === 'datatype' ? kind : undefined);
 			if (stereotype !== undefined && (stereotype === '' || stereotype.length > 128)) fail('stereotype must contain 1 through 128 characters.', line);
-			const calc = Math.max(120, widest(common.label, [...attributes, ...operations], stereotype) + 24);
 			const comp: UmlClassComponent = {
 				kind: kind as UmlClassComponent['kind'],
 				...common,
 				attributes,
 				operations,
-				bodyWidth: Math.max(calc, dimension(options.get('width'), calc, 'width', line)),
+				bodyWidth: dim(Math.max(120, widest(common.label, [...attributes, ...operations], stereotype) + 24)),
 				bodyHeight: 36 + Math.max(24, attributes.length * ROW + 8) + Math.max(24, operations.length * ROW + 8) + (stereotype === undefined ? 0 : 14)
 			};
 			if (stereotype !== undefined) comp.stereotype = stereotype;
@@ -175,8 +176,7 @@ const uml: KindDef<UmlComponent> = {
 		if (kind === 'state') {
 			only(options, ['details', 'width'], line);
 			const details = rows(options.get('details'), 'details', line);
-			const calc = Math.max(112, widest(common.label, details) + 28);
-			return { kind: 'state', ...common, details, bodyWidth: Math.max(calc, dimension(options.get('width'), calc, 'width', line)), bodyHeight: 40 + details.length * ROW };
+			return { kind: 'state', ...common, details, bodyWidth: dim(Math.max(112, widest(common.label, details) + 28)), bodyHeight: 40 + details.length * ROW };
 		}
 		if (kind === 'history') {
 			only(options, ['type'], line);
@@ -186,7 +186,7 @@ const uml: KindDef<UmlComponent> = {
 			only(options, ['width', 'height'], line);
 			const dw = Math.max(kind === 'usecase' ? 112 : 96, mathLabelTextWidthAt(common.label, 12) + 28);
 			const dh = kind === 'lifeline' ? 180 : kind === 'activation' ? 96 : kind === 'usecase' ? 56 : 64;
-			return { kind: kind as UmlSizedComponent['kind'], ...common, bodyWidth: Math.max(dw, dimension(options.get('width'), dw, 'width', line)), bodyHeight: Math.max(dh, dimension(options.get('height'), dh, 'height', line)) };
+			return { kind: kind as UmlSizedComponent['kind'], ...common, bodyWidth: dim(dw), bodyHeight: dim(dh, 'height') };
 		}
 		only(options, [], line);
 		return { kind: kind as UmlPseudostateComponent['kind'], ...common } as UmlComponent;

@@ -128,15 +128,15 @@ const mutants = [
 	{
 		name: "the SVG writer refuses a chunk that overruns the budget",
 		file: "src/renderer.ts",
-		from: "\t\tif (bytes > this.limit - this.at) {",
-		to: "\t\tif (false) {",
+		from: "\t\tif (bytes > this.limit - this.at) svgLimitFail(this.limit);",
+		to: "\t\tif (false) svgLimitFail(this.limit);",
 		tests: ["tests/byte-writer.test.ts"]
 	},
 	{
 		name: "a rejected SVG append commits nothing",
 		file: "src/renderer.ts",
-		from: "\t\tif (bytes > this.limit - this.at) {",
-		to: "\t\tif (bytes > this.limit - this.at) { this.at += bytes;",
+		from: "\t\tif (bytes > this.limit - this.at) svgLimitFail(this.limit);",
+		to: "\t\tif (bytes > this.limit - this.at) { this.at += bytes; svgLimitFail(this.limit); }",
 		tests: ["tests/byte-writer.test.ts"]
 	},
 	{
@@ -177,14 +177,14 @@ const mutants = [
 	{
 		name: "shared terminals must unify inferred nets",
 		file: "src/parser.ts",
-		from: "\t\ttie(terminals, `${c.from.componentId}.${c.from.port}`, i);\n\t\ttie(terminals, `${c.to.componentId}.${c.to.port}`, i);",
+		from: "\t\tuf.tie(terminals, epKey(c.from), i);\n\t\tuf.tie(terminals, epKey(c.to), i);",
 		to: "",
 		tests: ["tests/topology.test.ts"]
 	},
 	{
 		name: "equal explicit net names must unify disconnected terminals",
 		file: "src/parser.ts",
-		from: "\t\tif (c.net !== undefined) tie(names, c.net, i);",
+		from: "\t\tif (c.net !== undefined) uf.tie(names, c.net, i);",
 		to: "",
 		tests: ["tests/topology.test.ts"]
 	},
@@ -204,10 +204,10 @@ const mutants = [
 	},
 	{
 		name: "vertically touching component bounds are not overlaps",
-		file: "src/geom.ts",
-		from: "l.maxY > r.minY",
-		to: "l.maxY >= r.minY",
-		tests: ["tests/geom.test.ts","tests/layout.test.ts"]
+		file: "src/layout.ts",
+		from: "ir.maxY > cr.minY",
+		to: "ir.maxY >= cr.minY",
+		tests: ["tests/layout.test.ts"]
 	},
 	{
 		name: "a family set is derived from the registry it classifies",
@@ -254,8 +254,8 @@ const mutants = [
 	{
 		name: "a contested location costs every net, touching or not",
 		file: "src/route.ts",
-		from: "let cost = g + len * (soft === 2 ? 2 : 1) + hist;",
-		to: "let cost = g + len * (soft === 2 ? 2 : 1);",
+		from: "let cost = g + len * ((ge & BH_SOFT) !== 0 ? 2 : 1) + hist;",
+		to: "let cost = g + len * ((ge & BH_SOFT) !== 0 ? 2 : 1);",
 		tests: ["tests/route.test.ts"]
 	},
 	{
@@ -366,7 +366,7 @@ const mutants = [
 	{
 		name: "an unknown endpoint is reported at its token",
 		file: "src/parser.ts",
-		from: "fail(`Unknown component ${ep.componentId}.`, cn.line, span(meta.line, isTo ? meta.syn.toId : meta.syn.fromId, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toId : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromId)), 'reference');",
+		from: "fail(`Unknown component ${ep.componentId}.`, cn.line, connSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');",
 		to: "fail(`Unknown component ${ep.componentId}.`, cn.line, undefined, 'reference');",
 		tests: ["tests/diagnose.test.ts"]
 	},
@@ -492,7 +492,7 @@ const mutants = [
 	{
 		name: "a pin is never entered from behind, along its own stub",
 		file: "src/route.ts",
-		from: "if (isEnd && along[idx] !== to) sNode[cell] = sNode[cell]! | AVOID;",
+		from: "if (isEnd && along[idx] !== to) v |= AVOID;",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/route.test.ts","tests/regressions.test.ts"]
 	},
@@ -506,7 +506,7 @@ const mutants = [
 	{
 		name: "a wire runs inside its own component's clearance only at a price",
 		file: "src/route.ts",
-		from: "let cost = g + len * (soft === 2 ? 2 : 1) + hist;",
+		from: "let cost = g + len * ((ge & BH_SOFT) !== 0 ? 2 : 1) + hist;",
 		to: "let cost = g + len + hist;",
 		tests: ["tests/regressions.test.ts","tests/layout.test.ts","tests/trunk.test.ts"]
 	},
@@ -520,8 +520,8 @@ const mutants = [
 	{
 		name: "a lead of another net is contact, not open board",
 		file: "src/route.ts",
-		from: "\t\t\t\t\t\telse if ((flags & OTHER_END) !== 0) pen += contact;",
-		to: "\t\t\t\t\t\telse if ((flags & OTHER_END) !== 0) pen += 0;",
+		from: "\t\t\t\t\t\tif (dir !== ndir || (flags & OTHER_END) !== 0) pen += contact;",
+		to: "\t\t\t\t\t\tif (dir !== ndir) pen += contact;",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
@@ -555,7 +555,7 @@ const mutants = [
 	{
 		name: "the renderer draws every same-net dot, not only the junction",
 		file: "src/renderer.ts",
-		from: "\tif (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p);",
+		from: "\tif (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p, ' schematic-junction');",
 		to: "",
 		tests: ["tests/renderer.test.ts","tests/regressions.test.ts"]
 	},
@@ -569,7 +569,7 @@ const mutants = [
 	{
 		name: "copper drawn twice on one row is one crossing",
 		file: "src/layout.ts",
-		from: "\t\t\t\tif (crossings.get(s - 1)?.includes(run.y) === true) continue;\n",
+		from: "\t\t\t\t\tif (allCrossings.get(ck)?.includes(run.y) === true) continue;\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -583,15 +583,15 @@ const mutants = [
 	{
 		name: "a lead is never run through another body",
 		file: "src/layout.ts",
-		from: "if (body.owner === s.owner || (facing && (body.owner === c.from.componentId || body.owner === c.to.componentId)) || !segmentEntersRect(s.a, s.b, body.rect)) continue;",
-		to: "if (body.owner === s.owner || body.owner === c.from.componentId || body.owner === c.to.componentId || !segmentEntersRect(s.a, s.b, body.rect)) continue;",
+		from: "if (!(facing && (e.owner === c.from.componentId || e.owner === c.to.componentId)) && segmentEntersRect(s.a, s.b, e.rect)) {",
+		to: "if (e.owner !== c.from.componentId && e.owner !== c.to.componentId && segmentEntersRect(s.a, s.b, e.rect)) {",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
 		name: "a lead is never run into a free pin",
 		file: "src/layout.ts",
-		from: "if (free.owner !== s.owner && segmentContact(s.a, s.b, free.point, free.point) !== undefined) {",
-		to: "if (false) {",
+		from: "} else if (e.pin !== undefined && freeHit === undefined && segmentContact(s.a, s.b, e.point!, e.point!) !== undefined) {",
+		to: "} else if (false) {",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
@@ -695,8 +695,8 @@ const mutants = [
 	{
 		name: "a part's extent covers text set beside it",
 		file: "src/layout.ts",
-		from: "\t\t\tif (t.maxX > maxX) maxX = t.maxX;\n",
-		to: "",
+		from: "for (const t of labelRects(c, defaultLabels, centred)) growRect(box, t.minX, t.minY, t.maxX, t.maxY);",
+		to: "for (const t of labelRects(c, defaultLabels, centred)) growRect(box, t.minX, t.minY, box.maxX, t.maxY);",
 		tests: ["tests/regressions.test.ts","tests/layout.test.ts","tests/topology.test.ts","tests/parser.test.ts"]
 	},
 	{
@@ -765,7 +765,7 @@ const mutants = [
 	{
 		name: "a measured sheet holds its wire labels",
 		file: "src/layout.ts",
-		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst mid = connectionLabelPoint(route);\n\t\t\tconst lb = labelRectAt(cn, { x: toMilli(mid.x), y: toMilli(mid.y) })!;\n\t\t\tgrowRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
+		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst lb = wireLabelRect(cn, route)!;\n\t\t\tgrowRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
 		to: "\t\tvoid cn;",
 		tests: ["tests/auto-canvas.test.ts"]
 	},
@@ -821,8 +821,8 @@ const mutants = [
 	{
 		name: "a part too close to its own neighbour moves out, not aside",
 		file: "src/draft.ts",
-		from: "if (blocking.length !== 1 || blocking[0] !== anchor) break;",
-		to: "if (blocking.length !== 0) break;",
+		from: "if (crowd(subject, point.x, point.y, anchor) !== 1) break;",
+		to: "if (crowd(subject, point.x, point.y, anchor) !== 0) break;",
 		tests: ["tests/draft.test.ts"]
 	},
 	{
@@ -968,8 +968,8 @@ const mutants = [
 	{
 		name: "a part without a label draws no label row",
 		file: "src/renderer.ts",
-		from: "(t.lb ? `<text class=\"schematic-label\"",
-		to: "(true ? `<text class=\"schematic-label\"",
+		from: "\t\t\t\tif (t.lb) {",
+		to: "\t\t\t\tif (true) {",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -996,8 +996,8 @@ const mutants = [
 	{
 		name: "a swap has no controls until it is given some",
 		file: "src/schema.ts",
-		from: "define(['swap'], 'quantum', [count('controls', 0)",
-		to: "define(['swap'], 'quantum', [count('controls', 1)",
+		from: "qFit(['swap'], [count('controls', 0)",
+		to: "qFit(['swap'], [count('controls', 1)",
 		tests: ["tests/schema.test.ts"]
 	},
 	{
@@ -1038,8 +1038,8 @@ const mutants = [
 	{
 		name: "a ports error carries no line, since there is no document",
 		file: "src/schema.ts",
-		from: "if (!byName.has(key)) err(`Option ${key} is not supported.`);",
-		to: "if (!byName.has(key)) throw new SchematicSyntaxError(`Option ${key} is not supported.`, 1);",
+		from: "if (findOpt(key) === undefined) err(`Option ${key} is not supported.`);",
+		to: "if (findOpt(key) === undefined) throw new SchematicSyntaxError(`Option ${key} is not supported.`, 1);",
 		tests: ["tests/schema.test.ts"]
 	},
 	{

@@ -14,10 +14,7 @@ import {
 	fail,
 	fmtCount,
 	MAX_SCHEMATIC_SVG_OUTPUT_BYTES,
-	normalizeSchematicCanvas,
-	normalizeSchematicLabels,
-	normalizeSchematicTitle,
-	resolveSchematicLimits,
+	normalizeSchematicFence,
 	type SchematicResolvedLimits
 } from './limits.js';
 import { assertParsedSchematicDocument } from './parser.js';
@@ -49,7 +46,7 @@ export const MAX_SVG_OUTPUT_BYTES = MAX_SCHEMATIC_SVG_OUTPUT_BYTES;
 
 const VEC = 'var(--schematic-vector,var(--schematic-vector-fallback,currentColor))';
 const STATES = [':hover', ':focus', '.is-hovered', '.is-active', '.is-selected'];
-const COMP_STATES = [':hover', ':focus', ':focus-within', '.is-hovered', '.is-active', '.is-selected'];
+const COMP_STATES = [':hover', ':focus', ':focus-within', ...STATES.slice(2)];
 const sel = (tail: string) =>
 	[...COMP_STATES.map((s) => `.schematic-component${s}${tail}`), ...STATES.map((s) => `.schematic-wire${s}${tail}`)].join(',');
 
@@ -99,6 +96,11 @@ function utf8Fix(s: string): { text: string; extra: number } {
 	return { text: last > 0 ? out + s.slice(last) : s, extra };
 }
 
+const svgLimitFail = (limit: number): never => fail(`Compiled SVG exceeds the ${fmtCount(limit)} byte output limit.`);
+const checkSvgLimit = (bytes: number, limit: number): void => {
+	if (bytes > limit) svgLimitFail(limit);
+};
+
 export class BoundedSvgWriter {
 	private readonly chunks: string[] = [];
 	private at = 0;
@@ -117,9 +119,7 @@ export class BoundedSvgWriter {
 			text = fixed.text;
 			bytes = text.length + fixed.extra;
 		}
-		if (bytes > this.limit - this.at) {
-			fail(`Compiled SVG exceeds the ${fmtCount(this.limit)} byte output limit.`);
-		}
+		if (bytes > this.limit - this.at) svgLimitFail(this.limit);
 		this.chunks.push(text);
 		this.at += bytes;
 	}
@@ -134,11 +134,8 @@ export class BoundedSvgWriter {
 }
 
 function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
-	if (typeof value !== 'object' || value === null) fail('Render options must be an object.');
+	const base = normalizeSchematicFence(value, 'Render');
 	const c = value as Record<string, unknown>;
-	const bounds = normalizeSchematicCanvas(c.bounds, 'Render');
-	const title = normalizeSchematicTitle(c.title, 'Render');
-	const labels = normalizeSchematicLabels(c.labels, 'Render');
 	const idPrefix = c.idPrefix;
 	if (idPrefix !== undefined && (typeof idPrefix !== 'string' || idPrefix.length > 128)) {
 		fail('Render idPrefix must be a string of at most 128 characters.');
@@ -153,17 +150,12 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 		if (!Array.isArray(rawHooks)) fail('Render semanticHooks must be an array.');
 		mask = 0;
 		for (const hook of rawHooks) {
-			if (typeof hook !== 'string' || !SCHEMD_SEMANTIC_HOOKS.includes(hook as SchematicSemanticHook)) {
-				fail('Render semanticHooks may contain only: nodes, ports, or wires.');
-			}
-			mask |= hook === 'nodes' ? NODE_HOOK : hook === 'ports' ? PORT_HOOK : WIRE_HOOK;
+			const idx = SCHEMD_SEMANTIC_HOOKS.indexOf(hook as SchematicSemanticHook);
+			if (idx < 0) fail('Render semanticHooks may contain only: nodes, ports, or wires.');
+			mask |= 1 << idx;
 		}
 	}
-	const limits = resolveSchematicLimits(c.limits);
-	const normalizedMode = (mode ?? 'default') as SchemdOutputMode;
-	return idPrefix === undefined
-		? { bounds, title, labels, mode: normalizedMode, semanticHookMask: mask, limits }
-		: { bounds, title, labels, idPrefix, mode: normalizedMode, semanticHookMask: mask, limits };
+	return { ...base, ...(idPrefix === undefined ? {} : { idPrefix }), mode: (mode ?? 'default') as SchemdOutputMode, semanticHookMask: mask };
 }
 
 function stableHash(value: string): string {
@@ -175,9 +167,11 @@ function stableHash(value: string): string {
 const isOpenMarker = (m: SchematicSignalMarker): boolean => m === 'open-arrow' || m === 'triangle' || m === 'diamond';
 
 function markerAttrs(c: SchematicConnection, idPrefix: string, open: boolean): string {
+	const dash = !open && c.dashed === true ? ' stroke-dasharray="7 5"' : '';
+	if (c.markerStart === 'none' && c.markerEnd === 'none') return dash;
 	const s = isOpenMarker(c.markerStart) === open ? c.markerStart : 'none';
 	const e = isOpenMarker(c.markerEnd) === open ? c.markerEnd : 'none';
-	return `${s === 'none' ? '' : ` marker-start="url(#${idPrefix}-marker-${s})"`}${e === 'none' ? '' : ` marker-end="url(#${idPrefix}-marker-${e})"`}${!open && c.dashed === true ? ' stroke-dasharray="7 5"' : ''}`;
+	return `${s === 'none' ? '' : ` marker-start="url(#${idPrefix}-marker-${s})"`}${e === 'none' ? '' : ` marker-end="url(#${idPrefix}-marker-${e})"`}${dash}`;
 }
 
 function visiblePath(c: SchematicConnection, route: RoutedConnection): string {
@@ -228,11 +222,10 @@ function connectionMarkup(c: SchematicConnection, routed: RoutedConnection, inde
 	const data = ` data-wire-source="${src}" data-wire-target="${dst}" data-source-line="${c.line}"${c.netId === undefined ? '' : ` data-net-id="${escapeXml(c.netId)}"`}${c.signalKind === undefined ? '' : ` data-signal-kind="${sig}"`}${c.width === undefined ? '' : ` data-bus-width="${c.width}"`}${c.trunk === undefined ? '' : ` data-wire-trunk="${c.trunk}"`}`;
 	/* v8 ignore next -- parsed documents always materialize relation; fallback preserves old typed ASTs. */
 	const rel = c.relation ?? 'signal';
-	const endDot = rel === 'signal' && c.markerEnd === 'none' ? `<circle ${colorAttributes(c.color, 'schematic-node-fill')} cx="${svgNumber(end.x)}" cy="${svgNumber(end.y)}" r="3" />` : '';
-	let jDots = '';
-	const dot = (p: SchematicPoint) => `<circle ${colorAttributes(c.color, 'schematic-node-fill schematic-junction')} cx="${svgNumber(p.x)}" cy="${svgNumber(p.y)}" r="3" />`;
-	if (routed.junction !== undefined) jDots += dot(routed.junction);
-	if (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p);
+	const dot = (p: SchematicPoint, cls = '') => `<circle ${colorAttributes(c.color, `schematic-node-fill${cls}`)} cx="${svgNumber(p.x)}" cy="${svgNumber(p.y)}" r="3" />`;
+	const endDot = rel === 'signal' && c.markerEnd === 'none' ? dot(end) : '';
+	let jDots = routed.junction === undefined ? '' : dot(routed.junction, ' schematic-junction');
+	if (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p, ' schematic-junction');
 	return `<g class="schematic-wire${sigCls}"${data} tabindex="0" role="group" aria-label="${escapeXml(rel)} from ${src} to ${dst}">${openCarrier(c, routed, idPrefix)}<path id="${traceId}" ${colorAttributes(c.color, `schematic-trace${sigCls}`)} d="${visiblePath(c, routed)}"${markerAttrs(c, idPrefix, false)} />${glowUse(traceId, glowId)}${endDot}${jDots}${wireLabel(c, routed)}</g>`;
 }
 
@@ -298,13 +291,13 @@ function componentMetadata(c: SchematicComponent): string {
 }
 
 const CS_STROKE = 'stroke="context-stroke" stroke-width="1.5"';
-const MARKERS: readonly (readonly [SchematicSignalMarker, string, boolean, string])[] = [
-	['arrow', '0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8', true, '<path d="M0 0 8 4 0 8Z" fill="context-stroke" />'],
-	['open-arrow', '0 0 9 10" refX="9" refY="5" markerWidth="9" markerHeight="10', true, `<path d="M0 0 9 5 0 10" fill="none" ${CS_STROKE} />`],
-	['dot', '0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8', false, '<circle cx="4" cy="4" r="3" fill="context-stroke" />'],
-	['triangle', '0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12', true, `<path d="M0 1 11 6 0 11Z" fill="none" ${CS_STROKE} />`],
-	['diamond', '0 0 13 12" refX="12" refY="6" markerWidth="13" markerHeight="12', true, `<path d="M0 6 6 1 12 6 6 11Z" fill="none" ${CS_STROKE} />`],
-	['diamond-filled', '0 0 13 12" refX="12" refY="6" markerWidth="13" markerHeight="12', true, '<path d="M0 6 6 1 12 6 6 11Z" fill="context-stroke" stroke="context-stroke" />']
+const MARKERS: readonly (readonly [SchematicSignalMarker, number, number, number, number, boolean, string])[] = [
+	['arrow', 8, 8, 8, 4, true, '<path d="M0 0 8 4 0 8Z" fill="context-stroke" />'],
+	['open-arrow', 9, 10, 9, 5, true, `<path d="M0 0 9 5 0 10" fill="none" ${CS_STROKE} />`],
+	['dot', 8, 8, 4, 4, false, '<circle cx="4" cy="4" r="3" fill="context-stroke" />'],
+	['triangle', 12, 12, 11, 6, true, `<path d="M0 1 11 6 0 11Z" fill="none" ${CS_STROKE} />`],
+	['diamond', 13, 12, 12, 6, true, `<path d="M0 6 6 1 12 6 6 11Z" fill="none" ${CS_STROKE} />`],
+	['diamond-filled', 13, 12, 12, 6, true, '<path d="M0 6 6 1 12 6 6 11Z" fill="context-stroke" stroke="context-stroke" />']
 ];
 
 export interface RenderedSchematic {
@@ -353,7 +346,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	const nComp = document.components.length;
 	const nConn = document.connections.length;
 	const desc = `${nComp} component${nComp === 1 ? '' : 's'} and ${nConn} connection${nConn === 1 ? '' : 's'}.`;
-	const writer = new BoundedSvgWriter(norm.limits.svgOutputBytes);
+	const limitBytes = norm.limits.svgOutputBytes;
 
 	let symDefs = '';
 	const vecPaint = 'class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--schematic-vector,currentColor)"';
@@ -364,9 +357,9 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 		usedMarkers.add(c.markerEnd);
 	}
 	let markerDefs = '';
-	for (const [name, box, orient, body] of MARKERS) {
+	for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
 		if (usedMarkers.has(name)) {
-			markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="${box}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
+			markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
 		}
 	}
 	const embeddedDefs = styles
@@ -378,7 +371,11 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	} else if (nConn > 0) {
 		compBuf += chk(compactConnectionMarkup(document.connections, routedConnections, safePrefix, norm.mode === 'embedded-css', glowId));
 	}
-	const limitBytes = norm.limits.svgOutputBytes;
+	let lastCol: SchematicColor | undefined;
+	let lastVecCol = '';
+	let lastLbl: string | undefined;
+	let lastLblOut = '';
+	let lastLblExtra = 0;
 	for (let i = 0; i < nComp; i += 1) {
 		const c = document.components[i]!;
 		const def = definition(c);
@@ -414,28 +411,43 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 				hotspots += `<circle ${pPaint} cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${PORT_HOTSPOT_RADIUS}" fill="transparent" stroke="transparent" stroke-width="8" vector-effect="non-scaling-stroke" pointer-events="all" data-port-id="${pid}" data-parent-node="${id}" tabindex="0" role="button" aria-label="${id} port ${pid}" />`;
 			}
 		}
-		const vector =
-			symbolId === undefined
-				? `<g${vecIdAttr} class="schematic-component-vector"${vecTrans}>${chk(def.draw(c, colorAttributes(c.color), colorAttributes(c.color, 'schematic-node-fill')))}</g>`
-				: `<use${vecIdAttr} ${colorAttributes(c.color, 'schematic-component-vector')} href="#${symbolId}"${vecTrans} />`;
+		let vector: string;
+		if (symbolId === undefined) {
+			vector = `<g${vecIdAttr} class="schematic-component-vector"${vecTrans}>${chk(def.draw(c, colorAttributes(c.color), colorAttributes(c.color, 'schematic-node-fill')))}</g>`;
+		} else {
+			if (c.color !== lastCol) {
+				lastCol = c.color;
+				lastVecCol = colorAttributes(c.color, 'schematic-component-vector');
+			}
+			vector = `<use${vecIdAttr} ${lastVecCol} href="#${symbolId}"${vecTrans} />`;
+		}
 		const inner = def.inner === undefined ? '' : chk(def.inner(c));
 		let extLabels = '';
 		if (!isUmlComponent(c)) {
 			const t = componentTextLayout(c, norm.labels, false, false);
 			if (t.id || t.lb) {
 				const ts = t.a === undefined ? '' : ` style="text-anchor:${t.a}"`;
-				const x = svgNumber(t.x);
-				const lbls =
-					(t.id ? `<text class="schematic-designator" x="${x}" y="${svgNumber(t.dy)}"${ts}>${id}</text>` : '') +
-					(t.lb ? `<text class="schematic-label" x="${x}" y="${svgNumber(t.ly)}"${ts}>${chk(renderMathLabelTspans(c.label))}</text>` : '');
+				const x = t.x === 0 ? '0' : svgNumber(t.x);
+				let lbOut = '';
+				if (t.lb) {
+					if (c.label !== lastLbl) {
+						lastLbl = c.label;
+						const prev = extra;
+						lastLblOut = chk(renderMathLabelTspans(c.label));
+						lastLblExtra = extra - prev;
+					} else extra += lastLblExtra;
+					lbOut = `<text class="schematic-label" x="${x}" y="${svgNumber(t.ly)}"${ts}>${lastLblOut}</text>`;
+				}
+				const lbls = (t.id ? `<text class="schematic-designator" x="${x}" y="${svgNumber(t.dy)}"${ts}>${id}</text>` : '') + lbOut;
 				extLabels = styles ? lbls : `<g ${TEXT_PAINT} text-anchor="middle" font-size="12">${lbls}</g>`;
 			}
 		}
 		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${svgNumber(c.x)} ${svgNumber(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
-		if (compBuf.length + symDefs.length + extra > limitBytes) writer.append(compBuf, compBuf.length + symDefs.length + extra);
+		checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
 	}
 	const defs = `${embeddedDefs}${markerDefs}${symDefs}`;
 	const out = `<figure class="schematic-frame"${hooks ? ' data-schematic' : ''}><svg class="schematic-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${sheet.x} ${sheet.y} ${sheet.width} ${sheet.height}" width="${sheet.width}" height="${sheet.height}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" font-family="${MATH_LABEL_FONT_FAMILY}" role="${hooks ? 'group' : 'img'}" aria-labelledby="${titleId} ${descId}" preserveAspectRatio="xMidYMid meet"><title id="${titleId}">${title}</title><desc id="${descId}">${desc}</desc>${defs === '' ? '' : `<defs>${defs}</defs>`}${styles ? `<rect class="schematic-surface"${origin} width="100%" height="100%" /><rect class="schematic-grid"${origin} width="100%" height="100%" fill="url(#${gridId})" />` : ''}<g class="schematic-vectors">${compBuf}</g></svg><figcaption>${title}</figcaption></figure>`;
-	writer.append(out, out.length + extra);
-	return { svg: writer.finish(), byteLength: writer.byteLength, sheet };
+	const byteLength = out.length + extra;
+	checkSvgLimit(byteLength, limitBytes);
+	return { svg: out, byteLength, sheet };
 }

@@ -97,10 +97,13 @@ const MARKER_END = /marker-end="url\(#[^)]*-marker-([a-z-]+)\)"/;
 const MARKER_START = /marker-start="url\(#[^)]*-marker-([a-z-]+)\)"/;
 const TRACE_PATH = /class="[^"]*schematic-trace[^"]*"[^>]*\sd="([^"]*)"/;
 
+const ATTR_RE = new Map<string, RegExp>();
+
 /** Read one attribute out of a tag's attribute text. */
 function attribute(source: string, name: string): string | undefined {
-	const match = source.match(new RegExp(`\\s${name}="([^"]*)"`));
-	return match?.[1];
+	let re = ATTR_RE.get(name);
+	if (re === undefined) ATTR_RE.set(name, (re = new RegExp(`\\s${name}="([^"]*)"`)));
+	return re.exec(source)?.[1];
 }
 
 /** Undo the five entities `escapeXml` writes, and nothing else. */
@@ -200,6 +203,8 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		if (id === undefined || kind === undefined || label === undefined || line === undefined) {
 			continue;
 		}
+		const orient = attribute(attributes, 'data-orientation');
+		const fit = attribute(attributes, 'data-fit');
 		components.push({
 			id: unescapeXml(id),
 			kind,
@@ -207,10 +212,8 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 			x: Number(match[2]),
 			y: Number(match[3]),
 			line: Number(line),
-			...(attribute(attributes, 'data-orientation') === undefined
-				? {}
-				: { orientation: attribute(attributes, 'data-orientation')! }),
-			...(attribute(attributes, 'data-fit') === undefined ? {} : { fit: attribute(attributes, 'data-fit')! }),
+			...(orient === undefined ? {} : { orientation: orient }),
+			...(fit === undefined ? {} : { fit }),
 			/* The vector inside the group carries the paint, not the group. */
 			color: recoverColor(svg.slice(match.index!, match.index! + 1200))
 		});
