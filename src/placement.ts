@@ -114,7 +114,6 @@ export function resolvePlacements(
 
 	const ready = pending.filter((e) => blocking.get(e.component.id) === 0).map((e) => e.component.id);
 	const depth = new Map<string, number>();
-	const resolved = new Set<string>();
 	const placements: SchematicPlacement[] = [];
 
 	for (let i = 0; i < ready.length; i += 1) {
@@ -147,7 +146,6 @@ export function resolvePlacements(
 		depth.set(id, chain);
 		c.x = fromMilli(x);
 		c.y = fromMilli(y);
-		resolved.add(id);
 		placements.push({ id, line: c.line, resolved: { x: c.x, y: c.y }, relations: rels });
 		for (const dep of dependents.get(id) ?? []) {
 			const rem = blocking.get(dep)! - 1;
@@ -156,10 +154,10 @@ export function resolvePlacements(
 		}
 	}
 
-	const openRef = (r: SchematicPlacementRelation): boolean => pendingById.has(r.ref) && !resolved.has(r.ref);
+	const openRef = (r: SchematicPlacementRelation): boolean => pendingById.has(r.ref) && !depth.has(r.ref);
 	for (const entry of pending) {
 		const id = entry.component.id;
-		if (resolved.has(id) || failed.has(id)) continue;
+		if (depth.has(id) || failed.has(id)) continue;
 		const path: string[] = [];
 		const seen = new Set<string>();
 		let cur = id;

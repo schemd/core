@@ -411,6 +411,14 @@ describe('search', () => {
 		expect(units(result.wires[6]!.points)[0]).toEqual([115, 80]);
 		expect(units(result.wires[6]!.points).at(-1)).toEqual([260, 20]);
 	});
+
+	test('collapses a single-wire signal group whose pins coincide', () => {
+		const a = pin(1, 100, 100, 88, 100);
+		const b = pin(2, 100, 100, 112, 100);
+		const result = routeWires({ bounds, obstacles: [], wires: [wire(a, b, 1, { group: 0, joinFrom: true, joinTo: true })], fixed: [], attempts: 1 });
+		expect(result.failed).toBeUndefined();
+		expect(units(result.wires[0]!.points)).toEqual([[100, 100]]);
+	});
 });
 
 describe('budgets and failures', () => {

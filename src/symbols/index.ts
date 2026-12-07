@@ -49,7 +49,7 @@ export function canonicalName(component: SchematicComponent, name: string): stri
 	const local = def.resolve(component, name);
 	if (local === undefined) return undefined;
 	const ports = def.ports(component);
-	if (ports.some((e) => e.id === local.id)) return local.id;
+	if (ports.includes(local) || ports.some((e) => e.id === local.id)) return local.id;
 	return ports.find((e) => e.x === local.x && e.y === local.y)?.id ?? local.id;
 }
 

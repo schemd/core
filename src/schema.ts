@@ -23,6 +23,7 @@ import {
 	SWITCH_TYPES,
 	SchematicSyntaxError,
 	TRANSISTOR_TYPES,
+	UML_COMPONENT_KINDS,
 	type ComponentKind
 } from './types.js';
 
@@ -139,30 +140,30 @@ for (const kind of CLASSICAL_GATE_KINDS) {
 define(['buffer'], 'digital', [variant(BUFFER_TYPES, 'plain'), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
 define(['logic'], 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);
 define(['clock'], 'digital', [count('outputs', 1, 1, 1), orientation]);
-const block = (inputs: SchematicNumberOption, outputs: SchematicNumberOption, ...more: SchematicOptionSchema[]) => [...more, inputs, outputs, orientation, fit];
-define(['flipflop'], 'digital', block(count('inputs', 3), count('outputs', 2), variant(FLIPFLOP_TYPES, 'd')), { conflicts: FIT_CONFLICT });
-define(['mux'], 'digital', block(count('inputs', 2, 1, 32, { demux: 1 }), count('outputs', 1, 1, 32, { demux: 2 }), variant(MUX_TYPES, 'mux')), { conflicts: FIT_CONFLICT });
-define(['encoder'], 'digital', block(count('inputs', 4), count('outputs', 2)), { conflicts: FIT_CONFLICT });
-define(['decoder'], 'digital', block(count('inputs', 2), count('outputs', 4)), { conflicts: FIT_CONFLICT });
-define(['register'], 'digital', [...block(count('inputs', 3), count('outputs', 2)), busWidth(8, 1)], { conflicts: FIT_CONFLICT });
-define(['counter'], 'digital', block(count('inputs', 3), count('outputs', 2)), { conflicts: FIT_CONFLICT });
-define(['adder'], 'digital', block(count('inputs', 2, 1, 32, { full: 3 }), count('outputs', 2), variant(ADDER_TYPES, 'half')), { conflicts: FIT_CONFLICT });
-define(['comparator'], 'digital', block(count('inputs', 2), count('outputs', 3)), { conflicts: FIT_CONFLICT });
-define(['bus'], 'digital', [...block(count('inputs', 1), count('outputs', 2, 1, 32, { joiner: 1 }), variant(BUS_TYPES, 'splitter')), busWidth(8, 2)], {
-	conflicts: FIT_CONFLICT
-});
+const block = (kind: string, inputs: SchematicNumberOption, outputs: SchematicNumberOption, pre: SchematicOptionSchema[] = [], post: SchematicOptionSchema[] = []) =>
+	define([kind], 'digital', [...pre, inputs, outputs, orientation, fit, ...post], { conflicts: FIT_CONFLICT });
+block('flipflop', count('inputs', 3), count('outputs', 2), [variant(FLIPFLOP_TYPES, 'd')]);
+block('mux', count('inputs', 2, 1, 32, { demux: 1 }), count('outputs', 1, 1, 32, { demux: 2 }), [variant(MUX_TYPES, 'mux')]);
+block('encoder', count('inputs', 4), count('outputs', 2));
+block('decoder', count('inputs', 2), count('outputs', 4));
+block('register', count('inputs', 3), count('outputs', 2), [], [busWidth(8, 1)]);
+block('counter', count('inputs', 3), count('outputs', 2));
+block('adder', count('inputs', 2, 1, 32, { full: 3 }), count('outputs', 2), [variant(ADDER_TYPES, 'half')]);
+block('comparator', count('inputs', 2), count('outputs', 3));
+block('bus', count('inputs', 1), count('outputs', 2, 1, 32, { joiner: 1 }), [variant(BUS_TYPES, 'splitter')], [busWidth(8, 2)]);
 
-define(['hadamard'], 'quantum', [orientation]);
+const qFit = (kinds: readonly string[], opts: readonly SchematicOptionSchema[]) =>
+	define(kinds, 'quantum', [...opts, orientation, fit], { conflicts: FIT_CONFLICT });
+define(['hadamard', 'measure', 'reset', 'prepare', 'classical-bit'], 'quantum', [orientation]);
 define(['qgate', ...NAMED_QUANTUM_GATE_KINDS], 'quantum', [text('parameter'), text('phase'), text('matrix'), orientation]);
-define(['cnot'], 'quantum', [orientation, fit], { conflicts: FIT_CONFLICT });
-define(['measure', 'reset', 'prepare', 'classical-bit'], 'quantum', [orientation]);
+qFit(['cnot'], []);
 const controlOpt: SchematicEnumOption = { name: 'control', type: 'enum', values: ['positive', 'negative', 'classical'], default: 'positive' };
 define(['control'], 'quantum', [controlOpt, orientation]);
-define(['controlled'], 'quantum', [controlOpt, text('operator'), count('controls', 1), count('targets', 1), orientation, fit], { conflicts: FIT_CONFLICT });
-define(['cz', 'cphase'], 'quantum', [count('controls', 1), count('targets', 1), orientation, fit], { conflicts: FIT_CONFLICT });
-define(['toffoli'], 'quantum', [count('controls', 2), count('targets', 1), orientation, fit], { conflicts: FIT_CONFLICT });
-define(['swap'], 'quantum', [count('controls', 0), count('targets', 2), orientation, fit], { conflicts: FIT_CONFLICT });
-define(['barrier', 'delay'], 'quantum', [count('wires', 2), orientation, fit], { conflicts: FIT_CONFLICT });
+qFit(['controlled'], [controlOpt, text('operator'), count('controls', 1), count('targets', 1)]);
+qFit(['cz', 'cphase'], [count('controls', 1), count('targets', 1)]);
+qFit(['toffoli'], [count('controls', 2), count('targets', 1)]);
+qFit(['swap'], [count('controls', 0), count('targets', 2)]);
+qFit(['barrier', 'delay'], [count('wires', 2)]);
 define(['classical-register'], 'quantum', [busWidth(8, 2), orientation]);
 
 define(['class', 'interface', 'enumeration', 'datatype', 'object'], 'uml', [rows('attributes'), rows('operations'), text('stereotype', 1, 128), dimension('width')]);
@@ -173,11 +174,7 @@ define(
 	'uml',
 	[dimension('width'), dimension('height')]
 );
-define(
-	'actor provided-interface required-interface component-port decision merge fork join activity-final flow-final send-signal receive-signal destruction gate found lost choice state-junction entry exit terminate initial final'.split(' '),
-	'uml',
-	[]
-);
+define(UML_COMPONENT_KINDS.filter((k) => schemas[k] === undefined), 'uml', []);
 
 export const SCHEMATIC_COMPONENT_SCHEMAS: Readonly<Record<ComponentKind, SchematicComponentSchema>> = Object.freeze(
 	Object.fromEntries(COMPONENT_KINDS.map((kind) => [kind, Object.freeze({ kind, ...schemas[kind]! })]))
@@ -212,9 +209,9 @@ const err = (msg: string, code?: 'reference' | 'option'): never => {
 export function describeComponentPorts(kind: string, options: Readonly<Record<string, string>> = {}): readonly string[] {
 	const schema = SCHEMATIC_COMPONENT_SCHEMAS[kind as ComponentKind];
 	if (schema === undefined) err(`Unsupported component kind ${kind}.`, 'reference');
-	const byName = new Map(schema.options.map((opt) => [opt.name, opt]));
+	const findOpt = (name: string) => schema.options.find((opt) => opt.name === name);
 	for (const key of Object.keys(options)) {
-		if (!byName.has(key)) err(`Option ${key} is not supported.`);
+		if (findOpt(key) === undefined) err(`Option ${key} is not supported.`);
 	}
 	if (schema.conflicts !== undefined) {
 		for (const [a, b] of schema.conflicts) {
@@ -223,7 +220,7 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 			}
 		}
 	}
-	const typeOpt = byName.get('type') as SchematicEnumOption | undefined;
+	const typeOpt = findOpt('type') as SchematicEnumOption | undefined;
 	let chosenType = '';
 	if (typeOpt !== undefined) {
 		const rawType = options.type;
@@ -292,7 +289,8 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 	if (schema.family === 'uml') return ['left', 'right', 'top', 'bottom'];
 	const fixed = FIXED_PORTS[kind];
 	if (fixed !== undefined) return fixed;
-	if (GATES.has(kind)) return [...range('in', vals.inputs!), ...range('out', vals.outputs!)];
+	const io = () => [...range('in', vals.inputs!), ...range('out', vals.outputs!)];
+	if (GATES.has(kind)) return io();
 	if (MULTI_QUANTUM.has(kind)) {
 		const c = vals.controls ?? 0;
 		const t = vals.targets ?? 0;
@@ -311,11 +309,11 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 		case 'register': return ['in', ...range('in', vals.inputs!).slice(1), 'out', ...range('out', vals.outputs!).slice(1), 'clock', 'enable', 'clear'];
 		case 'bus': return chosenType === 'tap' ? ['bus', 'tap'] : chosenType === 'joiner' ? [...range('in', vals.inputs!), 'bus'] : ['bus', ...range('out', vals.outputs!)];
 		case 'buffer': return ['in1', 'out1', ...(chosenType.startsWith('tristate') ? ['enable'] : [])];
-		case 'mux': return [...range('in', vals.inputs!), ...range('out', vals.outputs!), 'select', 'enable'];
-		case 'counter': return [...range('in', vals.inputs!), ...range('out', vals.outputs!), 'clock', 'enable', 'clear'];
+		case 'mux': return [...io(), 'select', 'enable'];
+		case 'counter': return [...io(), 'clock', 'enable', 'clear'];
 		case 'encoder':
 		case 'decoder':
-		case 'adder': return [...range('in', vals.inputs!), ...range('out', vals.outputs!)];
+		case 'adder': return io();
 		default: return ['in', 'out'];
 	}
 }

@@ -242,3 +242,18 @@ export function resolveSchematicLimits(value: unknown): SchematicResolvedLimits 
 	}
 	return resolved;
 }
+
+export function normalizeSchematicFence(
+	value: unknown,
+	subject: string,
+	owner = subject
+): { bounds: SchematicBounds | 'auto'; title: string; labels: SchematicLabelMode; limits: SchematicResolvedLimits } {
+	if (typeof value !== 'object' || value === null) fail(`${owner} options must be an object.`);
+	const c = value as Record<string, unknown>;
+	return {
+		bounds: normalizeSchematicCanvas(c.bounds, subject),
+		title: normalizeSchematicTitle(c.title, subject),
+		labels: normalizeSchematicLabels(c.labels, subject),
+		limits: resolveSchematicLimits(c.limits)
+	};
+}

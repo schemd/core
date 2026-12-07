@@ -60,13 +60,14 @@ function commandAt(value: string, index: number): { readonly text: string; reado
 }
 
 const defaultShift = (kind: MathLabelSegmentKind): number => (kind === 'subscript' ? 0.35 : kind === 'superscript' ? -0.55 : 0);
+const segScale = (seg: { readonly kind: MathLabelSegmentKind; readonly fontScale?: number }): number => seg.fontScale ?? (seg.kind === 'text' ? 1 : 0.7);
 
 function appendSegment(segments: MutableSeg[], kind: MathLabelSegmentKind, value: string, fontScale: number, baselineShiftEm: number): void {
 	const prev = segments.at(-1);
 	if (
 		prev !== undefined &&
 		prev.kind === kind &&
-		(prev.fontScale ?? (kind === 'text' ? 1 : 0.7)) === fontScale &&
+		segScale(prev) === fontScale &&
 		(prev.baselineShiftEm ?? defaultShift(kind)) === baselineShiftEm
 	) {
 		prev.value += value;
@@ -84,8 +85,7 @@ export function parseMathLabel(value: string): readonly MathLabelSegment[] {
 		if (value !== '') segments.push({ kind: 'text', value });
 	} else {
 		const braceStack: number[] = [];
-		const matchingBraces = new Map<number, number>();
-		const matchedClosings = new Set<number>();
+		const braces = new Map<number, number>();
 		for (let i = 0; i < value.length; i += 1) {
 			const ch = value[i];
 			if (ch === '\\') i += 1;
@@ -93,8 +93,8 @@ export function parseMathLabel(value: string): readonly MathLabelSegment[] {
 			else if (ch === '}') {
 				const open = braceStack.pop();
 				if (open !== undefined) {
-					matchingBraces.set(open, i);
-					matchedClosings.add(i);
+					braces.set(open, i);
+					braces.set(i, -1);
 				}
 			}
 		}
@@ -109,7 +109,7 @@ export function parseMathLabel(value: string): readonly MathLabelSegment[] {
 				i += 1;
 				continue;
 			}
-			if (matchingBraces.has(i) || matchedClosings.has(i)) {
+			if (braces.has(i)) {
 				i += 1;
 				continue;
 			}
@@ -122,7 +122,7 @@ export function parseMathLabel(value: string): readonly MathLabelSegment[] {
 				let t = '';
 				if (value[next] === '\\') ({ text: t, end: next } = commandAt(value, next));
 				if (t === '' && value[next] === '{') {
-					const close = matchingBraces.get(next);
+					const close = braces.get(next);
 					if (close !== undefined) {
 						contexts.push({ end: close, kind, fontScale, baselineShiftEm });
 						i = next + 1;
@@ -223,10 +223,7 @@ export function mathLabelTextWidthAt(value: string, fontSize: number, bold = fal
 	if (!SPECIAL_MATH.test(value)) {
 		em = measure(value);
 	} else {
-		for (const seg of parseMathLabel(value)) {
-			const scale = seg.fontScale ?? (seg.kind === 'text' ? 1 : 0.7);
-			em += measure(seg.value) * scale;
-		}
+		for (const seg of parseMathLabel(value)) em += measure(seg.value) * segScale(seg);
 	}
 	return fromMilli(toMilli(em * fontSize * (bold ? BOLD_FACTOR : 1)));
 }
@@ -243,7 +240,7 @@ export function renderMathLabelTspans(value: string): string {
 	let markup = '';
 	for (const seg of segments) {
 		const shift = seg.baselineShiftEm ?? defaultShift(seg.kind);
-		const scale = seg.fontScale ?? (seg.kind === 'text' ? 1 : 0.7);
+		const scale = segScale(seg);
 		markup += `<tspan dy="${Number(((shift - prevShift) / scale).toFixed(4))}em" font-size="${Number((scale * 100).toFixed(2))}%">${escapeXml(seg.value)}</tspan>`;
 		prevShift = shift;
 	}

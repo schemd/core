@@ -2,6 +2,30 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.5.1] - 2026-12-07
+
+Every document compiles to the same SVG bytes, routing report, source map and schema as under `1.5.0`, while warm compilation is 1.15× to 1.57× faster and the published npm tarball drops by a third.
+
+### Changed
+
+- **Router and spatial-index overhead is lower.** `src/route.ts` lowers the `Buckets` cell size to 128 units (`128_000` milli-units), reuses `ids` and `out` buffers across queries and skips sorting unless a caller requests deterministic ordering and results arrived out of order. Five per-cell `Uint8Array` grids pack into one `Uint16Array` (`sGrid`) and the `paid` flag packs into the low bit of `sCross`. Single-wire signal nets bypass tree-graph construction in `routeUnit` while preserving endpoint ordering and coinciding-pin semantics. Axis collection (`ensureAxes`) and per-unit obstacle metadata (`own`, `escapes`, `pins`) now initialize lazily, `estimate` is hoisted out of `searchWindow`, `searchWindow` is nested inside `search`, and `mark` locates segment ends via `lowerBound`. On `darwin-arm64` (Node `v26.13.1`, warm medians vs `1.5.0`), `grid10k` dropped from 115.121 ms to 73.382 ms (1.57×), `simple-rc` from 0.141 ms to 0.102 ms (1.38×), `comb512` from 13.451 ms to 9.791 ms (1.37×), `dense-16x16` from 2.233 ms to 1.644 ms (1.36×), `max512` from 0.757 ms to 0.597 ms (1.27×), `mesh16` from 5.250 ms to 4.133 ms (1.27×) and `bus-12` from 0.664 ms to 0.579 ms (1.15×).
+- **Layout, parsing and rendering skip redundant passes and allocations.** `src/layout.ts` merges `solid` and `freePins` into `occupied` (keeping body-before-free-pin error precedence), filters vertical overlap directly inside `sweep`, reuses `preBodies`, `preList` and `byId` from `validateSchematicGeometry` (with fallbacks for partial caller maps), reuses `contactIdentities`'s terminal map and `unions().tie()`, defers horizontal/vertical sorting and flat `ends`/`allCrossings` maps until crossings exist, and hoists `room`. `src/syntax.ts` checks connection syntax first when `.` precedes `:` and merges direction and alignment loops. `src/parser.ts` skips nested-field freezing and trunk resolution when no declaration needs them. `src/renderer.ts` drops the redundant `BoundedSvgWriter` inside `renderSchematicSized`, encodes `MARKERS` as numeric tuples, adds single-slot `color` and `label` render caches, and removes the redundant `typeof` guard before `indexOf`. `src/draft.ts` replaces per-candidate crowding arrays with an early-exit integer `crowd()` helper, and `src/decompile.ts` caches per-attribute `RegExp` instances.
+- **Registry derivation and explicit return annotations shrink `dist/`.** `src/schema.ts` derives zero-option UML pseudostate schemas from `UML_COMPONENT_KINDS`, `src/netlist.ts` derives `SCHEMATIC_RULE_CODES` from `SCHEMATIC_RULES`, `src/limits.ts` shares `normalizeSchematicFence`, and `scripts/build.mjs` tightens `.d.ts` whitespace compaction. Explicit public signatures on `classicalGateHeight`, `quantumGateDimensions`, `parseSchematicColor`, `bodyRect`, `labelRects` and `componentExtent` let the build prune 5 more internal `.d.ts` files (`dist/` goes from 37 files / 202,278 B to 32 files / 192,448 B, −9,830 B / −4.9%; `.d.ts` alone drops from 43,846 B to 36,500 B, −16.8%).
+- **`CHANGELOG.md` is no longer packed into the npm tarball.** It remains at the repository root as the source of record for GitHub Releases and the website, and both links in `README.md` now point to its GitHub URL so offline readers inside `node_modules` still have a working reference. Removing the 94,795 B file stops install size from growing on every release and accounts for most of the unpacked footprint drop below.
+
+### Size
+
+- **All bundle budgets remain unchanged and green.** Minified bundles shrink while the router fast paths add a few dozen bytes of Brotli-11 entropy inside the existing ceilings:
+  - Compiler bundle (`compileSchematic`): 125,009 B minified (−1,823 B vs `1.5.0`), 41,822 B brotli-11 (+49 B; 162 B under the 41,984 B budget), 47,795 B gzip (unchanged; 333 B under the 48,128 B budget).
+  - Package bundle (all public exports): 133,520 B minified (−2,084 B vs `1.5.0`), 44,504 B brotli-11 (+21 B; 40 B under the 44,544 B budget), 50,903 B gzip (−89 B; 297 B under the 51,200 B budget).
+  - Schema entry (`@schemd/core/schema`): 10,264 B minified (−650 B vs `1.5.0`), 3,645 B brotli-11 (−46 B), 4,064 B gzip (−63 B; 544 B under the 4,608 B budget).
+- **Published npm tarball drops from 309,870 B to 205,303 B unpacked (−104,567 B, −33.7%; 41 to 35 files)** and from 109.9 kB to 73,691 B packed (−33.0%): −94,795 B from omitting `CHANGELOG.md` and −9,830 B from `dist/` compaction (+58 B net in `README.md` / `package.json`).
+
+### Verified
+
+- **All 1,245 tests pass across 36 suites with 100% statement, branch, function and line coverage** (one test added in `tests/route.test.ts` for coinciding pins on a single-wire signal net). All 156 targeted mutants are killed (20 refactored target expressions updated in `scripts/mutation.mjs` without altering invariants), and 20,000 contract-fuzz cases hold.
+- **All 270 corpus documents, 7 benchmark fixtures and 300 seeded random circuits remain byte-identical to `1.5.0`.** All 13 public entry points pass isolated consumer checks from `schemd-core-1.5.1.tgz` in Node, Bun and strict TypeScript.
+
 ## [1.5.0] - 2026-12-06
 
 Authors can now choose which component labels are drawn and which side they sit on, and math labels accept the full Greek alphabet, 35 more engineering and physics symbols, upright text wrappers and math spacing escapes. The compiler also clears quadratic and cubic bottlenecks in single-net tree routing, loop-wire search and T-junction detection while shipping a smaller `dist/` tree. Every document that leaves the new label options out compiles to the same bytes as under `1.4.0`.

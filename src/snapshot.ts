@@ -17,6 +17,7 @@
  *
  * @packageDocumentation
  */
+import { epKey, indexById } from './geom.js';
 import {
 	componentRectangle,
 	routeConnections,
@@ -78,7 +79,7 @@ function traceLine(document: SchematicDocument, route: RoutedConnection, index: 
 		.map((point) => `(${decimal(point.x)},${decimal(point.y)})`)
 		.join(',');
 	const fields = [
-		`trace ${connection.from.componentId}.${connection.from.port}->${connection.to.componentId}.${connection.to.port}`,
+		`trace ${epKey(connection.from)}->${epKey(connection.to)}`,
 		`curve=${route.curve}`,
 		`markers=${connection.markerStart}/${connection.markerEnd}`,
 		`color=${colorText(connection.color)}`
@@ -116,7 +117,7 @@ export function snapshotSchematic(document: SchematicDocument, fence: SchematicF
 				? undefined
 				: routeConnections(
 						document.connections,
-						new Map(document.components.map((component) => [component.id, component])),
+						indexById(document.components),
 						canvas,
 						limits.wireCrossings
 					)
