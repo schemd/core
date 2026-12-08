@@ -117,7 +117,7 @@ interface SourceLine {
 	readonly shifted?: boolean;
 }
 
-const HEADER = /^subcircuit\s+([A-Za-z][A-Za-z0-9_-]*)\s*(?:\[(.*)\])?\s*\{$/;
+const HEADER = /^subcircuit\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s*\[(.*)\])?\s*\{$/;
 const INSTANCE = /^([A-Za-z][A-Za-z0-9_-]*):([A-Za-z][A-Za-z0-9_-]*)\s+at\s+\((-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\)\s*(?:\[(.*)\])?$/;
 const EXPOSE = /^expose\s+([A-Za-z][A-Za-z0-9_+-]*)\s*=\s*([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z][A-Za-z0-9_+-]*)$/;
 const PARAMETER = /^([A-Za-z][A-Za-z0-9_-]*)(?:=(?:"([^"]*)"|([^\s"]+)))?$/;

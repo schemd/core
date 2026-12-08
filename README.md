@@ -81,6 +81,8 @@ A compiled diagram is also a model. `buildNetlist` gives you nodes, nets, and ed
 
 Every kind's options are also available as data. `@schemd/core/schema` exports `SCHEMATIC_COMPONENT_SCHEMAS`, which gives each option's type, its allowed values or range and its default, and `describeComponentPorts(kind, options)`, which asks the parser for a part's terminals. A test proves the schema against the parser, so an editor can list what a kind accepts without copying a table.
 
+Three opt-in subpaths support machine consumers, editors, and AI repair loops without adding a byte to the compile entry: `@schemd/core/grammar` exports `SCHEMATIC_LANGUAGE_DESCRIPTOR`, all 96 `SCHEMATIC_MATH_COMMANDS`, EBNF and GBNF grammars (`buildSchemdEbnf`, `buildSchemdGbnf`), and a Draft 2020-12 JSON IR schema (`buildSchemdJsonSchema`); `@schemd/core/diagnostics` classifies errors into 36 stable sub-codes with structured payloads and port hints (`classifyDiagnostic`, `diagnoseSchematicStructured`), checks pure-geometry label collisions (`checkLabelOverlaps`), and bundles verification into `auditSchematic`; `@schemd/core/format` serializes documents back to canonical DSL (`formatSchematicDocument`), freezes drafted or relative coordinates (`materializePlacements`), and applies surgical source edits (`patchSchematicSource`).
+
 And the output is readable back. `snapshotSchematic` writes a text digest of the geometry, so a routing change reviews as a handful of moved coordinates rather than an image diff; `parseSchematicSvg` reads a `full`-mode SVG back into declarations, naming what the markup does not carry rather than guessing at it.
 
 ## Before you rely on it

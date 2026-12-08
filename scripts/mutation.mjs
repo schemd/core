@@ -1097,6 +1097,62 @@ const mutants = [
 		from: "if (i !== 17) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
 		to: "if (false) MATH_SYMBOLS[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
 		tests: ["tests/math-label.test.ts"]
+	},
+	{
+		name: "grammar math symbol table includes uppercase Greek except U+03A2",
+		file: "src/grammar.ts",
+		from: "if (i !== 17) table[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		to: "if (false) table[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		tests: ["tests/grammar.test.ts"]
+	},
+	{
+		name: "GBNF grammar enumerates every registered component kind",
+		file: "src/grammar.ts",
+		from: "`kind ::= ${quotedList(COMPONENT_KINDS)}`",
+		to: "`kind ::= \"resistor\"`",
+		tests: ["tests/grammar.test.ts"]
+	},
+	{
+		name: "structured diagnostics strip the Line N prefix from SchematicSyntaxError",
+		file: "src/diagnostics.ts",
+		from: "return input.message.slice(`Line ${input.line}: `.length);",
+		to: "return input.message;",
+		tests: ["tests/diagnostics-subpath.test.ts"]
+	},
+	{
+		name: "label overlap audit ignores enclosing UML containers",
+		file: "src/diagnostics.ts",
+		from: "if (b.component.id === a.owner || isEnclosingContainer(b.component, a.owner)) continue;",
+		to: "if (b.component.id === a.owner) continue;",
+		tests: ["tests/diagnostics-subpath.test.ts"]
+	},
+	{
+		name: "label overlap audit detects wire crossings through labels",
+		file: "src/diagnostics.ts",
+		from: "if (segmentEntersRect(seg.a, seg.b, a.rect)) {",
+		to: "if (false && segmentEntersRect(seg.a, seg.b, a.rect)) {",
+		tests: ["tests/diagnostics-subpath.test.ts"]
+	},
+	{
+		name: "materializePlacements leaves subcircuit bodies untouched",
+		file: "src/format.ts",
+		from: "if (isSubcircuitOpen(trimmed)) {\n\t\t\tinSubcircuit = true;\n\t\t\tcontinue;\n\t\t}",
+		to: "if (false && isSubcircuitOpen(trimmed)) {\n\t\t\tinSubcircuit = true;\n\t\t\tcontinue;\n\t\t}",
+		tests: ["tests/format.test.ts"]
+	},
+	{
+		name: "materializePlacements keeps relative declarations unless includeRelative is true",
+		file: "src/format.ts",
+		from: "if (decl.form === 'relative' && !includeRelative) continue;",
+		to: "if (false && decl.form === 'relative' && !includeRelative) continue;",
+		tests: ["tests/format.test.ts"]
+	},
+	{
+		name: "patchSchematicSource removes dangling connections on component removal by default",
+		file: "src/format.ts",
+		from: "if (edit.removeConnections !== false) {",
+		to: "if (edit.removeConnections === true) {",
+		tests: ["tests/format.test.ts"]
 	}
 ];
 
