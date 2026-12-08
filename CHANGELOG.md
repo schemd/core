@@ -4,7 +4,7 @@ All notable changes to `@schemd/core` are recorded here. Dates describe actual n
 
 ## [1.6.0] - 2026-12-07
 
-Three opt-in subpath entries expose the compiler's complete machine grammar, structured diagnostics with pure-geometry label-collision auditing, and deterministic DSL serialization and patching. None of the three is re-exported from `@schemd/core`, so the root compiler, package and schema bundles grow by **0 B**, warm compile latency is untouched and every document compiles to the exact same SVG bytes as under `1.5.1`.
+Three opt-in subpath entries expose the compiler's complete machine grammar, structured diagnostics with pure-geometry label-collision auditing, and deterministic DSL serialization and patching. None of the three is re-exported from `@schemd/core`, so the minified root compiler, package and schema bundles grow by **0 B**, warm compile latency is untouched and every document compiles to the exact same SVG bytes as under `1.5.1`. Also tightens the `subcircuit` header regex in `src/parser.ts` to eliminate polynomial whitespace backtracking flagged by CodeQL.
 
 ### Added
 
@@ -12,17 +12,21 @@ Three opt-in subpath entries expose the compiler's complete machine grammar, str
 - **`@schemd/core/diagnostics` (`src/diagnostics.ts`) — structured diagnostics, pure-geometry label-collision checks and single-call auditing.** Exports `SCHEMATIC_DIAGNOSTIC_SUBCODES` (36 fine-grained identifiers such as `overlap`, `wire-no-route`, `wire-against-body`, `invalid-port`, `sheet-too-large` and `placement-cycle`), `classifyDiagnostic(input, components?)` (strips `Line N: ` from `SchematicSyntaxError` and extracts typed `data` and an actionable `hint`), `diagnoseSchematicStructured(source, options?)` (never throws; scans declared kinds and IC pin options so `invalid-port` includes live `validPorts`), `checkLabelOverlaps(document, fence?)` (detects `label-label`, `label-component` and `label-wire` collisions using Arial glyph advances and routed traces, skips enclosing UML containers and computes a clear `suggestedLabelPos` side when one exists), and `auditSchematic(source, options?)` returning diagnostics, `sheet`, `netlist`, `rules`, `labelOverlaps`, `routing` and `placements` in one call.
 - **`@schemd/core/format` (`src/format.ts`) — canonical AST formatting, placement freezing and surgical source edits.** Exports `formatSchematicNumber`, `formatSchematicColor`, `formatComponentDeclaration`, `formatConnectionDeclaration`, `formatSchematicDocument`, `materializePlacements(source, placements, options?)` (rewrites drafted declarations — and optionally relative relations with `includeRelative: true` — to explicit `at (x, y)` while leaving comments, indentation and `subcircuit` definitions intact), and `patchSchematicSource(source, edits)` supporting seven deterministic edit operations (`add-component`, `remove-component`, `move-component`, `set-label`, `set-option`, `add-connection`, `remove-connection`).
 
+### Fixed
+
+- **Linear-time `subcircuit` header matching (`src/parser.ts`):** Moved the optional leading `\s*` inside the optional parameter group (`(?:\s*\[(.*)\])?\s*\{$`) so inputs with repeated trailing spaces after `subcircuit <name>` fail in linear time instead of quadratic backtracking (resolving CodeQL's polynomial-regex alerts; +0 B minified, identical accepted language).
+
 ### Size
 
-- **Existing root and schema bundles are byte-identical to `1.5.1` (0 B added; all ceilings unchanged):**
-  - Compiler bundle (`compileSchematic`): 125,009 B minified, 41,822 B brotli-11 (162 B under the 41,984 B budget), 47,795 B gzip (333 B under the 48,128 B budget).
-  - Package bundle (all public exports): 133,520 B minified, 44,504 B brotli-11 (40 B under the 44,544 B budget), 50,903 B gzip (297 B under the 51,200 B budget).
+- **Existing root and schema bundles keep +0 B minified delta (all ceilings unchanged):**
+  - Compiler bundle (`compileSchematic`): 125,009 B minified, 41,847 B brotli-11 (137 B under the 41,984 B budget), 47,797 B gzip (331 B under the 48,128 B budget).
+  - Package bundle (all public exports): 133,520 B minified, 44,527 B brotli-11 (17 B under the 44,544 B budget), 50,906 B gzip (294 B under the 51,200 B budget).
   - Schema entry (`@schemd/core/schema`): 10,264 B minified, 3,645 B brotli-11, 4,064 B gzip (544 B under the 4,608 B budget).
 - **Opt-in subpath sizes (`dist/`):**
   - `@schemd/core/grammar`: 10,756 B minified, 3,725 B gzip, 3,235 B brotli-11.
   - `@schemd/core/diagnostics`: 11,691 B minified, 4,145 B gzip, 3,656 B brotli-11.
   - `@schemd/core/format`: 8,050 B minified, 2,934 B gzip, 2,640 B brotli-11.
-- **`dist/` moves from 32 files / 192,448 B to 41 files / 232,291 B** (`.d.ts`: 45,184 B), and the packed npm tarball (`schemd-core-1.6.0.tgz`) is **86,304 B packed / 246,297 B unpacked / 44 files** (vs 73,691 B / 205,303 B / 35 files in `1.5.1`; still 20.5% smaller unpacked than `1.5.0`).
+- **`dist/` moves from 32 files / 192,448 B to 41 files / 232,291 B** (`.d.ts`: 45,184 B), and the packed npm tarball (`schemd-core-1.6.0.tgz`) is **86,310 B packed / 246,297 B unpacked / 44 files** (vs 73,691 B / 205,303 B / 35 files in `1.5.1`; still 20.5% smaller unpacked than `1.5.0`).
 
 ### Verified
 
