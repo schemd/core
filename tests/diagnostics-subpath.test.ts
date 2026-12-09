@@ -87,6 +87,7 @@ describe('@schemd/core/diagnostics', () => {
 	});
 
 	it('diagnoses safely without throwing and enriches IC port suggestions from source', () => {
+		expect(diagnoseSchematicStructured('resistor:R1 "1 k" at (120, 120) #amber')).toEqual([]);
 		expect(diagnoseSchematicStructured(42)[0]?.subcode).toBe('invalid-source');
 		expect(diagnoseSchematicStructured('resistor:R1 #amber', null)[0]?.subcode).toBe('invalid-options');
 		const badFence = diagnoseSchematicStructured('resistor:R1 #amber', { title: '' });

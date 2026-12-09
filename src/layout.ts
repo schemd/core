@@ -9,6 +9,7 @@ import {
 	growRect,
 	indexById,
 	inflate,
+	overlaps,
 	rotate,
 	roundDiv,
 	segmentContact,
@@ -21,11 +22,12 @@ import {
 } from './geom.js';
 import { mathLabelTextWidthAt } from './math-label.js';
 import { fail, fmtCount, MAX_SCHEMATIC_BOUND, MIN_SCHEMATIC_BOUND, resolveSchematicLimits, SCHEMATIC_LIMITS } from './limits.js';
+import { EMPTY_ROUTING_REPORT } from './route-cache.js';
 import { Buckets, MAX_ROUTER_STATES, routeWires, type RouterFixed, type RouterObstacle, type RouterTerminal, type RouterWire } from './route.js';
-import { canonicalName, halfExtents, placedPorts, resolvePlaced, turnOf, TURNS, type PlacedPort } from './symbols/index.js';
+import { canonicalName, definition, halfExtents, placedPort, placedPorts, resolvePlaced, TURNS, type PlacedPort } from './symbols/index.js';
 import { gateHeight } from './symbols/logic.js';
 import { gateDimensions } from './symbols/quantum.js';
-import { distributed } from './symbols/common.js';
+import { distributed, includesValue } from './symbols/common.js';
 import { icPin } from './symbols/electrical.js';
 import {
 	DIGITAL_COMPONENT_KINDS,
@@ -121,12 +123,10 @@ export const distributedCoordinate = (index: number, count: number, span: number
 export const classicalGateHeight: (component: ClassicalGateComponent) => number = gateHeight;
 export const quantumGateDimensions: (component: QuantumGateComponent) => { bodyWidth: number; bodyHeight: number; stubExtent: number } = gateDimensions;
 
-const DIGITAL = new Set<string>(DIGITAL_COMPONENT_KINDS);
-const QUANTUM_SPECIAL = new Set<string>(QUANTUM_SPECIAL_KINDS);
 const UML = new Set<string>(UML_COMPONENT_KINDS);
 
-export const isDigitalComponent = (c: SchematicComponent): c is DigitalComponent => DIGITAL.has(c.kind);
-export const isQuantumSpecial = (c: SchematicComponent): c is QuantumSpecialComponent => QUANTUM_SPECIAL.has(c.kind);
+export const isDigitalComponent = (c: SchematicComponent): c is DigitalComponent => includesValue(DIGITAL_COMPONENT_KINDS, c.kind);
+export const isQuantumSpecial = (c: SchematicComponent): c is QuantumSpecialComponent => includesValue(QUANTUM_SPECIAL_KINDS, c.kind);
 export const isUmlKind = (kind: string): boolean => UML.has(kind);
 export const isUmlComponent = (c: SchematicComponent): c is UmlComponent => UML.has(c.kind);
 
@@ -137,26 +137,22 @@ export function positionIcPin(component: IntegratedCircuitComponent, side: IcPin
 	if (!Number.isInteger(index) || index < 0 || index >= component.pins[side].length) {
 		throw new RangeError(`IC pin index ${index} is outside ${component.id}.${side}.`);
 	}
-	const local = icPin(component, side, index);
-	const r = rotate({ x: local.x, y: local.y }, turnOf(component));
-	return { x: fromMilli(toMilli(component.x) + r.x), y: fromMilli(toMilli(component.y) + r.y) };
+	return unitPoint(placedPort(component, icPin(component, side, index)).point);
 }
 
+const missingPort = (c: SchematicComponent, port: string): never => {
+	throw new Error(`Validated port ${c.id}.${port} is missing.`);
+};
+
 function requirePort(component: SchematicComponent, port: string): PlacedPort {
-	const placed = resolvePlaced(component, port);
-	if (placed === undefined) throw new Error(`Validated port ${component.id}.${port} is missing.`);
-	return placed;
+	return resolvePlaced(component, port) ?? missingPort(component, port);
 }
 
 const portGeom = (p: PlacedPort) => ({ point: unitPoint(p.point), normal: { x: p.normal.x, y: p.normal.y } });
 export const resolvePortPoint = (c: SchematicComponent, port: string): SchematicPoint => unitPoint(requirePort(c, port).point);
 export const resolvePortGeometry = (c: SchematicComponent, port: string): { readonly point: SchematicPoint; readonly normal: SchematicPoint } => portGeom(requirePort(c, port));
 export const enumerateComponentPorts = (c: SchematicComponent): readonly ComponentPort[] => placedPorts(c).map((p) => ({ id: p.id, ...portGeom(p) }));
-export function canonicalPortName(component: SchematicComponent, port: string): string {
-	const name = canonicalName(component, port);
-	if (name === undefined) throw new Error(`Validated port ${component.id}.${port} is missing.`);
-	return name;
-}
+export const canonicalPortName = (component: SchematicComponent, port: string): string => canonicalName(component, port) ?? missingPort(component, port);
 
 export function bodyRect(component: SchematicComponent, clearance: number): SchematicRectangle {
 	const [w, h] = halfExtents(component);
@@ -288,13 +284,8 @@ export function connectionLabelRectangle(connection: SchematicConnection, route:
 	return r === undefined ? undefined : rectUnits(r);
 }
 
-const EMPTY_REPORT: SchematicRoutingReport = Object.freeze({
-	attempts: 0,
-	rippedUp: Object.freeze([]),
-	congestion: Object.freeze([]),
-	nudged: false
-});
-export const EMPTY_ROUTING_REPORT = EMPTY_REPORT;
+const EMPTY_REPORT: SchematicRoutingReport = EMPTY_ROUTING_REPORT;
+export { EMPTY_REPORT as EMPTY_ROUTING_REPORT };
 
 function contactIdentities(connections: readonly SchematicConnection[], fromKeys: readonly string[], toKeys: readonly string[], wired: Map<string, number>): Int32Array {
 	const set = unions(connections.length);
@@ -418,25 +409,6 @@ function orthogonalPathData(
 	return { d, extrema };
 }
 
-function sweep<T extends { readonly rect: IRect }>(items: readonly T[], touch: boolean, visit: (prev: T, cur: T) => void): void {
-	const active: T[] = [];
-	for (let k = 0; k < items.length; k += 1) {
-		const cur = items[k]!;
-		const cr = cur.rect;
-		let kept = 0;
-		for (let i = 0; i < active.length; i += 1) {
-			const item = active[i]!;
-			if (touch ? item.rect.maxX >= cr.minX : item.rect.maxX > cr.minX) active[kept++] = item;
-		}
-		active.length = kept;
-		for (let i = 0; i < kept; i += 1) {
-			const ir = active[i]!.rect;
-			if (touch ? ir.minY <= cr.maxY && ir.maxY >= cr.minY : ir.minY < cr.maxY && ir.maxY > cr.minY) visit(active[i]!, cur);
-		}
-		active.push(cur);
-	}
-}
-
 export function routeSchematicConnections(
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
@@ -454,7 +426,7 @@ export function routeSchematicConnections(
 	const clearance = SCHEMATIC_OBSTACLE_CLEARANCE * 1000;
 	const obstacles: RouterObstacle[] = [];
 	const hasNonOrtho = connections.some((c) => c.curve !== 'ortho');
-	const occupied = new Buckets<{ owner: string; rect: IRect; body?: boolean; pin?: string; point?: IPoint }>();
+	const occupied = new Buckets<{ owner: string; rect: IRect; body?: boolean; comp?: SchematicComponent; pin?: string; point?: IPoint }>();
 	const wired = new Map<string, number>();
 	const fromKeys = connections.map((c) => epKey(c.from));
 	const toKeys = connections.map((c) => epKey(c.to));
@@ -472,17 +444,18 @@ export function routeSchematicConnections(
 		owners.set(c.id, i);
 		const body = preBodies?.[i] ?? bodyRect(c, 0);
 		obstacles.push({ owner: i, kind: c.kind === 'junction' ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
-		occupied.add({ owner: c.id, rect: body, body: true }, body);
+		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
 		for (const rect of labelRects(c, defaultLabels)) {
-			occupied.add({ owner: c.id, rect }, rect);
+			if (hasNonOrtho) occupied.add({ owner: c.id, rect }, rect);
 			obstacles.push({ owner: i, kind: 'label', rect: inflate(rect, TEXT_WIRE_CLEARANCE) });
 		}
-		for (const p of placedPorts(c)) {
-			const key = `${c.id}.${p.id}`;
+		for (const local of definition(c).ports(c)) {
+			const key = `${c.id}.${local.id}`;
 			if (wired.has(key)) continue;
-			const rect = inflate(spanOf(p.point, p.point), 1);
+			const pt = placedPort(c, local).point;
+			const rect = inflate(spanOf(pt, pt), 1);
 			obstacles.push({ owner: i, kind: 'label', rect });
-			occupied.add({ owner: c.id, rect, pin: key, point: p.point }, rect);
+			occupied.add({ owner: c.id, rect, pin: key, point: pt }, rect);
 		}
 	}
 
@@ -495,7 +468,9 @@ export function routeSchematicConnections(
 	const routes: RoutedConnection[] = new Array(connections.length);
 	const points: IPoint[][] = new Array(connections.length);
 	const fixed: RouterFixed[] = [];
-	const fixedChords: { index: number; a: IPoint; b: IPoint }[] = [];
+	const chordIdx = new Buckets<{ index: number; a: IPoint; b: IPoint }>();
+	const stride = connections.length;
+	let bestCross = Infinity;
 	const orthogonal: number[] = [];
 
 	for (let i = 0; i < connections.length; i += 1) {
@@ -537,9 +512,10 @@ export function routeSchematicConnections(
 			chords = [start, end];
 		}
 		checkMarkers(c, points[i]!, occupied);
-		const myNet = netTerminals!.get(identity[i]!)!;
-		for (const comp of list) {
-			if (comp.id === c.from.componentId || comp.id === c.to.componentId) continue;
+		const myNet = netTerminals.get(identity[i]!)!;
+		for (const e of occupied.query(reach, true)) {
+			const comp = e.comp;
+			if (comp === undefined || comp.id === c.from.componentId || comp.id === c.to.componentId) continue;
 			for (const p of placedPorts(comp)) {
 				const at = p.point;
 				if (at.x < reach.minX || at.x > reach.maxX || at.y < reach.minY || at.y > reach.maxY) continue;
@@ -560,31 +536,31 @@ export function routeSchematicConnections(
 			const a = chords[s - 1]!;
 			const b = chords[s]!;
 			if (a.x === b.x && a.y === b.y) continue;
+			const rect = spanOf(a, b);
+			for (const prev of chordIdx.query(rect)) {
+				if (prev.index !== i && identity[prev.index] !== identity[i] && segmentContact(prev.a, prev.b, a, b) !== undefined) {
+					bestCross = Math.min(bestCross, prev.index * stride + i);
+				}
+			}
+			chordIdx.add({ index: i, a, b }, rect);
 			fixed.push({ net: identity[i]!, a, b });
-			fixedChords.push({ index: i, a, b });
 		}
 	}
 
-	for (let l = 0; l < fixedChords.length; l += 1) {
-		const a = fixedChords[l]!;
-		for (let r = l + 1; r < fixedChords.length; r += 1) {
-			const b = fixedChords[r]!;
-			if (a.index === b.index || identity[a.index] === identity[b.index]) continue;
-			if (segmentContact(a.a, a.b, b.a, b.b) !== undefined) {
-				fail(
-					'Separate nets touch or cross without an orthogonal bridge; use ortho, a shared net, or an explicit junction.',
-					connections[Math.max(a.index, b.index)]!.line,
-					undefined,
-					'routing'
-				);
-			}
-		}
+	if (bestCross < Infinity) {
+		fail(
+			'Separate nets touch or cross without an orthogonal bridge; use ortho, a shared net, or an explicit junction.',
+			connections[bestCross % stride]!.line,
+			undefined,
+			'routing'
+		);
 	}
 
 	if (orthogonal.length === 0) return { routes, report: EMPTY_REPORT };
 
 	const groups = unions(connections.length);
 	const termOwner = new Map<string, number>();
+	let labelsIndexed = hasNonOrtho;
 	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal }>();
 	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal } => {
 		const hit = termCache.get(key);
@@ -612,6 +588,10 @@ export function routeSchematicConnections(
 			}
 		}
 		if (esc !== orig) {
+			if (!labelsIndexed) {
+				labelsIndexed = true;
+				for (const item of list) for (const rect of labelRects(item, defaultLabels)) occupied.add({ owner: item.id, rect }, rect);
+			}
 			const outB = bounds !== undefined && (esc.x < 0 || esc.y < 0 || esc.x > toMilli(bounds.width) || esc.y > toMilli(bounds.height));
 			if (
 				outB ||
@@ -629,6 +609,8 @@ export function routeSchematicConnections(
 
 	const stubs: { index: number; owner: string; name: string; a: IPoint; b: IPoint; rect: IRect }[] = [];
 	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal }; to: { placed: PlacedPort; term: RouterTerminal } }[] = new Array(orthogonal.length);
+	const pushStub = (index: number, owner: string, name: string, tm: RouterTerminal) =>
+		stubs.push({ index, owner, name, a: tm.point, b: tm.escape, rect: spanOf(tm.point, tm.escape) });
 	for (let p = 0; p < orthogonal.length; p += 1) {
 		const i = orthogonal[p]!;
 		const c = connections[i]!;
@@ -641,29 +623,26 @@ export function routeSchematicConnections(
 			groups.tie(termOwner, fk, i);
 			groups.tie(termOwner, tk, i);
 		}
-		const stub = (owner: string, name: string, tm: RouterTerminal) => ({
-			index: i,
-			owner,
-			name,
-			a: tm.point,
-			b: tm.escape,
-			rect: spanOf(tm.point, tm.escape)
-		});
-		stubs.push(stub(c.from.componentId, fk, f.term), stub(c.to.componentId, tk, t.term));
+		pushStub(i, c.from.componentId, fk, f.term);
+		pushStub(i, c.to.componentId, tk, t.term);
 	}
 
 	const sortedStubs = [...stubs].sort((l, r) => l.rect.minX - r.rect.minX || l.index - r.index);
-	sweep(sortedStubs, true, (o, s) => {
-		if (identity[o.index] !== identity[s.index] && segmentContact(s.a, s.b, o.a, o.b) !== undefined) {
-			const [first, second] = s.index > o.index ? [o, s] : [s, o];
-			fail(
-				`${first.name} and ${second.name} sit too close to route apart as separate nets: the wires leaving them would touch. Move one of them away, or join them with a shared net.`,
-				connections[second.index]!.line,
-				undefined,
-				'routing'
-			);
+	const stubIdx = new Buckets<(typeof stubs)[number]>();
+	for (const s of sortedStubs) {
+		for (const o of stubIdx.query(s.rect, true)) {
+			if (identity[o.index] !== identity[s.index] && segmentContact(s.a, s.b, o.a, o.b) !== undefined) {
+				const [first, second] = s.index > o.index ? [o, s] : [s, o];
+				fail(
+					`${first.name} and ${second.name} sit too close to route apart as separate nets: the wires leaving them would touch. Move one of them away, or join them with a shared net.`,
+					connections[second.index]!.line,
+					undefined,
+					'routing'
+				);
+			}
 		}
-	});
+		stubIdx.add(s, s.rect);
+	}
 
 	/* Stubs are already in source order! */
 	for (let si = 0; si < stubs.length; si += 1) {
@@ -724,12 +703,13 @@ export function routeSchematicConnections(
 		attempts: routingAttempts
 	});
 	if (result.failed !== undefined) {
-		const c = connections[orthogonal[result.failed]!]!;
+		const oi = orthogonal[result.failed]!;
+		const c = connections[oi]!;
 		if (result.reason === 'complexity') {
 			fail(`Orthogonal routing complexity exceeds ${fmtCount(MAX_ROUTER_STATES)} search states.`, c.line, undefined, 'routing');
 		}
 		fail(
-			`No orthogonal route from ${epKey(c.from)} to ${epKey(c.to)} clears every component and earlier trace: move one of them apart, widen the fence bounds, or join the traces that meet with a shared net.`,
+			`No orthogonal route from ${fromKeys[oi]} to ${toKeys[oi]} clears every component and earlier trace: move one of them apart, widen the fence bounds, or join the traces that meet with a shared net.`,
 			c.line,
 			undefined,
 			'routing'
@@ -801,7 +781,7 @@ export function routeSchematicConnections(
 						continue;
 					}
 					const ck = `${i},${s - 1}`;
-					if (allCrossings.get(ck)?.includes(run.y) === true) continue;
+					if (allCrossings.get(ck)?.includes(run.y)) continue;
 					if (++crossingCount > wireCrossings) {
 						fail(`Wire crossing complexity exceeds ${fmtCount(wireCrossings)} intersections.`, connections[i]!.line, undefined, 'routing');
 					}
@@ -871,8 +851,8 @@ export const routeConnections = (
 export const routeConnection = (connection: SchematicConnection, components: ReadonlyMap<string, SchematicComponent>, bounds?: SchematicBounds): RoutedConnection =>
 	routeSchematicConnections([connection], components, bounds).routes[0]!;
 
-const CONTAINERS = new Set(['package', 'component', 'node', 'device', 'system', 'partition', 'fragment', 'interaction', 'region']);
-const PINNED = new Set(['activation', 'execution', 'destruction']);
+export const CONTAINERS = new Set('package component node device system partition fragment interaction region'.split(' '));
+const PINNED = new Set('activation execution destruction'.split(' '));
 
 function overlapAllowed(l: { component: SchematicComponent; rect: IRect }, r: { component: SchematicComponent; rect: IRect }): boolean {
 	for (const [box, child] of [[l, r], [r, l]] as const) {
@@ -962,16 +942,20 @@ export function validateSchematicGeometry(
 		ordered[i] = { component, rect };
 	}
 	ordered.sort((l, r) => l.rect.minX - r.rect.minX || l.rect.minY - r.rect.minY || l.component.line - r.component.line);
-	sweep(ordered, false, (prev, cur) => {
-		if (!overlapAllowed(prev, cur)) {
-			fail(
-				`${cur.component.id} overlaps ${prev.component.id} ${separationAdvice(cur.rect, prev.rect, cur.component)}, or use a UML container.`,
-				cur.component.line,
-				undefined,
-				'geometry'
-			);
+	const seenBodies = new Buckets<{ component: SchematicComponent; rect: IRect }>();
+	for (const cur of ordered) {
+		for (const prev of seenBodies.query(cur.rect, true)) {
+			if (overlaps(prev.rect, cur.rect) && !overlapAllowed(prev, cur)) {
+				fail(
+					`${cur.component.id} overlaps ${prev.component.id} ${separationAdvice(cur.rect, prev.rect, cur.component)}, or use a UML container.`,
+					cur.component.line,
+					undefined,
+					'geometry'
+				);
+			}
 		}
-	});
+		seenBodies.add(cur, cur.rect);
+	}
 	const bounds = fence.bounds ?? 'auto';
 	const defaultLabels = fence.labels ?? 'both';
 	const limits = resolveSchematicLimits(fence.limits);
@@ -1005,10 +989,13 @@ export function validateSchematicGeometry(
 		const y = toMilli(c.y);
 		const u = (v: number) => roundDiv(v, 1000);
 		const ov: string[] = [];
-		if (ext.minX < 0) ov.push(`extends ${u(-ext.minX)} left of x=0; move ${c.id} to x >= ${u(x - ext.minX)}`);
-		if (ext.maxX > width) ov.push(`extends ${u(ext.maxX - width)} past x=${bounds.width}; move ${c.id} to x <= ${u(x - (ext.maxX - width))}`);
-		if (ext.minY < 0) ov.push(`extends ${u(-ext.minY)} above y=0; move ${c.id} to y >= ${u(y - ext.minY)}`);
-		if (ext.maxY > height) ov.push(`extends ${u(ext.maxY - height)} past y=${bounds.height}; move ${c.id} to y <= ${u(y - (ext.maxY - height))}`);
+		const add = (delta: number, desc: string, axis: string, pos: number, low: boolean) => {
+			if (delta > 0) ov.push(`extends ${u(delta)} ${desc}; move ${c.id} to ${axis} ${low ? '>=' : '<='} ${u(pos + (low ? delta : -delta))}`);
+		};
+		add(-ext.minX, 'left of x=0', 'x', x, true);
+		add(ext.maxX - width, `past x=${bounds.width}`, 'x', x, false);
+		add(-ext.minY, 'above y=0', 'y', y, true);
+		add(ext.maxY - height, `past y=${bounds.height}`, 'y', y, false);
 		fail(
 			`${c.id} geometry exceeds the declared ${bounds.width}x${bounds.height} bounds: ${ov.join(', and ')}. Widen the fence bounds if the diagram needs the room.`,
 			c.line,

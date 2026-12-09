@@ -7,11 +7,12 @@
  *
  * @packageDocumentation
  */
-import { contains, epKey, fromMilli, indexById, overlaps, segmentEntersRect, toMilli, type IPoint, type IRect } from './geom.js';
+import { contains, epKey, fromMilli, indexById, overlaps, segmentEntersRect, spanOf, toMilli, type IPoint, type IRect } from './geom.js';
 import {
 	bodyRect,
 	componentTextLayout,
 	connectionLabelRectangle,
+	CONTAINERS,
 	labelRects,
 	routeConnections,
 	type RoutedConnection,
@@ -21,13 +22,13 @@ import {
 import { buildNetlist, verifyNetlist, type SchematicDiagnostic, type SchematicNetlist } from './netlist.js';
 import { diagnoseSchematic, parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
+import { Buckets } from './route.js';
 import { parsedSchematicEvidence, parsedSchematicGeometry } from './route-cache.js';
 import { describeComponentPorts, SCHEMATIC_COMPONENT_SCHEMAS } from './schema.js';
 import { parseAttributes, scanDeclaration, splitDeclarationTail } from './syntax.js';
 import {
 	COMPONENT_KINDS,
 	SchematicSyntaxError,
-	type ComponentKind,
 	type SchematicComponent,
 	type SchematicDiagnosticCode,
 	type SchematicDocument,
@@ -133,121 +134,62 @@ interface RuleMatch {
 }
 
 const parseNum = (raw: string): number => Number(raw.replaceAll(',', ''));
+const hit = (subcode: SchematicDiagnosticSubcode, data: RuleMatch['data'] = {}, hint?: string): RuleMatch =>
+	hint === undefined ? { subcode, data } : { subcode, data, hint };
+const TOKENS_HINT = '#amber, #blue, #cyan, #purple, #slate, or #emerald';
+const RULES: readonly (readonly [RegExp, (m: RegExpExecArray, c?: ReadonlyMap<string, DiagnosticComponentContext>) => RuleMatch])[] = [
+	[/^(\S+) overlaps (\S+) by (\d+) units? (horizontally|vertically); move (\S+) to (x|y) (>=|<=) (-?\d+)/, (m) =>
+		hit('overlap', { first: m[1]!, second: m[2]!, amount: +m[3]!, orientation: m[4]!, moveId: m[5]!, axis: m[6]!, operator: m[7]!, target: +m[8]! }, `Move ${m[5]} so ${m[6]} ${m[7]} ${m[8]}.`)],
+	[/^(\S+) sits against (\S+): the wire leaving it/, (m) => hit('wire-against-body', { endpoint: m[1]!, obstacle: m[2]! }, `Increase spacing between ${m[1]} and ${m[2]}.`)],
+	[/^(\S+) sits against (\S+), which nothing is wired to/, (m) => hit('wire-against-free-pin', { endpoint: m[1]!, freePin: m[2]! }, `Separate ${m[1]} from ${m[2]}, or wire ${m[2]}.`)],
+	[/^No orthogonal route from (\S+) to (\S+) clears every component/, (m) => hit('wire-no-route', { from: m[1]!, to: m[2]! }, `Spread components apart between ${m[1]} and ${m[2]} or use bounds="auto".`)],
+	[/^(\S+) and (\S+) sit too close to route apart/, (m) => hit('wire-too-close', { first: m[1]!, second: m[2]! }, `Separate ${m[1]} and ${m[2]} or share a net.`)],
+	[/^(Line|Bézier) route intersects (\S+);/, (m) => hit('wire-route-intersects', { curve: m[1] === 'Line' ? 'line' : 'bezier', obstacle: m[2]! }, `Switch the wire to [ortho] or move ${m[2]}.`)],
+	[/^(\S+) marker intersects (\S+);/, (m) => hit('wire-marker-intersects', { marker: m[1]!, obstacle: m[2]! }, `Use [ortho] or move ${m[2]} away from the terminal.`)],
+	[/^Wire crossings are too close/, () => hit('wire-bridge-crowded', {}, 'Spread crossing wires further apart.')],
+	[/^Wire crossing complexity exceeds ([\d,]+) intersections/, (m) => hit('wire-crossing-limit', { limit: parseNum(m[1]!) }, 'Reduce crossings or raise limits.wireCrossings.')],
+	[/^Orthogonal routing complexity exceeds ([\d,]+) search states/, (m) => hit('wire-complexity-limit', { limit: parseNum(m[1]!) }, 'Simplify routing congestion or increase spacing.')],
+	[/^Connection trace exceeds/, () => hit('wire-out-of-bounds', {}, 'Widen bounds or omit bounds to use bounds="auto".')],
+	[/^(\S+) exceeds the declared schematic bounds/, (m) => hit('component-out-of-bounds', { componentId: m[1]! }, `Move ${m[1]} inside bounds or omit bounds to use bounds="auto".`)],
+	[/^The drawing spans (\d+)x(\d+), which is more than the ([\d,]+) units/, (m) => hit('sheet-too-large', { width: +m[1]!, height: +m[2]!, maxBound: parseNum(m[3]!) }, 'Bring components closer together.')],
+	[/^Unsupported component kind (\S+)\.$/, (m) => hit('unknown-kind', { kind: m[1]!, validKinds: COMPONENT_KINDS }, 'Check valid component kinds in @schemd/core/schema.')],
+	[/^Unknown component (\S+)\.$/, (m) => hit('unknown-component', { componentId: m[1]! }, `Declare component ${m[1]} before wiring it.`)],
+	[/^Port ([^.\s]+)\.(\S+) is invalid for (\S+)\.$/, (m, c) => {
+		const validPorts = safePorts(c?.get(m[1]!) ?? { kind: m[3]! });
+		return hit('invalid-port', { componentId: m[1]!, port: m[2]!, kind: m[3]!, ...(validPorts === undefined ? {} : { validPorts }) },
+			validPorts === undefined ? `Inspect valid ports for ${m[3]}.` : `Valid ports for ${m[1]} (${m[3]}): ${validPorts.join(', ')}.`);
+	}],
+	[/^(\S+) cannot connect to itself/, (m) => hit('self-connection', { endpoint: m[1]! }, 'Connect two distinct terminals.')],
+	[/^Duplicate component ID (\S+)\.$/, (m) => hit('duplicate-id', { componentId: m[1]! }, `Rename the duplicate ${m[1]} declaration to a unique ID.`)],
+	[/^Duplicate option (\S+)\.$/, (m) => hit('duplicate-option', { option: m[1]! }, `Remove the repeated ${m[1]} option.`)],
+	[/^A declaration color is required\.$/, () => hit('missing-color', {}, `Add a color token such as ${TOKENS_HINT}.`)],
+	[/color/, () => hit('invalid-color', {}, `Use a semantic token (${TOKENS_HINT.replace('or ', '')}), hex color, or rgb()/hsl().`)],
+	[/^Bus connections require an explicit width option\.$/, () => hit('bus-width-required', {}, 'Add width=<N> inside the connection options bracket.')],
+	[/^Connection width (\d+) is incompatible with (\d+)-bit source and (\d+)-bit target/, (m) => hit('bus-width-mismatch', { width: +m[1]!, sourceWidth: +m[2]!, targetWidth: +m[3]! }, 'Match the connection width to both port widths.')],
+	[/^Placement cycle: ([^.]+)\./, (m) => hit('placement-cycle', { cycle: m[1]!.split(' -> ') }, 'Anchor one component in the cycle with at (x, y).')],
+	[/^(\S+) sits (\d+) placements deep/, (m) => hit('placement-depth-limit', { componentId: m[1]!, depth: +m[2]! }, 'Anchor an intermediate component with at (x, y).')],
+	[/^(\S+) is placed relative to (\S+), which the document never declares/, (m) => hit('placement-unknown-ref', { componentId: m[1]!, ref: m[2]! }, `Declare ${m[2]} or use at (x, y).`)],
+	[/^(\S+) has no terminal named (\S+)/, (m, c) => {
+		const validPorts = safePorts(c?.get(m[1]!));
+		return hit('placement-invalid-port', { componentId: m[1]!, port: m[2]!, ...(validPorts === undefined ? {} : { validPorts }) },
+			validPorts === undefined ? `Use a valid terminal name on ${m[1]}.` : `Valid ports for ${m[1]}: ${validPorts.join(', ')}.`);
+	}],
+	[/^(\S+) is placed relative to itself/, (m) => hit('placement-self-ref', { componentId: m[1]! }, 'Reference another component or use at (x, y).')],
+	[/^(\S+) states a negative by distance of (-?[\d.]+)/, (m) => hit('placement-negative-gap', { componentId: m[1]!, gap: +m[2]! }, 'Use a non-negative gap with the opposite direction.')],
+	[/^(?:Subcircuit |Place subcircuit |expose only belongs)/, () => hit('subcircuit-error')],
+	[/^A schematic must declare at least one component\.$/, () => hit('empty-document', {}, 'Add at least one component declaration.')],
+	[/^Schematic source must be a string\.$/, () => hit('invalid-source')],
+	[/options must be an object\.$/, () => hit('invalid-options')],
+	[/^Compiled SVG exceeds the ([\d,]+) byte output limit/, (m) => hit('svg-byte-limit', { limit: parseNum(m[1]!) }, 'Simplify the drawing or raise limits.svgOutputBytes.')],
+	[/^(?:Malformed component options|Unsupported connection )/, () => hit('malformed-option')]
+];
 
 const matchDiagnostic = (message: string, components?: ReadonlyMap<string, DiagnosticComponentContext>): RuleMatch => {
-	let m: RegExpExecArray | null;
-	if ((m = /^(\S+) overlaps (\S+) by (\d+) units? (horizontally|vertically); move (\S+) to (x|y) (>=|<=) (-?\d+)/.exec(message)) !== null) {
-		return {
-			subcode: 'overlap',
-			data: { first: m[1]!, second: m[2]!, amount: Number(m[3]!), orientation: m[4]!, moveId: m[5]!, axis: m[6]!, operator: m[7]!, target: Number(m[8]!) },
-			hint: `Move ${m[5]} so ${m[6]} ${m[7]} ${m[8]}.`
-		};
+	for (const [re, build] of RULES) {
+		const m = re.exec(message);
+		if (m !== null) return build(m, components);
 	}
-	if ((m = /^(\S+) sits against (\S+): the wire leaving it/.exec(message)) !== null) {
-		return { subcode: 'wire-against-body', data: { endpoint: m[1]!, obstacle: m[2]! }, hint: `Increase spacing between ${m[1]} and ${m[2]}.` };
-	}
-	if ((m = /^(\S+) sits against (\S+), which nothing is wired to/.exec(message)) !== null) {
-		return { subcode: 'wire-against-free-pin', data: { endpoint: m[1]!, freePin: m[2]! }, hint: `Separate ${m[1]} from ${m[2]}, or wire ${m[2]}.` };
-	}
-	if ((m = /^No orthogonal route from (\S+) to (\S+) clears every component/.exec(message)) !== null) {
-		return { subcode: 'wire-no-route', data: { from: m[1]!, to: m[2]! }, hint: `Spread components apart between ${m[1]} and ${m[2]} or use bounds="auto".` };
-	}
-	if ((m = /^(\S+) and (\S+) sit too close to route apart/.exec(message)) !== null) {
-		return { subcode: 'wire-too-close', data: { first: m[1]!, second: m[2]! }, hint: `Separate ${m[1]} and ${m[2]} or share a net.` };
-	}
-	if ((m = /^(Line|Bézier) route intersects (\S+);/.exec(message)) !== null) {
-		return { subcode: 'wire-route-intersects', data: { curve: m[1] === 'Line' ? 'line' : 'bezier', obstacle: m[2]! }, hint: `Switch the wire to [ortho] or move ${m[2]}.` };
-	}
-	if ((m = /^(\S+) marker intersects (\S+);/.exec(message)) !== null) {
-		return { subcode: 'wire-marker-intersects', data: { marker: m[1]!, obstacle: m[2]! }, hint: `Use [ortho] or move ${m[2]} away from the terminal.` };
-	}
-	if (message.startsWith('Wire crossings are too close')) return { subcode: 'wire-bridge-crowded', data: {}, hint: 'Spread crossing wires further apart.' };
-	if ((m = /^Wire crossing complexity exceeds ([\d,]+) intersections/.exec(message)) !== null) {
-		return { subcode: 'wire-crossing-limit', data: { limit: parseNum(m[1]!) }, hint: 'Reduce crossings or raise limits.wireCrossings.' };
-	}
-	if ((m = /^Orthogonal routing complexity exceeds ([\d,]+) search states/.exec(message)) !== null) {
-		return { subcode: 'wire-complexity-limit', data: { limit: parseNum(m[1]!) }, hint: 'Simplify routing congestion or increase spacing.' };
-	}
-	if (message.startsWith('Connection trace exceeds')) return { subcode: 'wire-out-of-bounds', data: {}, hint: 'Widen bounds or omit bounds to use bounds="auto".' };
-	if ((m = /^(\S+) exceeds the declared schematic bounds/.exec(message)) !== null) {
-		return { subcode: 'component-out-of-bounds', data: { componentId: m[1]! }, hint: `Move ${m[1]} inside bounds or omit bounds to use bounds="auto".` };
-	}
-	if ((m = /^The drawing spans (\d+)x(\d+), which is more than the ([\d,]+) units/.exec(message)) !== null) {
-		return { subcode: 'sheet-too-large', data: { width: Number(m[1]!), height: Number(m[2]!), maxBound: parseNum(m[3]!) }, hint: 'Bring components closer together.' };
-	}
-	if ((m = /^Unsupported component kind (\S+)\.$/.exec(message)) !== null) {
-		return { subcode: 'unknown-kind', data: { kind: m[1]!, validKinds: COMPONENT_KINDS }, hint: `Check valid component kinds in @schemd/core/schema.` };
-	}
-	if ((m = /^Unknown component (\S+)\.$/.exec(message)) !== null) {
-		return { subcode: 'unknown-component', data: { componentId: m[1]! }, hint: `Declare component ${m[1]} before wiring it.` };
-	}
-	if ((m = /^Port ([^.\s]+)\.(\S+) is invalid for (\S+)\.$/.exec(message)) !== null) {
-		const validPorts = safePorts(components?.get(m[1]!) ?? { kind: m[3]! });
-		return {
-			subcode: 'invalid-port',
-			data: { componentId: m[1]!, port: m[2]!, kind: m[3]!, ...(validPorts === undefined ? {} : { validPorts }) },
-			hint: validPorts === undefined ? `Inspect valid ports for ${m[3]}.` : `Valid ports for ${m[1]} (${m[3]}): ${validPorts.join(', ')}.`
-		};
-	}
-	if ((m = /^(\S+) cannot connect to itself/.exec(message)) !== null) {
-		return { subcode: 'self-connection', data: { endpoint: m[1]! }, hint: 'Connect two distinct terminals.' };
-	}
-	if ((m = /^Duplicate component ID (\S+)\.$/.exec(message)) !== null) {
-		return { subcode: 'duplicate-id', data: { componentId: m[1]! }, hint: `Rename the duplicate ${m[1]} declaration to a unique ID.` };
-	}
-	if ((m = /^Duplicate option (\S+)\.$/.exec(message)) !== null) {
-		return { subcode: 'duplicate-option', data: { option: m[1]! }, hint: `Remove the repeated ${m[1]} option.` };
-	}
-	if (message === 'A declaration color is required.') {
-		return { subcode: 'missing-color', data: {}, hint: 'Add a color token such as #amber, #blue, #cyan, #purple, #slate, or #emerald.' };
-	}
-	if (message.includes('color')) {
-		return { subcode: 'invalid-color', data: {}, hint: 'Use a semantic token (#amber, #blue, #cyan, #purple, #slate, #emerald), hex color, or rgb()/hsl().' };
-	}
-	if (message === 'Bus connections require an explicit width option.') {
-		return { subcode: 'bus-width-required', data: {}, hint: 'Add width=<N> inside the connection options bracket.' };
-	}
-	if ((m = /^Connection width (\d+) is incompatible with (\d+)-bit source and (\d+)-bit target/.exec(message)) !== null) {
-		return { subcode: 'bus-width-mismatch', data: { width: Number(m[1]!), sourceWidth: Number(m[2]!), targetWidth: Number(m[3]!) }, hint: 'Match the connection width to both port widths.' };
-	}
-	if ((m = /^Placement cycle: ([^.]+)\./.exec(message)) !== null) {
-		return { subcode: 'placement-cycle', data: { cycle: m[1]!.split(' -> ') }, hint: 'Anchor one component in the cycle with at (x, y).' };
-	}
-	if ((m = /^(\S+) sits (\d+) placements deep/.exec(message)) !== null) {
-		return { subcode: 'placement-depth-limit', data: { componentId: m[1]!, depth: Number(m[2]!) }, hint: 'Anchor an intermediate component with at (x, y).' };
-	}
-	if ((m = /^(\S+) is placed relative to (\S+), which the document never declares/.exec(message)) !== null) {
-		return { subcode: 'placement-unknown-ref', data: { componentId: m[1]!, ref: m[2]! }, hint: `Declare ${m[2]} or use at (x, y).` };
-	}
-	if ((m = /^(\S+) has no terminal named (\S+)/.exec(message)) !== null) {
-		const validPorts = safePorts(components?.get(m[1]!));
-		return {
-			subcode: 'placement-invalid-port',
-			data: { componentId: m[1]!, port: m[2]!, ...(validPorts === undefined ? {} : { validPorts }) },
-			hint: validPorts === undefined ? `Use a valid terminal name on ${m[1]}.` : `Valid ports for ${m[1]}: ${validPorts.join(', ')}.`
-		};
-	}
-	if ((m = /^(\S+) is placed relative to itself/.exec(message)) !== null) {
-		return { subcode: 'placement-self-ref', data: { componentId: m[1]! }, hint: 'Reference another component or use at (x, y).' };
-	}
-	if ((m = /^(\S+) states a negative by distance of (-?[\d.]+)/.exec(message)) !== null) {
-		return { subcode: 'placement-negative-gap', data: { componentId: m[1]!, gap: Number(m[2]!) }, hint: 'Use a non-negative gap with the opposite direction.' };
-	}
-	if (message.startsWith('Subcircuit ') || message.startsWith('Place subcircuit ') || message.startsWith('expose only belongs')) {
-		return { subcode: 'subcircuit-error', data: {} };
-	}
-	if (message === 'A schematic must declare at least one component.') {
-		return { subcode: 'empty-document', data: {}, hint: 'Add at least one component declaration.' };
-	}
-	if (message === 'Schematic source must be a string.') return { subcode: 'invalid-source', data: {} };
-	if (message.endsWith('options must be an object.')) return { subcode: 'invalid-options', data: {} };
-	if ((m = /^Compiled SVG exceeds the ([\d,]+) byte output limit/.exec(message)) !== null) {
-		return { subcode: 'svg-byte-limit', data: { limit: parseNum(m[1]!) }, hint: 'Simplify the drawing or raise limits.svgOutputBytes.' };
-	}
-	if (message.startsWith('Malformed component options') || message.startsWith('Unsupported connection ')) {
-		return { subcode: 'malformed-option', data: {} };
-	}
-	return { subcode: 'other', data: {} };
+	return hit('other');
 };
 
 /** Classify a compiler diagnostic or `SchematicSyntaxError` into a stable sub-code and structured payload. */
@@ -304,11 +246,13 @@ export function diagnoseSchematicStructured(source: unknown, options: unknown = 
 	if (typeof options !== 'object' || options === null) {
 		return [classifyDiagnostic({ code: 'syntax', message: 'Parser options must be an object.' })];
 	}
-	const kinds = scanComponentKinds(source);
 	try {
-		return diagnoseSchematic(source, options as SchematicFence).map((diag) => classifyDiagnostic(diag, kinds));
+		const diags = diagnoseSchematic(source, options as SchematicFence);
+		if (diags.length === 0) return [];
+		const kinds = scanComponentKinds(source);
+		return diags.map((diag) => classifyDiagnostic(diag, kinds));
 	} catch (error) {
-		return [classifyDiagnostic(error instanceof SchematicSyntaxError ? error : { code: 'syntax', message: String(error) }, kinds)];
+		return [classifyDiagnostic(error instanceof SchematicSyntaxError ? error : { code: 'syntax', message: String(error) })];
 	}
 }
 
@@ -329,18 +273,6 @@ export interface LabelOverlap {
 	readonly suggestedLabelPos?: Exclude<SchematicLabelPosition, 'auto'>;
 }
 
-const UML_CONTAINERS = new Set<ComponentKind>([
-	'package',
-	'component',
-	'node',
-	'device',
-	'system',
-	'partition',
-	'fragment',
-	'interaction',
-	'region'
-]);
-
 const CANDIDATE_SIDES: readonly Exclude<SchematicLabelPosition, 'auto'>[] = ['top', 'bottom', 'left', 'right'];
 
 const toUnitRect = (r: IRect): SchematicRectangle => ({
@@ -351,6 +283,7 @@ const toUnitRect = (r: IRect): SchematicRectangle => ({
 });
 
 interface LabelBox {
+	readonly id: number;
 	readonly owner: string;
 	readonly component?: SchematicComponent;
 	readonly connectionIndex?: number;
@@ -380,26 +313,32 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 		parsedSchematicGeometry(document, bounds, defaultLabels)?.routes ??
 		routeConnections(document.connections, byId, bounds === 'auto' ? undefined : bounds);
 
-	const bodies = document.components.map((component) => ({
-		component,
-		rect: bodyRect(component, 0)
-	}));
-	const bodyById = new Map(bodies.map((entry) => [entry.component.id, entry.rect]));
+	const bodyIdx = new Buckets<{ readonly component: SchematicComponent; readonly rect: IRect }>();
+	const bodyById = new Map<string, IRect>();
+	for (const component of document.components) {
+		const rect = bodyRect(component, 0);
+		bodyIdx.add({ component, rect }, rect);
+		bodyById.set(component.id, rect);
+	}
 
-	const labels: LabelBox[] = [];
+	const labelIdx = new Buckets<LabelBox>();
+	const labels = labelIdx.items;
+	const addLabel = (box: Omit<LabelBox, 'id'>): void => {
+		labelIdx.add({ id: labels.length, ...box }, box.rect);
+	};
 	for (const c of document.components) {
 		const rects = labelRects(c, defaultLabels);
 		if (rects.length === 0) continue;
 		const layout = componentTextLayout(c, defaultLabels, false, false);
 		let idx = 0;
-		if (layout.id) labels.push({ owner: c.id, component: c, role: 'designator', line: c.line, rect: rects[idx++]! });
-		if (layout.lb) labels.push({ owner: c.id, component: c, role: 'value', line: c.line, rect: rects[idx]! });
+		if (layout.id) addLabel({ owner: c.id, component: c, role: 'designator', line: c.line, rect: rects[idx++]! });
+		if (layout.lb) addLabel({ owner: c.id, component: c, role: 'value', line: c.line, rect: rects[idx]! });
 	}
 	for (let i = 0; i < document.connections.length; i += 1) {
 		const cn = document.connections[i]!;
 		const rect = connectionLabelRectangle(cn, routes[i]!);
 		if (rect === undefined) continue;
-		labels.push({
+		addLabel({
 			owner: `${epKey(cn.from)}->${epKey(cn.to)}`,
 			connectionIndex: i,
 			role: 'wire',
@@ -408,7 +347,7 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 		});
 	}
 
-	const segments: WireSegment[] = [];
+	const segIdx = new Buckets<WireSegment>();
 	for (let i = 0; i < routes.length; i += 1) {
 		const cn = document.connections[i]!;
 		const pts = routes[i]!.points;
@@ -416,32 +355,51 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 		for (let s = 1; s < pts.length; s += 1) {
 			const p0 = pts[s - 1]!;
 			const p1 = pts[s]!;
-			segments.push({
-				index: i,
-				owner,
-				line: cn.line,
-				a: { x: toMilli(p0.x), y: toMilli(p0.y) },
-				b: { x: toMilli(p1.x), y: toMilli(p1.y) }
-			});
+			const a = { x: toMilli(p0.x), y: toMilli(p0.y) };
+			const b = { x: toMilli(p1.x), y: toMilli(p1.y) };
+			segIdx.add({ index: i, owner, line: cn.line, a, b }, spanOf(a, b));
 		}
 	}
 
 	const isEnclosingContainer = (candidate: SchematicComponent, ownerId: string): boolean => {
-		if (!UML_CONTAINERS.has(candidate.kind)) return false;
+		if (!CONTAINERS.has(candidate.kind)) return false;
 		const inner = bodyById.get(ownerId);
 		return inner !== undefined && contains(bodyById.get(candidate.id)!, inner);
 	};
+
+	const raw: { readonly kind: LabelOverlap['kind']; readonly box: LabelBox; readonly target: LabelOverlap['target'] }[] = [];
+	for (let i = 0; i < labels.length; i += 1) {
+		const a = labels[i]!;
+		for (const b of labelIdx.query(a.rect, true)) {
+			if (b.id > i && a.owner !== b.owner && overlaps(a.rect, b.rect)) {
+				raw.push({ kind: 'label-label', box: a, target: { owner: b.owner, role: b.role, line: b.line } });
+			}
+		}
+		for (const b of bodyIdx.query(a.rect, true)) {
+			if (b.component.id === a.owner || isEnclosingContainer(b.component, a.owner)) continue;
+			if (overlaps(a.rect, b.rect)) {
+				raw.push({ kind: 'label-component', box: a, target: { owner: b.component.id, role: 'body', line: b.component.line } });
+			}
+		}
+		for (const seg of segIdx.query(a.rect, true)) {
+			if (a.connectionIndex === seg.index) continue;
+			if (segmentEntersRect(seg.a, seg.b, a.rect)) {
+				raw.push({ kind: 'label-wire', box: a, target: { owner: seg.owner, role: 'wire', line: seg.line } });
+				break;
+			}
+		}
+	}
 
 	const suggestSide = (component: SchematicComponent): Exclude<SchematicLabelPosition, 'auto'> | undefined => {
 		for (const side of CANDIDATE_SIDES) {
 			if (side === component.labelPos) continue;
 			const probe = labelRects({ ...component, labelPos: side }, defaultLabels);
 			const clear = probe.every((r) => {
-				for (const other of labels) if (other.owner !== component.id && overlaps(r, other.rect)) return false;
-				for (const b of bodies) {
+				for (const other of labelIdx.query(r)) if (other.owner !== component.id && overlaps(r, other.rect)) return false;
+				for (const b of bodyIdx.query(r)) {
 					if (b.component.id !== component.id && !isEnclosingContainer(b.component, component.id) && overlaps(r, b.rect)) return false;
 				}
-				for (const seg of segments) if (segmentEntersRect(seg.a, seg.b, r)) return false;
+				for (const seg of segIdx.query(r)) if (segmentEntersRect(seg.a, seg.b, r)) return false;
 				return true;
 			});
 			if (clear) return side;
@@ -450,50 +408,19 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 	};
 
 	const sideCache = new Map<string, Exclude<SchematicLabelPosition, 'auto'> | undefined>();
-	const suggestionFor = (component: SchematicComponent | undefined): Exclude<SchematicLabelPosition, 'auto'> | undefined => {
-		if (component === undefined) return undefined;
-		if (!sideCache.has(component.id)) sideCache.set(component.id, suggestSide(component));
-		return sideCache.get(component.id);
-	};
-
-	const findings: LabelOverlap[] = [];
-	const pushFinding = (
-		kind: LabelOverlap['kind'],
-		box: LabelBox,
-		target: LabelOverlap['target']
-	): void => {
-		const suggested = suggestionFor(box.component);
-		findings.push({
+	return raw.map(({ kind, box, target }) => {
+		let suggested: Exclude<SchematicLabelPosition, 'auto'> | undefined;
+		if (box.component !== undefined) {
+			if (!sideCache.has(box.component.id)) sideCache.set(box.component.id, suggestSide(box.component));
+			suggested = sideCache.get(box.component.id);
+		}
+		return {
 			kind,
 			subject: { owner: box.owner, role: box.role, line: box.line, rect: toUnitRect(box.rect) },
 			target,
 			...(suggested === undefined ? {} : { suggestedLabelPos: suggested })
-		});
-	};
-
-	for (let i = 0; i < labels.length; i += 1) {
-		const a = labels[i]!;
-		for (let j = i + 1; j < labels.length; j += 1) {
-			const b = labels[j]!;
-			if (a.owner !== b.owner && overlaps(a.rect, b.rect)) {
-				pushFinding('label-label', a, { owner: b.owner, role: b.role, line: b.line });
-			}
-		}
-		for (const b of bodies) {
-			if (b.component.id === a.owner || isEnclosingContainer(b.component, a.owner)) continue;
-			if (overlaps(a.rect, b.rect)) {
-				pushFinding('label-component', a, { owner: b.component.id, role: 'body', line: b.component.line });
-			}
-		}
-		for (const seg of segments) {
-			if (a.connectionIndex === seg.index) continue;
-			if (segmentEntersRect(seg.a, seg.b, a.rect)) {
-				pushFinding('label-wire', a, { owner: seg.owner, role: 'wire', line: seg.line });
-				break;
-			}
-		}
-	}
-	return findings;
+		};
+	});
 }
 
 /** Combined machine-readable audit report returned by {@link auditSchematic}. */
@@ -519,10 +446,13 @@ export type SchematicAuditResult =
  * design-rule findings, label collisions, routing telemetry, and placements.
  */
 export function auditSchematic(source: unknown, options: unknown = DEFAULT_FENCE): SchematicAuditResult {
-	const diagnostics = diagnoseSchematicStructured(source, options);
-	if (diagnostics.length > 0) return { ok: false, diagnostics, labelOverlaps: [] };
+	let document: SchematicDocument;
+	try {
+		document = parseSchematic(source as string, options as SchematicFence);
+	} catch {
+		return { ok: false, diagnostics: diagnoseSchematicStructured(source, options), labelOverlaps: [] };
+	}
 	const fence = options as SchematicFence;
-	const document = parseSchematic(source as string, fence);
 	const bounds = fence.bounds ?? 'auto';
 	const defaultLabels = fence.labels ?? 'both';
 	const geom = parsedSchematicGeometry(document, bounds, defaultLabels)!;

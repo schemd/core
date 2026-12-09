@@ -1,5 +1,5 @@
 import { fail } from './limits.js';
-import { epKey, fmt, fromMilli, indexById, roundDiv, toMilli } from './geom.js';
+import { append, epKey, fmt, fromMilli, indexById, roundDiv, toMilli } from './geom.js';
 import { distributed } from './symbols/common.js';
 import { definition, resolvePlaced } from './symbols/index.js';
 import {
@@ -8,7 +8,8 @@ import {
 	type QuantumGateComponent,
 	type QuantumSpecialComponent,
 	type SchematicComponent,
-	type SchematicConnection
+	type SchematicConnection,
+	type SchematicEndpoint
 } from './types.js';
 
 export const FIT_GAP = 16;
@@ -16,20 +17,17 @@ export const FIT_GAP = 16;
 type Fitted = (IcComponent | DigitalComponent | QuantumGateComponent | QuantumSpecialComponent) & { fit: 'wires' };
 const isFitted = (c: SchematicComponent): c is Fitted => 'fit' in c && c.fit === 'wires';
 const u = fmt;
+type Adj = ReadonlyMap<string, readonly SchematicEndpoint[]>;
 
-function arrival(c: SchematicComponent, port: string, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): number | undefined {
+function arrival(c: SchematicComponent, port: string, connections: Adj, byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): number | undefined {
+	const list = connections.get(`${c.id}.${port}`);
+	if (list === undefined) return undefined;
 	let bestDx = Infinity;
 	let bestY = 0;
 	let bestKey = '';
 	const cx = toMilli(c.x);
-	for (const cn of connections) {
-		const far =
-			cn.from.componentId === c.id && cn.from.port === port
-				? cn.to
-				: cn.to.componentId === c.id && cn.to.port === port
-					? cn.from
-					: undefined;
-		if (far === undefined || far.componentId === c.id || pending.has(far.componentId)) continue;
+	for (const far of list) {
+		if (far.componentId === c.id || pending.has(far.componentId)) continue;
 		const pt = resolvePlaced(byId.get(far.componentId)!, far.port)!.point;
 		const dx = Math.abs(pt.x - cx);
 		const key = epKey(far);
@@ -60,7 +58,7 @@ function fill(known: readonly (number | undefined)[], pitch: number): number[] |
 
 const sidePorts = (c: SchematicComponent, right: boolean) => definition(c).ports(c).filter((e) => e.ny === 0 && (right ? e.nx > 0 : e.nx < 0));
 
-function fitRails(c: QuantumGateComponent | QuantumSpecialComponent, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
+function fitRails(c: QuantumGateComponent | QuantumSpecialComponent, connections: Adj, byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
 	const ins = sidePorts(c, false);
 	const outs = sidePorts(c, true);
 	const rails = fill(
@@ -86,7 +84,7 @@ function fitRails(c: QuantumGateComponent | QuantumSpecialComponent, connections
 	c.rails = rails.map((v) => fromMilli(v - centre));
 }
 
-function fitRows(c: IcComponent | DigitalComponent, connections: readonly SchematicConnection[], byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
+function fitRows(c: IcComponent | DigitalComponent, connections: Adj, byId: ReadonlyMap<string, SchematicComponent>, pending: ReadonlySet<string>): void {
 	const pitch = c.kind === 'ic' ? 18_000 : 16_000;
 	const sides = (['left', 'right'] as const).map((side) => {
 		const terms = sidePorts(c, side === 'right');
@@ -126,6 +124,11 @@ function fitRows(c: IcComponent | DigitalComponent, connections: readonly Schema
 export function fitComponents(components: readonly SchematicComponent[], connections: readonly SchematicConnection[], report: (error: unknown) => void): void {
 	if (!components.some(isFitted)) return;
 	const byId = indexById(components);
+	const adj = new Map<string, SchematicEndpoint[]>();
+	for (const cn of connections) {
+		append(adj, epKey(cn.from), cn.to);
+		append(adj, epKey(cn.to), cn.from);
+	}
 	const order = components
 		.filter(isFitted)
 		.sort((a, b) => toMilli(a.x) - toMilli(b.x) || toMilli(a.y) - toMilli(b.y) || (a.id < b.id ? -1 : 1));
@@ -133,8 +136,8 @@ export function fitComponents(components: readonly SchematicComponent[], connect
 	for (const c of order) {
 		pending.delete(c.id);
 		try {
-			if (c.kind === 'ic' || 'bodyHeight' in c) fitRows(c as IcComponent | DigitalComponent, connections, byId, pending);
-			else fitRails(c, connections, byId, pending);
+			if (c.kind === 'ic' || 'bodyHeight' in c) fitRows(c as IcComponent | DigitalComponent, adj, byId, pending);
+			else fitRails(c, adj, byId, pending);
 		} catch (error) {
 			report(error);
 		}

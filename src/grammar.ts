@@ -12,6 +12,7 @@
  */
 import { DRAFT_BAND_WIDTH, DRAFT_CLEARANCE, DRAFT_ORIGIN, DRAFT_PIN_GAP } from './draft.js';
 import { MAX_SCHEMATIC_BOUND, MIN_SCHEMATIC_BOUND, SCHEMATIC_LIMITS } from './limits.js';
+import { MATH_SYMBOLS } from './math-label.js';
 import { PLACEMENT_HORIZONTAL_GAP, PLACEMENT_VERTICAL_GAP } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicComponentSchema } from './schema.js';
 import {
@@ -27,66 +28,44 @@ import {
 	type ComponentKind
 } from './types.js';
 
+const F = Object.freeze;
+const ID_PAT = '^[A-Za-z][A-Za-z0-9_-]*$';
+const PORT_PAT = '^[A-Za-z][A-Za-z0-9_+-]*$';
+const EP_PAT = '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$';
+const NET_PAT = '^[A-Za-z][A-Za-z0-9_-]{0,63}$';
+
 /** Schema version incremented whenever the descriptor shape below changes. */
 export const SCHEMATIC_GRAMMAR_VERSION = 1;
 
 /** Built-in upright text wrapper commands accepted in micro-math labels. */
-export const SCHEMATIC_MATH_WRAPPERS = Object.freeze(['text', 'mathrm', 'rm'] as const);
+export const SCHEMATIC_MATH_WRAPPERS = F(['text', 'mathrm', 'rm'] as const);
 
 /** Built-in single-character escapes and spacing commands accepted in micro-math labels. */
-export const SCHEMATIC_MATH_ESCAPES = Object.freeze(['\\\\', '\\{', '\\}', '\\_', '\\^', '\\,', '\\;', '\\:', '\\ '] as const);
+export const SCHEMATIC_MATH_ESCAPES = F(['\\\\', '\\{', '\\}', '\\_', '\\^', '\\,', '\\;', '\\:', '\\ '] as const);
 
 /** Supported wire curve strategies. */
-export const SCHEMATIC_CURVE_KINDS = Object.freeze(['line', 'bezier', 'ortho'] as const);
+export const SCHEMATIC_CURVE_KINDS = F(['line', 'bezier', 'ortho'] as const);
 
 /** Built-in TeX-style math symbol commands mapped to the Unicode text `math-label` renders. */
-export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = (() => {
-	const table: Record<string, string> = {};
-	const greek = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho varsigma sigma tau upsilon phi chi psi omega'.split(' ');
-	for (let i = 0; i < greek.length; i += 1) {
-		const name = greek[i]!;
-		table[name] = String.fromCharCode(0x3b1 + i);
-		if (i !== 17) table[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);
-	}
-	const extra =
-		'varepsilon ε varphi φ ohm Ω cdot · times × div ÷ pm ± mp ∓ sqrt √ infty ∞ circ ∘ degree ° le ≤ leq ≤ ge ≥ geq ≥ ne ≠ neq ≠ approx ≈ propto ∝ equiv ≡ sim ∼ langle ⟨ rangle ⟩ oplus ⊕ otimes ⊗ dagger † angle ∠ parallel ∥ perp ⊥ partial ∂ nabla ∇ sum ∑ int ∫ prod ∏ neg ¬ land ∧ lor ∨ hbar ℏ ell ℓ to → rightarrow → leftarrow ← leftrightarrow ↔ Rightarrow ⇒ dots … ldots …'.split(
-			' '
-		);
-	for (let i = 0; i < extra.length; i += 2) table[extra[i]!] = extra[i + 1]!;
-	return Object.freeze(table);
-})();
+export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = MATH_SYMBOLS;
 
 /** Formal contract for `schemd` Markdown fences. */
-export const SCHEMATIC_FENCE_SCHEMA = Object.freeze({
+export const SCHEMATIC_FENCE_SCHEMA = F({
 	keyword: 'schemd',
-	attributes: Object.freeze({
-		bounds: Object.freeze({
-			required: false,
-			default: 'auto',
-			pattern: '^(?:auto|\\d+x\\d+)$',
-			minBound: MIN_SCHEMATIC_BOUND,
-			maxBound: MAX_SCHEMATIC_BOUND
-		}),
-		title: Object.freeze({
-			required: false,
-			minLength: 1,
-			maxLength: 256
-		}),
-		labels: Object.freeze({
-			required: false,
-			default: 'both',
-			values: SCHEMATIC_LABEL_MODES
-		})
+	attributes: F({
+		bounds: F({ required: false, default: 'auto', pattern: '^(?:auto|\\d+x\\d+)$', minBound: MIN_SCHEMATIC_BOUND, maxBound: MAX_SCHEMATIC_BOUND }),
+		title: F({ required: false, minLength: 1, maxLength: 256 }),
+		labels: F({ required: false, default: 'both', values: SCHEMATIC_LABEL_MODES })
 	})
 });
 
 /** Formal contract for declaration placement clauses and draft defaults. */
-export const SCHEMATIC_PLACEMENT_SCHEMA = Object.freeze({
-	forms: Object.freeze(['absolute', 'relative', 'unplaced'] as const),
+export const SCHEMATIC_PLACEMENT_SCHEMA = F({
+	forms: F(['absolute', 'relative', 'unplaced'] as const),
 	relations: SCHEMATIC_PLACEMENT_KINDS,
-	directions: Object.freeze(['right-of', 'left-of', 'above', 'below'] as const),
-	alignments: Object.freeze(['aligned-x', 'aligned-y'] as const),
-	defaults: Object.freeze({
+	directions: F(['right-of', 'left-of', 'above', 'below'] as const),
+	alignments: F(['aligned-x', 'aligned-y'] as const),
+	defaults: F({
 		horizontalGap: PLACEMENT_HORIZONTAL_GAP,
 		verticalGap: PLACEMENT_VERTICAL_GAP,
 		draftPinGap: DRAFT_PIN_GAP,
@@ -96,23 +75,25 @@ export const SCHEMATIC_PLACEMENT_SCHEMA = Object.freeze({
 	})
 });
 
+const enumOpt = <T extends readonly string[]>(values: T) => F({ type: 'enum' as const, values });
+
 /** Formal contract for connection option brackets `[...]`. */
-export const SCHEMATIC_CONNECTION_SCHEMA = Object.freeze({
+export const SCHEMATIC_CONNECTION_SCHEMA = F({
 	curves: SCHEMATIC_CURVE_KINDS,
 	defaultCurve: 'line' as const,
-	strokeStyles: Object.freeze(['solid', 'dashed'] as const),
-	flags: Object.freeze(['trunk', 'arrow', 'dot'] as const),
+	strokeStyles: F(['solid', 'dashed'] as const),
+	flags: F(['trunk', 'arrow', 'dot'] as const),
 	signalKinds: SCHEMATIC_SIGNAL_KINDS,
 	markers: SCHEMATIC_SIGNAL_MARKERS,
 	relations: UML_RELATION_KINDS,
-	keyValueOptions: Object.freeze({
-		'marker-start': Object.freeze({ type: 'enum' as const, values: SCHEMATIC_SIGNAL_MARKERS }),
-		'marker-end': Object.freeze({ type: 'enum' as const, values: SCHEMATIC_SIGNAL_MARKERS }),
-		relation: Object.freeze({ type: 'enum' as const, values: UML_RELATION_KINDS }),
-		signal: Object.freeze({ type: 'enum' as const, values: SCHEMATIC_SIGNAL_KINDS }),
-		label: Object.freeze({ type: 'text' as const, minLength: 1, maxLength: 256 }),
-		net: Object.freeze({ type: 'identifier' as const, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }),
-		width: Object.freeze({ type: 'integer' as const, min: 1, max: 256 })
+	keyValueOptions: F({
+		'marker-start': enumOpt(SCHEMATIC_SIGNAL_MARKERS),
+		'marker-end': enumOpt(SCHEMATIC_SIGNAL_MARKERS),
+		relation: enumOpt(UML_RELATION_KINDS),
+		signal: enumOpt(SCHEMATIC_SIGNAL_KINDS),
+		label: F({ type: 'text' as const, minLength: 1, maxLength: 256 }),
+		net: F({ type: 'identifier' as const, pattern: NET_PAT }),
+		width: F({ type: 'integer' as const, min: 1, max: 256 })
 	})
 });
 
@@ -147,32 +128,24 @@ export interface SchematicLanguageDescriptor {
 }
 
 /** Complete frozen descriptor derived from live compiler constants. */
-export const SCHEMATIC_LANGUAGE_DESCRIPTOR: SchematicLanguageDescriptor = Object.freeze({
+export const SCHEMATIC_LANGUAGE_DESCRIPTOR: SchematicLanguageDescriptor = F({
 	version: SCHEMATIC_GRAMMAR_VERSION,
-	identifiers: Object.freeze({
-		component: '^[A-Za-z][A-Za-z0-9_-]*$',
-		port: '^[A-Za-z][A-Za-z0-9_+-]*$',
-		colorAlias: '^[A-Za-z][A-Za-z0-9-]{0,63}$'
-	}),
-	colors: Object.freeze({
+	identifiers: F({ component: ID_PAT, port: PORT_PAT, colorAlias: '^[A-Za-z][A-Za-z0-9-]{0,63}$' }),
+	colors: F({
 		semantic: SEMANTIC_COLORS,
-		forms: Object.freeze(['#<semantic>', '#rgb', '#rgba', '#rrggbb', '#rrggbbaa', 'rgb(...)', 'rgba(...)', 'hsl(...)', 'hsla(...)', '#<alias>'] as const)
+		forms: F('#<semantic> #rgb #rgba #rrggbb #rrggbbaa rgb(...) rgba(...) hsl(...) hsla(...) #<alias>'.split(' '))
 	}),
 	limits: SCHEMATIC_LIMITS,
 	fence: SCHEMATIC_FENCE_SCHEMA,
 	placement: SCHEMATIC_PLACEMENT_SCHEMA,
 	connection: SCHEMATIC_CONNECTION_SCHEMA,
-	subcircuit: Object.freeze({
+	subcircuit: F({
 		header: 'subcircuit <name> [param="default" ...] {',
 		expose: 'expose <terminal> = <component>.<port>',
 		placeholder: '{{param}}',
 		instance: '<name>:<id> at (<x>, <y>) [param="value" ...]'
 	}),
-	math: Object.freeze({
-		symbols: SCHEMATIC_MATH_COMMANDS,
-		wrappers: SCHEMATIC_MATH_WRAPPERS,
-		escapes: SCHEMATIC_MATH_ESCAPES
-	}),
+	math: F({ symbols: SCHEMATIC_MATH_COMMANDS, wrappers: SCHEMATIC_MATH_WRAPPERS, escapes: SCHEMATIC_MATH_ESCAPES }),
 	components: SCHEMATIC_COMPONENT_SCHEMAS
 });
 
@@ -271,131 +244,88 @@ export function buildSchemdGbnf(): string {
 	].join('\n');
 }
 
+const sObj = (properties: Record<string, unknown>, required?: readonly string[]) => ({
+	type: 'object',
+	additionalProperties: false,
+	...(required === undefined ? {} : { required }),
+	properties
+});
+const sPat = (pattern: string) => ({ type: 'string', pattern });
+const sStr = (minLength: number, maxLength?: number) => ({ type: 'string', minLength, ...(maxLength === undefined ? {} : { maxLength }) });
+const sInt = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
+const sRef = (name: string, minItems?: number) => ({ type: 'array', ...(minItems === undefined ? {} : { minItems }), items: { $ref: `#/$defs/${name}` } });
+const sEnum = (items: readonly string[]) => ({ enum: [...items] });
+
 /** Build a Draft 2020-12 JSON Schema describing the canonical structured JSON IR (`@schemd/json`). */
 export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
+	const bound = sInt(MIN_SCHEMATIC_BOUND, MAX_SCHEMATIC_BOUND);
+	const compArr = sRef('component', 1);
+	const connArr = sRef('connection');
+	const id = sPat(ID_PAT);
+	const port = sPat(PORT_PAT);
+	const ep = sPat(EP_PAT);
+	const text = sStr(1, 256);
 	return {
 		$schema: 'https://json-schema.org/draft/2020-12/schema',
 		$id: 'https://schemd.johnowolabiidogun.dev/schemas/schemd-ir.v1.json',
 		title: 'SchemdDocumentIR',
-		type: 'object',
-		additionalProperties: false,
-		required: ['components'],
-		properties: {
-			fence: {
-				type: 'object',
-				additionalProperties: false,
-				properties: {
-					title: { type: 'string', minLength: 1, maxLength: 256 },
-					bounds: {
-						oneOf: [
-							{ const: 'auto' },
-							{
-								type: 'object',
-								additionalProperties: false,
-								required: ['width', 'height'],
-								properties: {
-									width: { type: 'integer', minimum: MIN_SCHEMATIC_BOUND, maximum: MAX_SCHEMATIC_BOUND },
-									height: { type: 'integer', minimum: MIN_SCHEMATIC_BOUND, maximum: MAX_SCHEMATIC_BOUND }
-								}
-							}
-						]
-					},
-					labels: { enum: [...SCHEMATIC_LABEL_MODES] }
-				}
-			},
-			subcircuits: {
-				type: 'array',
-				items: {
-					type: 'object',
-					additionalProperties: false,
-					required: ['name', 'components'],
-					properties: {
-						name: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*$' },
-						params: {
-							type: 'object',
-							additionalProperties: { type: ['string', 'null'] }
+		...sObj(
+			{
+				fence: sObj({
+					title: text,
+					bounds: { oneOf: [{ const: 'auto' }, sObj({ width: bound, height: bound }, ['width', 'height'])] },
+					labels: sEnum(SCHEMATIC_LABEL_MODES)
+				}),
+				subcircuits: {
+					type: 'array',
+					items: sObj(
+						{
+							name: id,
+							params: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+							components: compArr,
+							connections: connArr,
+							expose: { type: 'object', additionalProperties: ep }
 						},
-						components: { type: 'array', minItems: 1, items: { $ref: '#/$defs/component' } },
-						connections: { type: 'array', items: { $ref: '#/$defs/connection' } },
-						expose: {
-							type: 'object',
-							additionalProperties: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$' }
-						}
-					}
-				}
+						['name', 'components']
+					)
+				},
+				components: compArr,
+				connections: connArr
 			},
-			components: {
-				type: 'array',
-				minItems: 1,
-				items: { $ref: '#/$defs/component' }
-			},
-			connections: {
-				type: 'array',
-				items: { $ref: '#/$defs/connection' }
-			}
-		},
+			['components']
+		),
 		$defs: {
-			relation: {
-				type: 'object',
-				additionalProperties: false,
-				required: ['kind', 'ref'],
-				properties: {
-					kind: { enum: [...SCHEMATIC_PLACEMENT_KINDS] },
-					ref: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*$' },
-					port: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_+-]*$' },
-					gap: { type: 'number', minimum: 0 },
-					at: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_+-]*$' }
-				}
-			},
-			component: {
-				type: 'object',
-				additionalProperties: false,
-				required: ['kind', 'id'],
-				properties: {
-					kind: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*$' },
-					id: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*$' },
+			relation: sObj({ kind: sEnum(SCHEMATIC_PLACEMENT_KINDS), ref: id, port, gap: { type: 'number', minimum: 0 }, at: port }, ['kind', 'ref']),
+			component: sObj(
+				{
+					kind: id,
+					id,
 					label: { type: 'string' },
-					at: {
-						type: 'object',
-						additionalProperties: false,
-						required: ['x', 'y'],
-						properties: {
-							x: { type: 'number' },
-							y: { type: 'number' }
-						}
-					},
-					placement: {
-						type: 'array',
-						minItems: 1,
-						items: { $ref: '#/$defs/relation' }
-					},
-					color: { type: 'string', minLength: 1 },
-					options: {
-						type: 'object',
-						additionalProperties: { type: ['string', 'number'] }
-					}
-				}
-			},
-			connection: {
-				type: 'object',
-				additionalProperties: false,
-				required: ['from', 'to'],
-				properties: {
-					from: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$' },
-					to: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$' },
-					color: { type: 'string', minLength: 1 },
-					curve: { enum: [...SCHEMATIC_CURVE_KINDS] },
+					at: sObj({ x: { type: 'number' }, y: { type: 'number' } }, ['x', 'y']),
+					placement: sRef('relation', 1),
+					color: sStr(1),
+					options: { type: 'object', additionalProperties: { type: ['string', 'number'] } }
+				},
+				['kind', 'id']
+			),
+			connection: sObj(
+				{
+					from: ep,
+					to: ep,
+					color: sStr(1),
+					curve: sEnum(SCHEMATIC_CURVE_KINDS),
 					dashed: { type: 'boolean' },
-					signal: { enum: [...SCHEMATIC_SIGNAL_KINDS] },
-					relation: { enum: [...UML_RELATION_KINDS] },
-					markerStart: { enum: [...SCHEMATIC_SIGNAL_MARKERS] },
-					markerEnd: { enum: [...SCHEMATIC_SIGNAL_MARKERS] },
-					net: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' },
-					width: { type: 'integer', minimum: 1, maximum: 256 },
+					signal: sEnum(SCHEMATIC_SIGNAL_KINDS),
+					relation: sEnum(UML_RELATION_KINDS),
+					markerStart: sEnum(SCHEMATIC_SIGNAL_MARKERS),
+					markerEnd: sEnum(SCHEMATIC_SIGNAL_MARKERS),
+					net: sPat(NET_PAT),
+					width: sInt(1, 256),
 					trunk: { type: 'boolean' },
-					label: { type: 'string', minLength: 1, maxLength: 256 }
-				}
-			}
+					label: text
+				},
+				['from', 'to']
+			)
 		}
 	};
 }

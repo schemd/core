@@ -63,7 +63,7 @@ export function resolvePlacements(
 				continue entries;
 			}
 			const ref = byId.get(rel.ref);
-			if (ref === undefined && failedDeclarations?.has(rel.ref) === true) {
+			if (ref === undefined && failedDeclarations?.has(rel.ref)) {
 				failed.add(c.id);
 				continue entries;
 			}

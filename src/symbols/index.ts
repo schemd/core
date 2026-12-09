@@ -27,7 +27,7 @@ export interface PlacedPort {
 	readonly normal: IPoint;
 }
 
-function placedPort(component: SchematicComponent, local: LocalPort): PlacedPort {
+export function placedPort(component: SchematicComponent, local: LocalPort): PlacedPort {
 	const turn = turnOf(component);
 	const cx = toMilli(component.x);
 	const cy = toMilli(component.y);

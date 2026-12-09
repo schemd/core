@@ -24,8 +24,7 @@ const gatePort = (c: ClassicalGateComponent, output: boolean, index: number): Lo
 	ny: 0
 });
 
-const OR_FAMILY = new Set(['or', 'nor', 'xor', 'xnor']);
-const INVERTING = new Set(['nand', 'nor', 'xnor', 'not']);
+const isOr = (k: string) => k.endsWith('or');
 const IEC_SYMBOLS: Readonly<Record<ClassicalGateComponent['kind'], string>> = {
 	and: '&amp;', nand: '&amp;', or: '≥1', nor: '≥1', xor: '=1', xnor: '=1', not: '1'
 };
@@ -34,7 +33,7 @@ function boundary(c: ClassicalGateComponent, output: boolean, y: number): number
 	if (c.standard === 'iec') return output ? 32 : -32;
 	const half = gateHeight(c) / 2;
 	if (!output) {
-		if (OR_FAMILY.has(c.kind)) {
+		if (isOr(c.kind)) {
 			const p = (1 - y / half) / 2;
 			return (c.kind === 'xor' || c.kind === 'xnor' ? -38 : -32) + 40 * p * (1 - p);
 		}
@@ -44,7 +43,7 @@ function boundary(c: ClassicalGateComponent, output: boolean, y: number): number
 		const norm = y / half;
 		return 32 * Math.sqrt(Math.max(0, 1 - norm * norm));
 	}
-	if (OR_FAMILY.has(c.kind)) {
+	if (isOr(c.kind)) {
 		const p = Math.sqrt(Math.max(0, 1 - Math.abs(y) / half));
 		const q = 1 - p;
 		return -32 * q * q + 6 * q * p + 32 * p * p;
@@ -54,7 +53,7 @@ function boundary(c: ClassicalGateComponent, output: boolean, y: number): number
 
 const gate: KindDef<ClassicalGateComponent> = {
 	parse(kind, common, options, line) {
-		only(options, ['inputs', 'outputs', 'standard', 'orientation'], line);
+		only(options, 'inputs outputs standard orientation', line);
 		const standard = options.get('standard') ?? 'ieee';
 		if (standard !== 'ieee' && standard !== 'iec') fail('standard must be ieee or iec.', line);
 		return {
@@ -82,7 +81,7 @@ const gate: KindDef<ClassicalGateComponent> = {
 		const hm = h * 1000;
 		const top = -h / 2;
 		const bot = h / 2;
-		const inv = INVERTING.has(c.kind);
+		const inv = c.kind[0] === 'n' || c.kind === 'xnor';
 		let out =
 			c.standard === 'iec'
 				? R(p, -32, top, 64, h, 2) + T('schematic-gate-symbol', 0, 4, 14, IEC_SYMBOLS[c.kind], ' text-anchor="middle"')
@@ -115,9 +114,9 @@ const DIGITAL_DEFAULTS: Readonly<Record<DigitalComponent['kind'], readonly [numb
 	encoder: [4, 2], decoder: [2, 4], register: [3, 2], counter: [3, 2], adder: [2, 2],
 	comparator: [2, 3], bus: [1, 2]
 };
-const DIGITAL_VARIANTS: Readonly<Partial<Record<DigitalComponent['kind'], readonly [string, readonly string[]]>>> = {
-	buffer: ['plain', BUFFER_TYPES], logic: ['low', LOGIC_STATES], flipflop: ['d', FLIPFLOP_TYPES],
-	mux: ['mux', MUX_TYPES], adder: ['half', ADDER_TYPES], bus: ['splitter', BUS_TYPES]
+const DIGITAL_VARIANTS: Readonly<Partial<Record<DigitalComponent['kind'], readonly [readonly string[], string?]>>> = {
+	buffer: [BUFFER_TYPES], logic: [LOGIC_STATES, 'low'], flipflop: [FLIPFLOP_TYPES, 'd'],
+	mux: [MUX_TYPES], adder: [ADDER_TYPES], bus: [BUS_TYPES, 'splitter']
 };
 const DIGITAL_LABELS: Readonly<Partial<Record<DigitalComponent['kind'], string>>> = {
 	clock: 'CLK', encoder: 'ENC', decoder: 'DEC', register: 'REG', counter: 'CTR', comparator: 'CMP'
@@ -153,7 +152,7 @@ function digitalSides(c: DigitalComponent) {
 			return mk(
 				range('in', c.inputs),
 				range('out', c.outputs),
-				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant?.startsWith('tristate') === true ? ['enable'] : [],
+				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant?.startsWith('tristate') ? ['enable'] : [],
 				c.kind === 'counter' ? ['clear'] : []
 			);
 	}
@@ -173,7 +172,7 @@ function digitalPorts(c: DigitalComponent): LocalPort[] {
 const digital: KindDef<DigitalComponent> = {
 	parse(kind, common, options, line) {
 		const k = kind as DigitalComponent['kind'];
-		only(options, ['type', 'inputs', 'outputs', 'width', 'orientation', 'fit'], line);
+		only(options, 'type inputs outputs width orientation fit', line);
 		const fixed = k === 'buffer' || k === 'logic' || k === 'clock';
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
@@ -186,7 +185,7 @@ const digital: KindDef<DigitalComponent> = {
 		if (options.has('width') && k !== 'bus' && k !== 'register') fail(`Option width is not supported for ${k}.`, line);
 		if (k === 'bus' && bits < 2) fail('Bus width must be at least 2.', line);
 		const vars = DIGITAL_VARIANTS[k];
-		const v = vars === undefined ? undefined : enumOption(options.get('type'), vars[0], vars[1], 'type', line);
+		const v = vars === undefined ? undefined : enumOption(options.get('type'), vars[0], line, 'type', vars[1]);
 		if (v === undefined && options.has('type')) fail(`Option type is not supported for ${k}.`, line);
 		if (k === 'adder' && v === 'full' && !options.has('inputs')) inputs = 3;
 		if (k === 'mux' && v === 'demux') {
@@ -226,9 +225,9 @@ const digital: KindDef<DigitalComponent> = {
 		if (c.kind === 'buffer') {
 			const bubble = c.variant === 'tristate-inverter' || c.variant === 'schmitt-inverter';
 			return (
-				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${c.variant?.startsWith('schmitt') === true ? ' M -17 -8 H -6 V 8 H 5' : ''}`) +
+				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${c.variant?.startsWith('schmitt') ? ' M -17 -8 H -6 V 8 H 5' : ''}`) +
 				(bubble ? C(p, 28, 0, 4) : '') +
-				(c.variant?.startsWith('tristate') === true ? P(p, 'M 0 42 V 12') : '')
+				(c.variant?.startsWith('tristate') ? P(p, 'M 0 42 V 12') : '')
 			);
 		}
 		const w = c.bodyWidth * 1000;

@@ -27,7 +27,17 @@ await build({
 			output: {
 				format: 'es',
 				entryFileNames: '[name].js',
-				chunkFileNames: '_[name].js'
+				chunkFileNames: '_[name].js',
+				codeSplitting: {
+					groups: [
+						{ name: 'types', priority: 50, test: /[\\/]src[\\/]types\.ts$/ },
+						{ name: 'shared', priority: 40, test: /[\\/]src[\\/](geom|xml|math-label)\.ts$/ },
+						{ name: 'common', priority: 30, test: /[\\/]src[\\/](limits|symbols[\\/]common)\.ts$/ },
+						{ name: 'syntax', priority: 25, test: /[\\/]src[\\/]syntax\.ts$/ },
+						{ name: 'symbols', priority: 20, test: /[\\/]src[\\/]symbols[\\/](?!common\.ts$).+\.ts$/ },
+						{ name: 'core', priority: 10, test: /[\\/]src[\\/](route|layout|draft|fit|parser|route-cache|placement)\.ts$/ }
+					]
+				}
 			}
 		}
 	}

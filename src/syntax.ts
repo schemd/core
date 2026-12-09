@@ -215,10 +215,9 @@ function functional(name: string, body: string, valid: (ch: readonly string[]) =
 
 export function parseSchematicColor(input: string, line = 1): SchematicColor {
 	const value = input.trim();
-	const raw = value.charCodeAt(0) === 35 ? value.slice(1) : value;
-	const token = SEMANTIC_MAP.get(raw) ?? SEMANTIC_MAP.get(raw.toLowerCase());
+	const cand = (value.charCodeAt(0) === 35 ? value.slice(1) : value).toLowerCase();
+	const token = SEMANTIC_MAP.get(cand);
 	if (token !== undefined) return token;
-	const cand = raw.toLowerCase();
 	if (/^#[A-Fa-f0-9]+$/.test(value)) {
 		if (![4, 5, 7, 9].includes(value.length)) fail('Hex colors require 3, 4, 6, or 8 digits.', line, undefined, 'option');
 		return { kind: 'css', value: value.toLowerCase() };
@@ -232,7 +231,7 @@ export function parseSchematicColor(input: string, line = 1): SchematicColor {
 		if (!norm) fail(`Invalid ${name} color.`, line, undefined, 'option');
 		return { kind: 'css', value: norm };
 	}
-	if (ALIAS.test(raw)) return { kind: 'alias', value: cand };
+	if (ALIAS.test(cand)) return { kind: 'alias', value: cand };
 	fail('Unsafe or unsupported color expression.', line, undefined, 'option');
 }
 
@@ -267,8 +266,8 @@ export function optionTokens(raw: string, line: number): readonly string[] {
 	return tokens;
 }
 
-const OPEN_ENDED = new Set(['dependency', 'message', 'asynchronous', 'return', 'control-flow', 'object-flow', 'transition', 'include', 'extend']);
-const DASHED_REL = new Set(['dependency', 'realization', 'return', 'include', 'extend']);
+const OPEN_ENDED = new Set('dependency message asynchronous return control-flow object-flow transition include extend'.split(' '));
+export const DASHED_REL = new Set('dependency realization return include extend'.split(' '));
 
 export function parseConnectionOptions(raw: string | undefined, line: number): ConnectionOptions {
 	const opts: ConnectionOptions = {
@@ -289,7 +288,7 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 	}
 	const err: (msg: string) => never = (msg) => fail(msg, line, undefined, 'option');
 	const seen = new Set<string>();
-	const once = (key: string, label: string) => {
+	const once = (key: string, label = key) => {
 		if (seen.has(key)) err(`Connection ${label} can only be declared once.`);
 		seen.add(key);
 	};
@@ -303,22 +302,22 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 				once('stroke-style', 'stroke style');
 				opts.dashed = token === 'dashed';
 			} else if (includesValue(UML_RELATION_KINDS, token)) {
-				once('relation', 'relation');
+				once('relation');
 				opts.relation = token;
 			} else if (includesValue(SCHEMATIC_SIGNAL_KINDS, token)) {
 				once('signal', 'signal kind');
 				opts.signalKind = token;
 			} else if (token === 'trunk') {
-				once('trunk', 'trunk');
+				once('trunk');
 				opts.trunk = true;
 			} else if (token === 'arrow' || token === 'dot') {
-				once('marker-end', 'marker-end');
+				once('marker-end');
 				opts.markerEnd = token;
 			} else {
 				const m = /^(marker-start|marker-end|relation|label|signal|net|width)=(.*)$/.exec(token);
 				if (m === null) err('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
 				const opt = m[1]!;
-				once(opt, opt);
+				once(opt);
 				let val = m[2]!;
 				if (val.startsWith('"') || val.endsWith('"')) {
 					if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) err(`Malformed connection ${opt}.`);

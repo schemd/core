@@ -141,7 +141,7 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 		fail('Render idPrefix must be a string of at most 128 characters.');
 	}
 	const mode = c.mode;
-	if (mode !== undefined && (typeof mode !== 'string' || !SCHEMD_OUTPUT_MODES.includes(mode as SchemdOutputMode))) {
+	if (mode !== undefined && !(SCHEMD_OUTPUT_MODES as readonly unknown[]).includes(mode)) {
 		fail('Render mode must be one of: default, embedded-css, or full.');
 	}
 	let mask = 7;

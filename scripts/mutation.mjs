@@ -16,7 +16,7 @@ const mutants = [
 	{
 		name: "a caller-supplied budget is enforced, not merely accepted",
 		file: "src/limits.ts",
-		from: "\t\tresolved[name] = limit;",
+		from: "\t\tresolved[name] = limit as number;",
 		to: "\t\tresolved[name] = resolved[name]!;",
 		tests: ["tests/regressions.test.ts"]
 	},
@@ -204,9 +204,9 @@ const mutants = [
 	},
 	{
 		name: "vertically touching component bounds are not overlaps",
-		file: "src/layout.ts",
-		from: "ir.maxY > cr.minY",
-		to: "ir.maxY >= cr.minY",
+		file: "src/geom.ts",
+		from: "l.maxY > r.minY",
+		to: "l.maxY >= r.minY",
 		tests: ["tests/layout.test.ts"]
 	},
 	{
@@ -569,7 +569,7 @@ const mutants = [
 	{
 		name: "copper drawn twice on one row is one crossing",
 		file: "src/layout.ts",
-		from: "\t\t\t\t\tif (allCrossings.get(ck)?.includes(run.y) === true) continue;\n",
+		from: "\t\t\t\t\tif (allCrossings.get(ck)?.includes(run.y)) continue;\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -730,7 +730,7 @@ const mutants = [
 	{
 		name: "a reference to a declaration that already failed is not reported as undeclared",
 		file: "src/placement.ts",
-		from: "\t\t\tif (ref === undefined && failedDeclarations?.has(rel.ref) === true) {",
+		from: "\t\t\tif (ref === undefined && failedDeclarations?.has(rel.ref)) {",
 		to: "\t\t\tif (false) {",
 		tests: ["tests/diagnose.test.ts"]
 	},
@@ -863,8 +863,8 @@ const mutants = [
 	{
 		name: "a pin wired only to its own part is not lined up with itself",
 		file: "src/fit.ts",
-		from: "if (far === undefined || far.componentId === c.id || pending.has",
-		to: "if (far === undefined || pending.has",
+		from: "if (far.componentId === c.id || pending.has",
+		to: "if (pending.has",
 		tests: ["tests/fit.test.ts"]
 	},
 	{
@@ -1101,8 +1101,8 @@ const mutants = [
 	{
 		name: "grammar math symbol table includes uppercase Greek except U+03A2",
 		file: "src/grammar.ts",
-		from: "if (i !== 17) table[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
-		to: "if (false) table[name[0]!.toUpperCase() + name.slice(1)] = String.fromCharCode(0x391 + i);",
+		from: "export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = MATH_SYMBOLS;",
+		to: "export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = F(Object.fromEntries(Object.entries(MATH_SYMBOLS).filter(([k]) => k[0] === k[0]!.toLowerCase())));",
 		tests: ["tests/grammar.test.ts"]
 	},
 	{
@@ -1143,8 +1143,8 @@ const mutants = [
 	{
 		name: "materializePlacements keeps relative declarations unless includeRelative is true",
 		file: "src/format.ts",
-		from: "if (decl.form === 'relative' && !includeRelative) continue;",
-		to: "if (false && decl.form === 'relative' && !includeRelative) continue;",
+		from: "if (decl.form === 'relative' && !includeRelative) return;",
+		to: "if (false && decl.form === 'relative' && !includeRelative) return;",
 		tests: ["tests/format.test.ts"]
 	},
 	{

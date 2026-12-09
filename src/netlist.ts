@@ -12,8 +12,8 @@
  *
  * @packageDocumentation
  */
-import { epKey } from './geom.js';
-import { enumerateComponentPorts } from './layout.js';
+import { epKey, unions } from './geom.js';
+import { definition } from './symbols/index.js';
 import type { SchematicComponent, SchematicDocument, SchematicSignalKind } from './types.js';
 
 /** One terminal of one component, as it appears in a net. */
@@ -91,38 +91,19 @@ export type SchematicRuleCode =
 	| 'multiple-drivers'
 	| 'disconnected-subcircuit';
 
+const rule = (severity: SchematicDiagnosticSeverity, summary: string) => ({ severity, summary });
+
 /** Human-readable rule catalogue, for documentation and tooling surfaces. */
 export const SCHEMATIC_RULES: Readonly<
 	Record<SchematicRuleCode, { readonly severity: SchematicDiagnosticSeverity; readonly summary: string }>
 > = {
-	'shorted-supply': {
-		severity: 'error',
-		summary: 'Two or more supply or ground components share one net.'
-	},
-	'width-mismatch': {
-		severity: 'error',
-		summary: 'One net carries connections declaring different bus widths.'
-	},
-	'domain-mismatch': {
-		severity: 'error',
-		summary: 'One net mixes signal domains, such as quantum and digital.'
-	},
-	'unconnected-component': {
-		severity: 'warning',
-		summary: 'A declared component takes part in no connection.'
-	},
-	'duplicate-connection': {
-		severity: 'warning',
-		summary: 'The same pair of terminals is connected more than once.'
-	},
-	'multiple-drivers': {
-		severity: 'warning',
-		summary: 'More than one output terminal drives the same net.'
-	},
-	'disconnected-subcircuit': {
-		severity: 'info',
-		summary: 'The diagram contains more than one independent connected group.'
-	}
+	'shorted-supply': rule('error', 'Two or more supply or ground components share one net.'),
+	'width-mismatch': rule('error', 'One net carries connections declaring different bus widths.'),
+	'domain-mismatch': rule('error', 'One net mixes signal domains, such as quantum and digital.'),
+	'unconnected-component': rule('warning', 'A declared component takes part in no connection.'),
+	'duplicate-connection': rule('warning', 'The same pair of terminals is connected more than once.'),
+	'multiple-drivers': rule('warning', 'More than one output terminal drives the same net.'),
+	'disconnected-subcircuit': rule('info', 'The diagram contains more than one independent connected group.')
 };
 
 /** Every rule `verifyNetlist` can report. */
@@ -155,7 +136,7 @@ export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 		label: c.label,
 		x: c.x,
 		y: c.y,
-		ports: enumerateComponentPorts(c).map((p) => p.id)
+		ports: definition(c).ports(c).map((p) => p.id)
 	}));
 	const edges: NetlistEdge[] = [];
 	const nets = new Map<string, { id: string; name: string | undefined; signalKinds: Set<SchematicSignalKind>; widths: Set<number>; terminals: NetlistTerminal[]; seen: Set<string>; lines: number[] }>();
@@ -202,12 +183,12 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 	const emit = (code: SchematicRuleCode, message: string, subjects: readonly string[], line: number | undefined): void => {
 		diagnostics.push({ code, severity: SCHEMATIC_RULES[code].severity, message, subjects, line });
 	};
-	const kindById = new Map(netlist.nodes.map((n) => [n.id, n.kind]));
+	const nodeIdx = new Map(netlist.nodes.map((n, i) => [n.id, i]));
 
 	for (const net of netlist.nets) {
 		const line = net.lines[0];
 		const subject = net.name ?? net.id;
-		const rails = [...new Set(net.terminals.filter((t) => RAIL_TERMINALS[kindById.get(t.componentId) ?? ''] === t.port).map((t) => t.componentId))];
+		const rails = [...new Set(net.terminals.filter((t) => RAIL_TERMINALS[netlist.nodes[nodeIdx.get(t.componentId)!]?.kind ?? ''] === t.port).map((t) => t.componentId))];
 		if (rails.length > 1) emit('shorted-supply', `Net ${subject} ties supply rails ${rails.join(', ')} together.`, rails, line);
 		if (net.widths.length > 1) emit('width-mismatch', `Net ${subject} declares widths ${[...net.widths].sort((a, b) => a - b).join(' and ')}.`, [subject], line);
 		if (net.signalKinds.length > 1) emit('domain-mismatch', `Net ${subject} mixes the ${[...net.signalKinds].sort().join(' and ')} domains.`, [subject], line);
@@ -219,18 +200,13 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 
 	const connected = new Set<string>();
 	const seenEdges = new Map<string, number>();
-	const parent = new Map<string, string>();
-	const find = (id: string): string => {
-		let r = id;
-		for (let p: string | undefined; (p = parent.get(r)) && p !== r; ) r = p;
-		if (r !== id) parent.set(id, r);
-		return r;
-	};
+	const uf = unions(netlist.nodes.length);
 	for (const e of netlist.edges) {
 		const a = e.from.componentId;
 		const b = e.to.componentId;
 		connected.add(a).add(b);
-		parent.set(find(a), find(b));
+		const bi = nodeIdx.get(b);
+		if (bi !== undefined) uf.tie(nodeIdx, a, bi);
 		const fk = epKey(e.from);
 		const ek = epKey(e.to);
 		const key = fk < ek ? `${fk}|${ek}` : `${ek}|${fk}`;
@@ -238,11 +214,12 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 		if (first === undefined) seenEdges.set(key, e.line);
 		else emit('duplicate-connection', `${fk} and ${ek} are already connected on line ${first}.`, [fk, ek], e.line);
 	}
-	for (const n of netlist.nodes) {
+	const roots = new Set<number>();
+	netlist.nodes.forEach((n, i) => {
 		if (!connected.has(n.id)) emit('unconnected-component', `Component ${n.id} takes part in no connection.`, [n.id], undefined);
-	}
-	const groups = new Set(netlist.nodes.map((n) => find(n.id))).size;
-	if (groups > 1) emit('disconnected-subcircuit', `The diagram contains ${groups} independent connected groups.`, [], undefined);
+		roots.add(uf.find(i));
+	});
+	if (roots.size > 1) emit('disconnected-subcircuit', `The diagram contains ${roots.size} independent connected groups.`, [], undefined);
 
 	const rank: Record<SchematicDiagnosticSeverity, number> = { error: 0, warning: 1, info: 2 };
 	return diagnostics.sort(

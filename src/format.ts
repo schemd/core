@@ -10,10 +10,17 @@
 import { epKey } from './geom.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
-import { parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
+import { DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
 import {
+	CLASSICAL_GATE_KINDS,
+	DIGITAL_COMPONENT_KINDS,
+	ELECTRICAL_COMPONENT_KINDS,
+	NAMED_QUANTUM_GATE_KINDS,
+	PASSIVE_KINDS,
+	QUANTUM_SPECIAL_KINDS,
 	SchematicSyntaxError,
 	type ClassicalGateComponent,
+	type ComponentKind,
 	type DigitalComponent,
 	type ElectricalComponent,
 	type PassiveComponent,
@@ -40,26 +47,27 @@ export function formatSchematicColor(color: SchematicColor): string {
 
 const formatAttrValue = (value: string): string => (value === '' || /[\s"]/.test(value) ? `"${value}"` : value);
 
-const schemaDefaults = (kind: SchematicComponent['kind']): Map<string, string | number> => {
-	const map = new Map<string, string | number>();
-	for (const opt of SCHEMATIC_COMPONENT_SCHEMAS[kind].options) {
-		if ('default' in opt && opt.default !== undefined) map.set(opt.name, opt.default);
+const DEFAULTS_CACHE = new Map<ComponentKind, Map<string, string | number>>();
+const schemaDefaults = (kind: ComponentKind): Map<string, string | number> => {
+	let map = DEFAULTS_CACHE.get(kind);
+	if (map === undefined) {
+		map = new Map<string, string | number>();
+		for (const opt of SCHEMATIC_COMPONENT_SCHEMAS[kind].options) {
+			if ('default' in opt && opt.default !== undefined) map.set(opt.name, opt.default);
+		}
+		DEFAULTS_CACHE.set(kind, map);
 	}
 	return map;
 };
 
-const PASSIVE_SET = new Set<string>(['resistor', 'capacitor', 'inductor']);
-const ELECTRICAL_VARIANT_SET = new Set<string>(['source', 'power', 'switch', 'protection', 'amplifier', 'resonator', 'meter', 'load']);
-const GATE_SET = new Set<string>(['and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor']);
-const DIGITAL_SET = new Set<string>(['buffer', 'logic', 'clock', 'flipflop', 'mux', 'encoder', 'decoder', 'register', 'counter', 'adder', 'comparator', 'bus']);
-const QGATE_SET = new Set<string>(['qgate', 'xgate', 'ygate', 'zgate', 'sgate', 'sdg', 'tgate', 'tdg', 'sx', 'rx', 'ry', 'rz', 'phase', 'ugate', 'cnot']);
-const QMULTI_SET = new Set<string>(['controlled', 'cz', 'cphase', 'toffoli', 'swap']);
-const QSPECIAL_SET = new Set<string>(['control', 'controlled', 'cz', 'cphase', 'toffoli', 'swap', 'barrier', 'delay', 'classical-register']);
-const UML_CLASS_SET = new Set<string>(['class', 'interface', 'enumeration', 'datatype', 'object']);
-const UML_SIZED_SET = new Set<string>([
-	'usecase', 'lifeline', 'note', 'package', 'component', 'artifact', 'node', 'device',
-	'execution', 'system', 'action', 'object-node', 'partition', 'activation', 'fragment', 'interaction', 'region'
-]);
+const PASSIVE_SET = new Set<string>(PASSIVE_KINDS);
+const ELECTRICAL_VARIANT_SET = new Set<string>(ELECTRICAL_COMPONENT_KINDS.filter((k) => k !== 'junction' && k !== 'testpoint' && k !== 'connector'));
+const GATE_SET = new Set<string>(CLASSICAL_GATE_KINDS);
+const DIGITAL_SET = new Set<string>(DIGITAL_COMPONENT_KINDS);
+const QGATE_SET = new Set<string>(['qgate', 'cnot', ...NAMED_QUANTUM_GATE_KINDS]);
+const QMULTI_SET = new Set<string>('controlled cz cphase toffoli swap'.split(' '));
+const QSPECIAL_SET = new Set<string>(QUANTUM_SPECIAL_KINDS);
+const hasOpt = (kind: ComponentKind, name: string): boolean => SCHEMATIC_COMPONENT_SCHEMAS[kind].options.some((o) => o.name === name);
 
 /** Format one parsed component into a canonical `schemd` declaration line. */
 export function formatComponentDeclaration(component: SchematicComponent): string {
@@ -125,7 +133,7 @@ export function formatComponentDeclaration(component: SchematicComponent): strin
 		if (k === 'barrier' || k === 'delay') push('wires', q.wires);
 		if (k === 'classical-register') push('width', q.width);
 		if (q.fit !== undefined) attrs.push(`fit=${q.fit}`);
-	} else if (UML_CLASS_SET.has(k)) {
+	} else if (hasOpt(k, 'attributes')) {
 		const u = component as UmlClassComponent;
 		push('stereotype', u.stereotype);
 		pushRows('attributes', u.attributes);
@@ -136,7 +144,7 @@ export function formatComponentDeclaration(component: SchematicComponent): strin
 		attrs.push(`width=${formatSchematicNumber(component.bodyWidth)}`);
 	} else if (k === 'history') {
 		push('type', component.variant);
-	} else if (UML_SIZED_SET.has(k)) {
+	} else if (hasOpt(k, 'height')) {
 		const u = component as UmlSizedComponent;
 		attrs.push(`width=${formatSchematicNumber(u.bodyWidth)}`);
 		attrs.push(`height=${formatSchematicNumber(u.bodyHeight)}`);
@@ -160,7 +168,7 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 	if (connection.signalKind !== undefined) tokens.push(connection.signalKind);
 	if (connection.relation !== undefined && connection.relation !== 'signal') tokens.push(connection.relation);
 	if (connection.dashed === true) tokens.push('dashed');
-	else if (connection.relation !== undefined && ['dependency', 'realization', 'return', 'include', 'extend'].includes(connection.relation)) {
+	else if (connection.relation !== undefined && DASHED_REL.has(connection.relation)) {
 		tokens.push('solid');
 	}
 	if (connection.markerStart !== 'none') tokens.push(`marker-start=${connection.markerStart}`);
@@ -189,6 +197,36 @@ export interface MaterializePlacementsOptions {
 
 const isSubcircuitOpen = (trimmed: string): boolean => /^subcircuit\s+[A-Za-z][A-Za-z0-9_-]*\b.*\{\s*$/.test(trimmed);
 
+const splitIndent = (raw: string): readonly [string, string] => {
+	const len = raw.length - raw.trimStart().length;
+	return [raw.slice(0, len), raw.slice(len).trimEnd()];
+};
+
+const walkTopLevel = (lines: readonly string[], visit: (i: number, raw: string, indent: string, trimmed: string) => boolean | void): void => {
+	let inSubcircuit = false;
+	for (let i = 0; i < lines.length; i += 1) {
+		const raw = lines[i]!;
+		const [indent, trimmed] = splitIndent(raw);
+		if (inSubcircuit) {
+			if (trimmed === '}') inSubcircuit = false;
+			continue;
+		}
+		if (isSubcircuitOpen(trimmed)) {
+			inSubcircuit = true;
+			continue;
+		}
+		if (visit(i, raw, indent, trimmed) === true) return;
+	}
+};
+
+const fmtAt = (x: number, y: number): string => ` at (${formatSchematicNumber(x)}, ${formatSchematicNumber(y)})`;
+const fmtLabel = (label: string | undefined): string => (label === undefined || label === '' ? '' : ` "${label}"`);
+const fmtBracket = (tokens: readonly string[]): string => (tokens.length === 0 ? '' : ` [${tokens.join(' ')}]`);
+const fmtEntries = (entries: Iterable<readonly [string, string | number]>): string => fmtBracket([...entries].map(([k, v]) => `${k}=${formatAttrValue(String(v))}`));
+const refErr = (msg: string): never => {
+	throw new SchematicSyntaxError(msg, undefined, undefined, 'reference');
+};
+
 /**
  * Rewrite drafted (and optionally relative) declarations in `source` to explicit
  * `at (x, y)` coordinates using resolved compiler placements, keeping comments,
@@ -203,29 +241,14 @@ export function materializePlacements(
 	if (byId.size === 0) return source;
 	const includeRelative = options.includeRelative === true;
 	const lines = source.split('\n');
-	let inSubcircuit = false;
-
-	for (let i = 0; i < lines.length; i += 1) {
-		const raw = lines[i]!;
-		const indentLen = raw.length - raw.trimStart().length;
-		const trimmed = raw.slice(indentLen).trimEnd();
-		if (inSubcircuit) {
-			if (trimmed === '}') inSubcircuit = false;
-			continue;
-		}
-		if (isSubcircuitOpen(trimmed)) {
-			inSubcircuit = true;
-			continue;
-		}
+	walkTopLevel(lines, (i, _raw, indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl === undefined || decl.form === 'connection' || decl.form === 'absolute') continue;
-		if (decl.form === 'relative' && !includeRelative) continue;
+		if (decl === undefined || decl.form === 'connection' || decl.form === 'absolute') return;
+		if (decl.form === 'relative' && !includeRelative) return;
 		const placed = byId.get(decl.id.text);
-		if (placed === undefined) continue;
-		const indent = raw.slice(0, indentLen);
-		const label = decl.label === undefined ? '' : ` "${decl.label.text}"`;
-		lines[i] = `${indent}${decl.kind.text}:${decl.id.text}${label} at (${formatSchematicNumber(placed.resolved.x)}, ${formatSchematicNumber(placed.resolved.y)}) ${decl.tail.text}`;
-	}
+		if (placed === undefined) return;
+		lines[i] = `${indent}${decl.kind.text}:${decl.id.text}${fmtLabel(decl.label?.text)}${fmtAt(placed.resolved.x, placed.resolved.y)} ${decl.tail.text}`;
+	});
 	return lines.join('\n');
 }
 
@@ -276,48 +299,34 @@ export type SchematicSourceEdit =
 	  };
 
 const findComponentLine = (lines: readonly string[], id: string): number => {
-	let inSub = false;
-	for (let i = 0; i < lines.length; i += 1) {
-		const trimmed = lines[i]!.trim();
-		if (inSub) {
-			if (trimmed === '}') inSub = false;
-			continue;
-		}
-		if (isSubcircuitOpen(trimmed)) {
-			inSub = true;
-			continue;
-		}
+	let found = -1;
+	walkTopLevel(lines, (i, _raw, _indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl !== undefined && decl.form !== 'connection' && decl.id.text === id) return i;
-	}
-	return -1;
+		if (decl !== undefined && decl.form !== 'connection' && decl.id.text === id) {
+			found = i;
+			return true;
+		}
+		return false;
+	});
+	return found;
 };
 
-const renderOptionMap = (attrs: ReadonlyMap<string, string>): string => {
-	if (attrs.size === 0) return '';
-	return ` [${[...attrs.entries()].map(([k, v]) => `${k}=${formatAttrValue(v)}`).join(' ')}]`;
+const requireComponentLine = (lines: readonly string[], id: string): number => {
+	const idx = findComponentLine(lines, id);
+	return idx < 0 ? refErr(`Unknown component ${id}.`) : idx;
 };
 
 const insertBeforeConnections = (lines: string[], declaration: string): void => {
-	let inSub = false;
-	for (let i = 0; i < lines.length; i += 1) {
-		const trimmed = lines[i]!.trim();
-		if (inSub) {
-			if (trimmed === '}') inSub = false;
-			continue;
+	let inserted = false;
+	walkTopLevel(lines, (i, _raw, _indent, trimmed) => {
+		if (scanDeclaration(trimmed, false)?.form === 'connection') {
+			lines.splice(i > 0 && lines[i - 1]!.trim() === '' ? i - 1 : i, 0, declaration);
+			inserted = true;
+			return true;
 		}
-		if (isSubcircuitOpen(trimmed)) {
-			inSub = true;
-			continue;
-		}
-		const decl = scanDeclaration(trimmed, false);
-		if (decl?.form === 'connection') {
-			const pos = i > 0 && lines[i - 1]!.trim() === '' ? i - 1 : i;
-			lines.splice(pos, 0, declaration);
-			return;
-		}
-	}
-	lines.push(declaration);
+		return false;
+	});
+	if (!inserted) lines.push(declaration);
 };
 
 /**
@@ -331,80 +340,57 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 	for (const edit of edits) {
 		switch (edit.op) {
 			case 'add-component': {
-				if (findComponentLine(lines, edit.id) >= 0) {
-					throw new SchematicSyntaxError(`Duplicate component ID ${edit.id}.`, undefined, undefined, 'reference');
-				}
-				const label = edit.label === undefined || edit.label === '' ? '' : ` "${edit.label}"`;
-				const pos = edit.at === undefined ? '' : ` at (${formatSchematicNumber(edit.at.x)}, ${formatSchematicNumber(edit.at.y)})`;
-				const optEntries = edit.options === undefined ? [] : Object.entries(edit.options);
-				const opts = optEntries.length === 0 ? '' : ` [${optEntries.map(([k, v]) => `${k}=${formatAttrValue(String(v))}`).join(' ')}]`;
-				insertBeforeConnections(lines, `${edit.kind}:${edit.id}${label}${pos} ${edit.color}${opts}`);
+				if (findComponentLine(lines, edit.id) >= 0) refErr(`Duplicate component ID ${edit.id}.`);
+				const pos = edit.at === undefined ? '' : fmtAt(edit.at.x, edit.at.y);
+				const opts = edit.options === undefined ? '' : fmtEntries(Object.entries(edit.options));
+				insertBeforeConnections(lines, `${edit.kind}:${edit.id}${fmtLabel(edit.label)}${pos} ${edit.color}${opts}`);
 				break;
 			}
 			case 'remove-component': {
-				const idx = findComponentLine(lines, edit.id);
-				if (idx < 0) throw new SchematicSyntaxError(`Unknown component ${edit.id}.`, undefined, undefined, 'reference');
-				lines.splice(idx, 1);
+				lines.splice(requireComponentLine(lines, edit.id), 1);
 				if (edit.removeConnections !== false) {
 					for (let i = lines.length - 1; i >= 0; i -= 1) {
 						const decl = scanDeclaration(lines[i]!.trim(), false);
-						if (decl?.form === 'connection' && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) {
-							lines.splice(i, 1);
-						}
+						if (decl?.form === 'connection' && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) lines.splice(i, 1);
 					}
 				}
 				break;
 			}
 			case 'move-component': {
-				const idx = findComponentLine(lines, edit.id);
-				if (idx < 0) throw new SchematicSyntaxError(`Unknown component ${edit.id}.`, undefined, undefined, 'reference');
-				const raw = lines[idx]!;
-				const indent = raw.slice(0, raw.length - raw.trimStart().length);
-				const decl = scanDeclaration(raw.trim(), false) as Exclude<DeclarationSyntax, { form: 'connection' }>;
-				const label = decl.label !== undefined ? ` "${decl.label.text}"` : '';
-				lines[idx] = `${indent}${decl.kind.text}:${edit.id}${label} at (${formatSchematicNumber(edit.x)}, ${formatSchematicNumber(edit.y)}) ${decl.tail.text}`;
+				const idx = requireComponentLine(lines, edit.id);
+				const [indent, trimmed] = splitIndent(lines[idx]!);
+				const decl = scanDeclaration(trimmed, false) as Exclude<DeclarationSyntax, { form: 'connection' }>;
+				lines[idx] = `${indent}${decl.kind.text}:${edit.id}${fmtLabel(decl.label?.text)}${fmtAt(edit.x, edit.y)} ${decl.tail.text}`;
 				break;
 			}
 			case 'set-label': {
-				const idx = findComponentLine(lines, edit.id);
-				if (idx < 0) throw new SchematicSyntaxError(`Unknown component ${edit.id}.`, undefined, undefined, 'reference');
-				const raw = lines[idx]!;
-				const indentLen = raw.length - raw.trimStart().length;
-				const trimmed = raw.slice(indentLen).trimEnd();
+				const idx = requireComponentLine(lines, edit.id);
+				const [indent, trimmed] = splitIndent(lines[idx]!);
 				const decl = scanDeclaration(trimmed, true) as Exclude<DeclarationSyntax, { form: 'connection' }>;
 				const headEnd = decl.id.end;
-				const afterLabel = decl.label !== undefined ? decl.label.end + 1 : headEnd;
-				const nextLabel = edit.label === undefined || edit.label === '' ? '' : ` "${edit.label}"`;
-				lines[idx] = `${raw.slice(0, indentLen)}${trimmed.slice(0, headEnd)}${nextLabel}${trimmed.slice(afterLabel)}`;
+				lines[idx] = `${indent}${trimmed.slice(0, headEnd)}${fmtLabel(edit.label)}${trimmed.slice(decl.label !== undefined ? decl.label.end + 1 : headEnd)}`;
 				break;
 			}
 			case 'set-option': {
-				const idx = findComponentLine(lines, edit.id);
-				if (idx < 0) throw new SchematicSyntaxError(`Unknown component ${edit.id}.`, undefined, undefined, 'reference');
-				const raw = lines[idx]!;
-				const indentLen = raw.length - raw.trimStart().length;
-				const trimmed = raw.slice(indentLen).trimEnd();
+				const idx = requireComponentLine(lines, edit.id);
+				const [indent, trimmed] = splitIndent(lines[idx]!);
 				const decl = scanDeclaration(trimmed, true)!;
 				const tail = splitDeclarationTail(decl.tail.text, idx + 1, true);
 				const attrs = new Map(parseAttributes(tail.options, idx + 1));
 				if (edit.value === undefined) attrs.delete(edit.key);
 				else attrs.set(edit.key, String(edit.value));
-				lines[idx] = `${raw.slice(0, indentLen)}${trimmed.slice(0, decl.tail.start)}${tail.color}${renderOptionMap(attrs)}`;
+				lines[idx] = `${indent}${trimmed.slice(0, decl.tail.start)}${tail.color}${fmtEntries(attrs)}`;
 				break;
 			}
-			case 'add-connection': {
-				const optPart = edit.options === undefined || edit.options.length === 0 ? '' : ` [${edit.options.join(' ')}]`;
-				lines.push(`${edit.from} -> ${edit.to} ${edit.color}${optPart}`);
+			case 'add-connection':
+				lines.push(`${edit.from} -> ${edit.to} ${edit.color}${edit.options === undefined ? '' : fmtBracket(edit.options)}`);
 				break;
-			}
 			case 'remove-connection': {
 				const idx = lines.findIndex((line) => {
 					const decl = scanDeclaration(line.trim(), false);
 					return decl?.form === 'connection' && `${decl.fromId.text}.${decl.fromPort.text}` === edit.from && `${decl.toId.text}.${decl.toPort.text}` === edit.to;
 				});
-				if (idx < 0) {
-					throw new SchematicSyntaxError(`Unknown connection ${edit.from} -> ${edit.to}.`, undefined, undefined, 'reference');
-				}
+				if (idx < 0) refErr(`Unknown connection ${edit.from} -> ${edit.to}.`);
 				lines.splice(idx, 1);
 				break;
 			}
