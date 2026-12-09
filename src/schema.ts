@@ -13,6 +13,7 @@ import {
 	METER_TYPES,
 	MUX_TYPES,
 	NAMED_QUANTUM_GATE_KINDS,
+	PASSIVE_TYPES,
 	POWER_TYPES,
 	PROTECTION_TYPES,
 	RESONATOR_TYPES,
@@ -87,7 +88,7 @@ const labelsOpt: SchematicEnumOption = { name: 'labels', type: 'enum', values: S
 const labelPosOpt: SchematicEnumOption = { name: 'label-pos', type: 'enum', values: SCHEMATIC_LABEL_POSITIONS, default: 'auto' };
 const fit: SchematicEnumOption = { name: 'fit', type: 'enum', values: ['wires'] };
 const FIT_CONFLICT = [['fit', 'orientation']] as const;
-const variant = (values: readonly string[], fallback: string): SchematicEnumOption => ({ name: 'type', type: 'enum', values, default: fallback });
+const variant = (values: readonly string[], fallback = values[0]!): SchematicEnumOption => ({ name: 'type', type: 'enum', values, default: fallback });
 const count = (name: string, fallback: number, min = 1, max = 32, defaultsByType?: Readonly<Record<string, number>>): SchematicNumberOption => ({
 	name,
 	type: 'integer',
@@ -108,26 +109,26 @@ const define = (kinds: readonly string[], family: SchematicComponentFamily, opti
 	for (const kind of kinds) schemas[kind as ComponentKind] = { family, options: all, ...extra };
 };
 
-define(['resistor'], 'electrical', [variant(['fixed', 'variable', 'rheostat', 'potentiometer', 'thermistor', 'ldr'], 'fixed'), orientation]);
-define(['capacitor'], 'electrical', [variant(['fixed', 'variable', 'polarized'], 'fixed'), orientation]);
-define(['inductor'], 'electrical', [variant(['fixed', 'coupled', 'transformer'], 'fixed'), orientation]);
-define(['diode'], 'electrical', [variant(DIODE_TYPES, 'standard'), orientation]);
-define(['transistor'], 'electrical', [variant(TRANSISTOR_TYPES, 'npn'), orientation]);
 define(['port'], 'electrical', [busWidth(1, 1), orientation]);
 define(['ground'], 'electrical', [{ name: 'style', type: 'enum', values: GROUND_STYLES, default: 'signal' }, orientation]);
 define(['junction', 'testpoint'], 'electrical', []);
 define(['connector'], 'electrical', [orientation]);
-for (const [kind, values, fallback] of [
-	['source', SOURCE_TYPES, 'voltage-dc'],
-	['power', POWER_TYPES, 'vcc'],
-	['switch', SWITCH_TYPES, 'spst'],
-	['protection', PROTECTION_TYPES, 'fuse'],
-	['amplifier', AMPLIFIER_TYPES, 'opamp'],
-	['resonator', RESONATOR_TYPES, 'crystal'],
-	['meter', METER_TYPES, 'voltmeter'],
-	['load', LOAD_TYPES, 'lamp']
+for (const [kind, values] of [
+	['resistor', PASSIVE_TYPES.slice(0, 6)],
+	['capacitor', [PASSIVE_TYPES[0], PASSIVE_TYPES[1], PASSIVE_TYPES[6]]],
+	['inductor', [PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]],
+	['diode', DIODE_TYPES],
+	['transistor', TRANSISTOR_TYPES],
+	['source', SOURCE_TYPES],
+	['power', POWER_TYPES],
+	['switch', SWITCH_TYPES],
+	['protection', PROTECTION_TYPES],
+	['amplifier', AMPLIFIER_TYPES],
+	['resonator', RESONATOR_TYPES],
+	['meter', METER_TYPES],
+	['load', LOAD_TYPES]
 ] as const) {
-	define([kind], 'electrical', [variant(values, fallback), orientation]);
+	define([kind], 'electrical', [variant(values), orientation]);
 }
 define(['ic'], 'electrical', [pins('left'), pins('right'), pins('top'), pins('bottom'), orientation, fit], {
 	requiresOneOf: ['left', 'right', 'top', 'bottom'],
@@ -137,18 +138,18 @@ define(['ic'], 'electrical', [pins('left'), pins('right'), pins('top'), pins('bo
 for (const kind of CLASSICAL_GATE_KINDS) {
 	define([kind], 'digital', [count('inputs', kind === 'not' ? 1 : 2), count('outputs', 1), { name: 'standard', type: 'enum', values: ['ieee', 'iec'], default: 'ieee' }, orientation]);
 }
-define(['buffer'], 'digital', [variant(BUFFER_TYPES, 'plain'), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
+define(['buffer'], 'digital', [variant(BUFFER_TYPES), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
 define(['logic'], 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);
 define(['clock'], 'digital', [count('outputs', 1, 1, 1), orientation]);
 const block = (kind: string, inputs: SchematicNumberOption, outputs: SchematicNumberOption, pre: SchematicOptionSchema[] = [], post: SchematicOptionSchema[] = []) =>
 	define([kind], 'digital', [...pre, inputs, outputs, orientation, fit, ...post], { conflicts: FIT_CONFLICT });
 block('flipflop', count('inputs', 3), count('outputs', 2), [variant(FLIPFLOP_TYPES, 'd')]);
-block('mux', count('inputs', 2, 1, 32, { demux: 1 }), count('outputs', 1, 1, 32, { demux: 2 }), [variant(MUX_TYPES, 'mux')]);
+block('mux', count('inputs', 2, 1, 32, { demux: 1 }), count('outputs', 1, 1, 32, { demux: 2 }), [variant(MUX_TYPES)]);
 block('encoder', count('inputs', 4), count('outputs', 2));
 block('decoder', count('inputs', 2), count('outputs', 4));
 block('register', count('inputs', 3), count('outputs', 2), [], [busWidth(8, 1)]);
 block('counter', count('inputs', 3), count('outputs', 2));
-block('adder', count('inputs', 2, 1, 32, { full: 3 }), count('outputs', 2), [variant(ADDER_TYPES, 'half')]);
+block('adder', count('inputs', 2, 1, 32, { full: 3 }), count('outputs', 2), [variant(ADDER_TYPES)]);
 block('comparator', count('inputs', 2), count('outputs', 3));
 block('bus', count('inputs', 1), count('outputs', 2, 1, 32, { joiner: 1 }), [variant(BUS_TYPES, 'splitter')], [busWidth(8, 2)]);
 
@@ -168,7 +169,7 @@ define(['classical-register'], 'quantum', [busWidth(8, 2), orientation]);
 
 define(['class', 'interface', 'enumeration', 'datatype', 'object'], 'uml', [rows('attributes'), rows('operations'), text('stereotype', 1, 128), dimension('width')]);
 define(['state'], 'uml', [rows('details'), dimension('width')]);
-define(['history'], 'uml', [{ name: 'type', type: 'enum', values: ['shallow', 'deep'], default: 'shallow' }]);
+define(['history'], 'uml', [variant(['shallow', 'deep'])]);
 define(
 	'usecase lifeline note package component artifact node device execution system action object-node partition activation fragment interaction region'.split(' '),
 	'uml',
@@ -181,9 +182,7 @@ export const SCHEMATIC_COMPONENT_SCHEMAS: Readonly<Record<ComponentKind, Schemat
 ) as Readonly<Record<ComponentKind, SchematicComponentSchema>>;
 
 const range = (prefix: string, total: number): string[] => Array.from({ length: total }, (_, i) => `${prefix}${i + 1}`);
-const DEPENDENT_SOURCES = new Set(['vcvs', 'vccs', 'ccvs', 'cccs']);
 const GATES = new Set<string>(CLASSICAL_GATE_KINDS);
-const MULTI_QUANTUM = new Set(['swap', 'cz', 'cphase', 'toffoli', 'controlled', 'barrier', 'delay']);
 const PIN_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 const FIXED_PORTS: Readonly<Record<string, readonly string[]>> = {
@@ -291,7 +290,7 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 	if (fixed !== undefined) return fixed;
 	const io = () => [...range('in', vals.inputs!), ...range('out', vals.outputs!)];
 	if (GATES.has(kind)) return io();
-	if (MULTI_QUANTUM.has(kind)) {
+	if (schema.family === 'quantum' && schema.conflicts !== undefined) {
 		const c = vals.controls ?? 0;
 		const t = vals.targets ?? 0;
 		const tracks = Math.max(vals.wires ?? 1, c + t);
@@ -299,7 +298,7 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 	}
 	switch (kind) {
 		case 'transistor': return chosenType === 'npn' || chosenType === 'pnp' ? ['base', 'collector', 'emitter'] : ['gate', 'drain', 'source'];
-		case 'source': return DEPENDENT_SOURCES.has(chosenType) ? ['negative', 'positive', 'control-positive', 'control-negative'] : ['negative', 'positive'];
+		case 'source': return chosenType.endsWith('s') ? ['negative', 'positive', 'control-positive', 'control-negative'] : ['negative', 'positive'];
 		case 'switch': return chosenType === 'spdt' ? ['common', 'normally-open', 'normally-closed'] : chosenType === 'relay' ? ['in', 'out', 'coil1', 'coil2'] : ['in', 'out'];
 		case 'flipflop': return [
 			...(chosenType === 'jk' ? ['j', 'k'] : chosenType === 't' ? ['t'] : chosenType === 'sr-latch' ? ['s', 'r'] : ['d']),

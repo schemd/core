@@ -38,7 +38,7 @@ function widest(title: string, list: readonly string[], stereotype?: string): nu
 	return v;
 }
 
-const CLASS_KINDS = new Set(['class', 'interface', 'enumeration', 'datatype', 'object']);
+const CLASS_KINDS = new Set('class interface enumeration datatype object'.split(' '));
 const SIZED_KINDS = new Set(
 	'usecase lifeline note package component artifact node device execution system action object-node partition activation fragment interaction region'.split(' ')
 );
@@ -157,7 +157,7 @@ const uml: KindDef<UmlComponent> = {
 	parse(kind, common: CommonFields, options, line): UmlComponent {
 		const dim = (base: number, name = 'width') => Math.max(base, dimension(options.get(name), base, name, line));
 		if (CLASS_KINDS.has(kind)) {
-			only(options, ['attributes', 'operations', 'stereotype', 'width'], line);
+			only(options, 'attributes operations stereotype width', line);
 			const attributes = rows(options.get('attributes'), 'attributes', line);
 			const operations = rows(options.get('operations'), 'operations', line);
 			const stereotype = options.get('stereotype') ?? (kind === 'interface' || kind === 'enumeration' || kind === 'datatype' ? kind : undefined);
@@ -174,21 +174,21 @@ const uml: KindDef<UmlComponent> = {
 			return comp;
 		}
 		if (kind === 'state') {
-			only(options, ['details', 'width'], line);
+			only(options, 'details width', line);
 			const details = rows(options.get('details'), 'details', line);
 			return { kind: 'state', ...common, details, bodyWidth: dim(Math.max(112, widest(common.label, details) + 28)), bodyHeight: 40 + details.length * ROW };
 		}
 		if (kind === 'history') {
-			only(options, ['type'], line);
-			return { kind: 'history', ...common, variant: enumOption(options.get('type'), 'shallow', ['shallow', 'deep'] as const, 'type', line) };
+			only(options, 'type', line);
+			return { kind: 'history', ...common, variant: enumOption(options.get('type'), ['shallow', 'deep'] as const, line) };
 		}
 		if (SIZED_KINDS.has(kind)) {
-			only(options, ['width', 'height'], line);
+			only(options, 'width height', line);
 			const dw = Math.max(kind === 'usecase' ? 112 : 96, mathLabelTextWidthAt(common.label, 12) + 28);
 			const dh = kind === 'lifeline' ? 180 : kind === 'activation' ? 96 : kind === 'usecase' ? 56 : 64;
 			return { kind: kind as UmlSizedComponent['kind'], ...common, bodyWidth: dim(dw), bodyHeight: dim(dh, 'height') };
 		}
-		only(options, [], line);
+		only(options, '', line);
 		return { kind: kind as UmlPseudostateComponent['kind'], ...common } as UmlComponent;
 	},
 	extents: half,

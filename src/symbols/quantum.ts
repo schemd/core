@@ -29,7 +29,7 @@ function gatePorts(c: QuantumGateComponent): LocalPort[] {
 const operator: KindDef<QuantumGateComponent> = {
 	parse(kind, common, options, line) {
 		const detailed = kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind);
-		only(options, detailed ? ['parameter', 'matrix', 'phase', 'orientation'] : kind === 'cnot' ? ['orientation', 'fit'] : ['orientation'], line);
+		only(options, detailed ? 'parameter matrix phase orientation' : kind === 'cnot' ? 'orientation fit' : 'orientation', line);
 		const comp: QuantumGateComponent = { kind: kind as QuantumGateComponent['kind'], ...common, ...orientation(options, line), ...fit(options, line) };
 		if (detailed) {
 			for (const k of ['parameter', 'matrix', 'phase'] as const) {
@@ -90,8 +90,8 @@ const cnot: KindDef<QuantumGateComponent> = {
 };
 
 const CONTROLLED = new Set(['controlled', 'cz', 'cphase', 'toffoli']);
-const COUNTED = new Set(['controlled', 'cz', 'cphase', 'toffoli', 'swap']);
-const MULTI = new Set(['swap', 'cz', 'cphase', 'toffoli', 'controlled', 'barrier', 'delay']);
+const COUNTED = new Set([...CONTROLLED, 'swap']);
+const MULTI = new Set([...COUNTED, 'barrier', 'delay']);
 const tracksOf = (c: QuantumSpecialComponent): number => Math.max(c.wires, c.controls + c.targets);
 
 function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
@@ -122,7 +122,7 @@ function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
 
 const special: KindDef<QuantumSpecialComponent> = {
 	parse(kind, common, options, line) {
-		only(options, ['control', 'operator', 'controls', 'targets', 'wires', 'width', 'orientation', 'fit'], line);
+		only(options, 'control operator controls targets wires width orientation fit', line);
 		if (options.has('fit') && !MULTI.has(kind)) fail(`Option fit is not supported for ${kind}; it lines up the rails of a gate that spans several qubits.`, line);
 		const disallow = (k: string, ok: boolean) => {
 			if (options.has(k) && !ok) fail(`Option ${k} is not supported for ${kind}.`, line);
@@ -132,7 +132,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		if ((options.has('controls') || options.has('targets')) && !COUNTED.has(kind)) fail(`Control/target counts are not supported for ${kind}.`, line);
 		disallow('wires', kind === 'barrier' || kind === 'delay');
 		disallow('width', kind === 'classical-register');
-		const controlType = enumOption(options.get('control'), 'positive', ['positive', 'negative', 'classical'] as const, 'control', line);
+		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
 		const ctrl = CONTROLLED.has(kind);
 		const comp: QuantumSpecialComponent = {
 			kind: kind as QuantumSpecialComponent['kind'],

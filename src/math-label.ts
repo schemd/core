@@ -39,13 +39,15 @@ for (
 ) {
 	MATH_SYMBOLS[p[i]!] = p[i + 1]!;
 }
+Object.freeze(MATH_SYMBOLS);
+export { MATH_SYMBOLS };
 
 const PARSE_CACHE_LIMIT = 1024;
 const parsed = new Map<string, readonly MathLabelSegment[]>();
 
 function commandAt(value: string, index: number): { readonly text: string; readonly end: number } {
 	const next = value[index + 1];
-	if (next === '\\' || next === '{' || next === '}' || next === '_' || next === '^') return { text: next, end: index + 2 };
+	if (next !== undefined && '\\{}_^'.includes(next)) return { text: next, end: index + 2 };
 	if (next === ',' || next === ';' || next === ':' || next === ' ') return { text: ' ', end: index + 2 };
 	let end = index + 1;
 	while (end < value.length) {

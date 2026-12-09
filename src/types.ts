@@ -8,169 +8,83 @@
  * @packageDocumentation
  */
 
+type Words<S extends string> = S extends `${infer H} ${infer T}` ? readonly [H, ...Words<T>] : readonly [S];
+const w = <const S extends string>(s: S): Words<S> => s.split(' ') as unknown as Words<S>;
+
 /** Passive two-terminal component keywords accepted by the DSL. */
-export const PASSIVE_KINDS = ['resistor', 'capacitor', 'inductor'] as const;
+export const PASSIVE_KINDS = /* @__PURE__ */ w('resistor capacitor inductor');
 /** A supported passive two-terminal component keyword. */
 export type PassiveKind = (typeof PASSIVE_KINDS)[number];
 /** Compact variant registry shared by the three passive families. */
-export const PASSIVE_TYPES = [
-	'fixed',
-	'variable',
-	'rheostat',
-	'potentiometer',
-	'thermistor',
-	'ldr',
-	'polarized',
-	'coupled',
-	'transformer'
-] as const;
+export const PASSIVE_TYPES = /* @__PURE__ */ w('fixed variable rheostat potentiometer thermistor ldr polarized coupled transformer');
 /** A validated passive construction variant. */
 export type PassiveType = (typeof PASSIVE_TYPES)[number];
 
 /** Discrete analog and boundary component keywords accepted by the DSL. */
-export const ANALOG_KINDS = ['diode', 'transistor', 'port', 'ground'] as const;
+export const ANALOG_KINDS = /* @__PURE__ */ w('diode transistor port ground');
 /** A supported discrete analog or boundary component keyword. */
 export type AnalogKind = (typeof ANALOG_KINDS)[number];
 
 /** Valid diode construction variants. */
-export const DIODE_TYPES = [
-	'standard',
-	'schottky',
-	'zener',
-	'led',
-	'photodiode',
-	'varactor',
-	'scr',
-	'triac'
-] as const;
+export const DIODE_TYPES = /* @__PURE__ */ w('standard schottky zener led photodiode varactor scr triac');
 /** A diode construction variant selected by the `type` attribute. */
 export type DiodeType = (typeof DIODE_TYPES)[number];
 
 /** Valid bipolar and field-effect transistor variants. */
-export const TRANSISTOR_TYPES = ['npn', 'pnp', 'nmos', 'pmos', 'njfet', 'pjfet', 'nigbt', 'pigbt'] as const;
+export const TRANSISTOR_TYPES = /* @__PURE__ */ w('npn pnp nmos pmos njfet pjfet nigbt pigbt');
 /** A transistor variant selected by the `type` attribute. */
 export type TransistorType = (typeof TRANSISTOR_TYPES)[number];
 
 /** Valid electrical ground symbol styles. */
-export const GROUND_STYLES = ['chassis', 'earth', 'signal'] as const;
+export const GROUND_STYLES = /* @__PURE__ */ w('chassis earth signal');
 /** A ground symbol style selected by the `style` attribute. */
 export type GroundStyle = (typeof GROUND_STYLES)[number];
 
 /** Classical logic gate keywords supported by the vector renderer. */
-export const ELECTRICAL_COMPONENT_KINDS = [
-	'source',
-	'junction',
-	'testpoint',
-	'connector',
-	'power',
-	'switch',
-	'protection',
-	'amplifier',
-	'resonator',
-	'meter',
-	'load'
-] as const;
+export const ELECTRICAL_COMPONENT_KINDS = /* @__PURE__ */ w('source junction testpoint connector power switch protection amplifier resonator meter load');
 export type ElectricalComponentKind = (typeof ELECTRICAL_COMPONENT_KINDS)[number];
-export const SOURCE_TYPES = [
-	'voltage-dc',
-	'voltage-ac',
-	'voltage-pulse',
-	'current-dc',
-	'current-ac',
-	'battery',
-	'vcvs',
-	'vccs',
-	'ccvs',
-	'cccs'
-] as const;
+export const SOURCE_TYPES = /* @__PURE__ */ w('voltage-dc voltage-ac voltage-pulse current-dc current-ac battery vcvs vccs ccvs cccs');
 export type SourceType = (typeof SOURCE_TYPES)[number];
-export const POWER_TYPES = ['vcc', 'vdd', 'vss', 'positive', 'negative'] as const;
+export const POWER_TYPES = /* @__PURE__ */ w('vcc vdd vss positive negative');
 export type PowerType = (typeof POWER_TYPES)[number];
-export const SWITCH_TYPES = ['spst', 'spdt', 'pushbutton', 'relay'] as const;
+export const SWITCH_TYPES = /* @__PURE__ */ w('spst spdt pushbutton relay');
 export type SwitchType = (typeof SWITCH_TYPES)[number];
-export const PROTECTION_TYPES = ['fuse', 'breaker'] as const;
+export const PROTECTION_TYPES = /* @__PURE__ */ w('fuse breaker');
 export type ProtectionType = (typeof PROTECTION_TYPES)[number];
-export const AMPLIFIER_TYPES = ['opamp', 'comparator', 'instrumentation'] as const;
+export const AMPLIFIER_TYPES = /* @__PURE__ */ w('opamp comparator instrumentation');
 export type AmplifierType = (typeof AMPLIFIER_TYPES)[number];
-export const RESONATOR_TYPES = ['crystal', 'ceramic'] as const;
+export const RESONATOR_TYPES = /* @__PURE__ */ w('crystal ceramic');
 export type ResonatorType = (typeof RESONATOR_TYPES)[number];
-export const METER_TYPES = ['voltmeter', 'ammeter'] as const;
+export const METER_TYPES = /* @__PURE__ */ w('voltmeter ammeter');
 export type MeterType = (typeof METER_TYPES)[number];
-export const LOAD_TYPES = ['lamp', 'motor', 'speaker', 'buzzer'] as const;
+export const LOAD_TYPES = /* @__PURE__ */ w('lamp motor speaker buzzer');
 export type LoadType = (typeof LOAD_TYPES)[number];
 
 /** Classical logic gates with IEEE- and IEC-style vector contours. */
-export const CLASSICAL_GATE_KINDS = ['nand', 'nor', 'xor', 'xnor', 'and', 'or', 'not'] as const;
+export const CLASSICAL_GATE_KINDS = /* @__PURE__ */ w('nand nor xor xnor and or not');
 /** A supported classical logic gate keyword. */
 export type ClassicalGateKind = (typeof CLASSICAL_GATE_KINDS)[number];
 
 /** Native and polymorphic quantum operator keywords. */
-export const DIGITAL_COMPONENT_KINDS = [
-	'buffer',
-	'logic',
-	'clock',
-	'flipflop',
-	'mux',
-	'encoder',
-	'decoder',
-	'register',
-	'counter',
-	'adder',
-	'comparator',
-	'bus'
-] as const;
+export const DIGITAL_COMPONENT_KINDS = /* @__PURE__ */ w('buffer logic clock flipflop mux encoder decoder register counter adder comparator bus');
 export type DigitalComponentKind = (typeof DIGITAL_COMPONENT_KINDS)[number];
-export const BUFFER_TYPES = [
-	'plain',
-	'tristate',
-	'tristate-inverter',
-	'schmitt',
-	'schmitt-inverter'
-] as const;
+export const BUFFER_TYPES = /* @__PURE__ */ w('plain tristate tristate-inverter schmitt schmitt-inverter');
 export type BufferType = (typeof BUFFER_TYPES)[number];
-export const LOGIC_STATES = ['high', 'low', 'unknown', 'high-z'] as const;
+export const LOGIC_STATES = /* @__PURE__ */ w('high low unknown high-z');
 export type LogicState = (typeof LOGIC_STATES)[number];
-export const FLIPFLOP_TYPES = ['sr-latch', 'd-latch', 'd', 'jk', 't'] as const;
+export const FLIPFLOP_TYPES = /* @__PURE__ */ w('sr-latch d-latch d jk t');
 export type FlipFlopType = (typeof FLIPFLOP_TYPES)[number];
-export const MUX_TYPES = ['mux', 'demux'] as const;
+export const MUX_TYPES = /* @__PURE__ */ w('mux demux');
 export type MuxType = (typeof MUX_TYPES)[number];
-export const ADDER_TYPES = ['half', 'full'] as const;
+export const ADDER_TYPES = /* @__PURE__ */ w('half full');
 export type AdderType = (typeof ADDER_TYPES)[number];
-export const BUS_TYPES = ['tap', 'splitter', 'joiner'] as const;
+export const BUS_TYPES = /* @__PURE__ */ w('tap splitter joiner');
 export type BusType = (typeof BUS_TYPES)[number];
 
 /** Native, named, and polymorphic quantum operator keywords. */
-export const NAMED_QUANTUM_GATE_KINDS = [
-	'xgate',
-	'ygate',
-	'zgate',
-	'sgate',
-	'sdg',
-	'tgate',
-	'tdg',
-	'sx',
-	'phase',
-	'rx',
-	'ry',
-	'rz',
-	'ugate'
-] as const;
+export const NAMED_QUANTUM_GATE_KINDS = /* @__PURE__ */ w('xgate ygate zgate sgate sdg tgate tdg sx phase rx ry rz ugate');
 export type NamedQuantumGateKind = (typeof NAMED_QUANTUM_GATE_KINDS)[number];
-export const QUANTUM_SPECIAL_KINDS = [
-	'measure',
-	'reset',
-	'prepare',
-	'swap',
-	'control',
-	'cz',
-	'cphase',
-	'toffoli',
-	'controlled',
-	'barrier',
-	'delay',
-	'classical-bit',
-	'classical-register'
-] as const;
+export const QUANTUM_SPECIAL_KINDS = /* @__PURE__ */ w('measure reset prepare swap control cz cphase toffoli controlled barrier delay classical-bit classical-register');
 export type QuantumSpecialKind = (typeof QUANTUM_SPECIAL_KINDS)[number];
 export const QUANTUM_GATE_KINDS = [
 	'hadamard',
@@ -182,55 +96,9 @@ export const QUANTUM_GATE_KINDS = [
 export type QuantumGateKind = (typeof QUANTUM_GATE_KINDS)[number];
 
 /** First-class UML node keywords spanning structural and behavioral diagrams. */
-export const UML_COMPONENT_KINDS = [
-	'class',
-	'interface',
-	'provided-interface',
-	'required-interface',
-	'enumeration',
-	'datatype',
-	'object',
-	'component',
-	'component-port',
-	'artifact',
-	'node',
-	'device',
-	'execution',
-	'system',
-	'actor',
-	'usecase',
-	'state',
-	'lifeline',
-	'action',
-	'decision',
-	'merge',
-	'fork',
-	'join',
-	'activity-final',
-	'flow-final',
-	'object-node',
-	'send-signal',
-	'receive-signal',
-	'partition',
-	'activation',
-	'destruction',
-	'fragment',
-	'interaction',
-	'gate',
-	'found',
-	'lost',
-	'choice',
-	'state-junction',
-	'history',
-	'entry',
-	'exit',
-	'terminate',
-	'region',
-	'note',
-	'package',
-	'initial',
-	'final'
-] as const;
+export const UML_COMPONENT_KINDS = /* @__PURE__ */ w(
+	'class interface provided-interface required-interface enumeration datatype object component component-port artifact node device execution system actor usecase state lifeline action decision merge fork join activity-final flow-final object-node send-signal receive-signal partition activation destruction fragment interaction gate found lost choice state-junction history entry exit terminate region note package initial final'
+);
 /** A supported UML node keyword. */
 export type UmlComponentKind = (typeof UML_COMPONENT_KINDS)[number];
 
@@ -250,7 +118,7 @@ export const COMPONENT_KINDS = [
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 
 /** Built-in semantic color tokens that hosts can theme through CSS. */
-export const SEMANTIC_COLORS = ['amber', 'blue', 'cyan', 'purple', 'slate', 'emerald'] as const;
+export const SEMANTIC_COLORS = /* @__PURE__ */ w('amber blue cyan purple slate emerald');
 /** A built-in semantic color token. */
 export type SemanticColor = (typeof SEMANTIC_COLORS)[number];
 
@@ -325,12 +193,12 @@ export interface SchematicSheet {
 }
 
 /** Visibility of default designators (`id`) and author-supplied labels on non-UML components. */
-export const SCHEMATIC_LABEL_MODES = ['both', 'value', 'id', 'none'] as const;
+export const SCHEMATIC_LABEL_MODES = /* @__PURE__ */ w('both value id none');
 /** Which component texts are rendered and reserved in layout. */
 export type SchematicLabelMode = (typeof SCHEMATIC_LABEL_MODES)[number];
 
 /** Side where a non-UML component places its visible designator and label. */
-export const SCHEMATIC_LABEL_POSITIONS = ['auto', 'top', 'bottom', 'left', 'right'] as const;
+export const SCHEMATIC_LABEL_POSITIONS = /* @__PURE__ */ w('auto top bottom left right');
 /** Component text placement relative to the symbol body. */
 export type SchematicLabelPosition = (typeof SCHEMATIC_LABEL_POSITIONS)[number];
 
@@ -365,14 +233,7 @@ export interface SchematicPoint {
  * lower to an `at (x, y)` the compiler resolves before anything downstream runs,
  * so nothing past the parser can observe which form an author wrote.
  */
-export const SCHEMATIC_PLACEMENT_KINDS = [
-	'right-of',
-	'left-of',
-	'above',
-	'below',
-	'aligned-x',
-	'aligned-y'
-] as const;
+export const SCHEMATIC_PLACEMENT_KINDS = /* @__PURE__ */ w('right-of left-of above below aligned-x aligned-y');
 /** One relation in a declaration's placement clause. */
 export type SchematicPlacementKind = (typeof SCHEMATIC_PLACEMENT_KINDS)[number];
 
@@ -394,7 +255,7 @@ export interface SchematicPlacementRelation {
 }
 
 /** Author-facing quarter-turn orientations for direction-sensitive components. */
-export const SCHEMATIC_ORIENTATIONS = ['right', 'down', 'left', 'up'] as const;
+export const SCHEMATIC_ORIENTATIONS = /* @__PURE__ */ w('right down left up');
 /** A direction-sensitive component's canonical quarter-turn orientation. */
 export type SchematicOrientation = (typeof SCHEMATIC_ORIENTATIONS)[number];
 /** Compact clockwise quarter-turn count used by exact layout arithmetic. */
@@ -709,32 +570,14 @@ export type SchematicComponent =
 	| UmlComponent;
 
 /** UML relationship semantics used to derive line style and endpoint markers. */
-export const UML_RELATION_KINDS = [
-	'association',
-	'dependency',
-	'generalization',
-	'realization',
-	'aggregation',
-	'composition',
-	'message',
-	'synchronous',
-	'asynchronous',
-	'return',
-	'control-flow',
-	'object-flow',
-	'assembly',
-	'delegation',
-	'transition',
-	'include',
-	'extend'
-] as const;
+export const UML_RELATION_KINDS = /* @__PURE__ */ w('association dependency generalization realization aggregation composition message synchronous asynchronous return control-flow object-flow assembly delegation transition include extend');
 /** A supported UML relationship. */
 export type UmlRelationKind = (typeof UML_RELATION_KINDS)[number];
 /** Electrical signal or a first-class UML relationship. */
 export type SchematicRelationKind = 'signal' | UmlRelationKind;
 
 /** Physical/semantic channel carried by a signal connection. */
-export const SCHEMATIC_SIGNAL_KINDS = ['electrical', 'digital', 'quantum', 'classical'] as const;
+export const SCHEMATIC_SIGNAL_KINDS = /* @__PURE__ */ w('electrical digital quantum classical');
 export type SchematicSignalKind = (typeof SCHEMATIC_SIGNAL_KINDS)[number];
 
 /** Address of one component terminal in a connection declaration. */
@@ -795,25 +638,17 @@ export interface SchematicDocument {
 }
 
 /** Supported SVG output budgets, ordered from smallest to most interactive. */
-export const SCHEMD_OUTPUT_MODES = ['default', 'embedded-css', 'full'] as const;
+export const SCHEMD_OUTPUT_MODES = /* @__PURE__ */ w('default embedded-css full');
 /** Static, CSS-enhanced, or fully attributed SVG output mode. */
 export type SchemdOutputMode = (typeof SCHEMD_OUTPUT_MODES)[number];
 
 /** Optional semantic payloads emitted by `full` mode. */
-export const SCHEMD_SEMANTIC_HOOKS = ['nodes', 'ports', 'wires'] as const;
+export const SCHEMD_SEMANTIC_HOOKS = /* @__PURE__ */ w('nodes ports wires');
 /** A selectable delegated-interaction payload. */
 export type SchematicSemanticHook = (typeof SCHEMD_SEMANTIC_HOOKS)[number];
 
 /** Marker primitives that can terminate or originate a signal trace. */
-export const SCHEMATIC_SIGNAL_MARKERS = [
-	'none',
-	'arrow',
-	'open-arrow',
-	'dot',
-	'triangle',
-	'diamond',
-	'diamond-filled'
-] as const;
+export const SCHEMATIC_SIGNAL_MARKERS = /* @__PURE__ */ w('none arrow open-arrow dot triangle diamond diamond-filled');
 /** A validated connection marker selection. */
 export type SchematicSignalMarker = (typeof SCHEMATIC_SIGNAL_MARKERS)[number];
 
@@ -867,16 +702,7 @@ export class SchematicSyntaxError extends Error {
 }
 
 /** Diagnostic families, one per compiler phase. */
-export const SCHEMATIC_DIAGNOSTIC_CODES = [
-	'syntax',
-	'option',
-	'limit',
-	'reference',
-	'topology',
-	'placement',
-	'geometry',
-	'routing'
-] as const;
+export const SCHEMATIC_DIAGNOSTIC_CODES = /* @__PURE__ */ w('syntax option limit reference topology placement geometry routing');
 /** The phase a diagnostic comes from. */
 export type SchematicDiagnosticCode = (typeof SCHEMATIC_DIAGNOSTIC_CODES)[number];
 

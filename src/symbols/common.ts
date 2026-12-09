@@ -76,14 +76,15 @@ export function includesValue<const T extends readonly string[]>(values: T, valu
 	return values.includes(value);
 }
 
-export function only(options: ReadonlyMap<string, string>, allowed: readonly string[], line: number): void {
+export function only(options: ReadonlyMap<string, string>, allowed: string, line: number): void {
 	if (options.size === 0) return;
+	const ok = ` ${allowed} `;
 	for (const key of options.keys()) {
-		if (!allowed.includes(key)) fail(`Option ${key} is not supported.`, line);
+		if (!ok.includes(` ${key} `)) fail(`Option ${key} is not supported.`, line);
 	}
 }
 
-export function enumOption<const T extends readonly string[]>(value: string | undefined, fallback: T[number], values: T, name: string, line: number): T[number] {
+export function enumOption<const T extends readonly string[]>(value: string | undefined, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
 	if (value === undefined) return fallback;
 	if (!includesValue(values, value)) fail(`Option ${name} must be one of: ${values.join(', ')}.`, line);
 	return value;
@@ -101,13 +102,13 @@ export const width = (value: string | undefined, fallback: number, line: number)
 
 export function orientation(options: ReadonlyMap<string, string>, line: number): { orientation?: SchematicOrientation } {
 	const value = options.get('orientation');
-	return value === undefined ? {} : { orientation: enumOption(value, 'right', SCHEMATIC_ORIENTATIONS, 'orientation', line) };
+	return value === undefined ? {} : { orientation: enumOption(value, SCHEMATIC_ORIENTATIONS, line, 'orientation') };
 }
 
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
 	const value = options.get('fit');
 	if (value === undefined) return {};
-	const chosen = enumOption(value, 'wires', SCHEMATIC_FITS, 'fit', line);
+	const chosen = enumOption(value, SCHEMATIC_FITS, line, 'fit');
 	if (options.has('orientation')) {
 		fail('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', line, undefined, 'option');
 	}

@@ -50,36 +50,37 @@ const COMP_CACHE = new Map<string, SchematicComponent>();
 const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
 
 function freezeDocument(document: SchematicDocument, hasNested: boolean): SchematicDocument {
+	const F = Object.freeze;
 	for (const c of document.components) {
-		if (c.color.kind !== 'token') Object.freeze(c.color);
+		if (c.color.kind !== 'token') F(c.color);
 		if (hasNested) {
 			if (c.kind === 'ic') {
-				for (const side of Object.values(c.pins)) Object.freeze(side);
-				Object.freeze(c.pins);
+				for (const side of Object.values(c.pins)) F(side);
+				F(c.pins);
 			}
 			if ('attributes' in c) {
-				Object.freeze(c.attributes);
-				Object.freeze(c.operations);
+				F(c.attributes);
+				F(c.operations);
 			}
-			if (c.kind === 'state') Object.freeze(c.details);
-			if ('rails' in c && c.rails !== undefined) Object.freeze(c.rails);
+			if (c.kind === 'state') F(c.details);
+			if ('rails' in c && c.rails !== undefined) F(c.rails);
 			if ('rows' in c && c.rows !== undefined) {
-				Object.freeze(c.rows.left);
-				Object.freeze(c.rows.right);
-				Object.freeze(c.rows);
+				F(c.rows.left);
+				F(c.rows.right);
+				F(c.rows);
 			}
 		}
-		Object.freeze(c);
+		F(c);
 	}
 	for (const cn of document.connections) {
-		Object.freeze(cn.from);
-		Object.freeze(cn.to);
-		if (cn.color.kind !== 'token') Object.freeze(cn.color);
-		Object.freeze(cn);
+		F(cn.from);
+		F(cn.to);
+		if (cn.color.kind !== 'token') F(cn.color);
+		F(cn);
 	}
-	Object.freeze(document.components);
-	Object.freeze(document.connections);
-	return Object.freeze(document);
+	F(document.components);
+	F(document.connections);
+	return F(document);
 }
 
 export function assertParsedSchematicDocument(document: SchematicDocument): void {
@@ -359,11 +360,10 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 		const signalKind = c.signalKind ?? 'electrical';
 		const width = c.width ?? 1;
 		const ct = contracts.get(root);
-		if (ct !== undefined && (ct.signalKind !== signalKind || ct.width !== width)) {
+		if (ct === undefined) contracts.set(root, { signalKind, width });
+		else if (ct.signalKind !== signalKind || ct.width !== width) {
 			reporter.err(`Net segments must share one signal kind and width; expected ${ct.signalKind} width ${ct.width}.`, c.line, undefined, 'topology');
-			continue;
 		}
-		contracts.set(root, { signalKind, width });
 	}
 	const resolved = new Map<number, string>();
 	let generated = 0;
@@ -471,7 +471,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const raw = rawLines[i]!;
 			const text = raw.trim();
 			if (text === '' || text.startsWith('//')) continue;
-			line = { text, line: i + 1, indent: raw.indexOf(text[0]!) };
+			line = { text, line: i + 1, indent: raw === text ? 0 : raw.indexOf(text[0]!) };
 			syntax = scanDeclaration(text, !reporter.strict);
 		}
 		const lineNum = line.line;
@@ -548,7 +548,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const attrs = parseAttributes(tail.options, lineNum);
 				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
 					if (!attrs.has(k)) return undefined;
-					const v = enumOption(attrs.get(k), vals[0]!, vals, k, lineNum);
+					const v = enumOption(attrs.get(k), vals, lineNum, k);
 					attrs.delete(k);
 					return v;
 				};

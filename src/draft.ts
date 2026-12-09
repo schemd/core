@@ -28,6 +28,7 @@
 import { append, emptyRect, fromMilli, growRect, indexById, inflate, overlaps, toMilli, type IPoint, type IRect } from './geom.js';
 import { componentExtent } from './layout.js';
 import type { SchematicPlacement } from './placement.js';
+import { Buckets } from './route.js';
 import { resolvePlaced } from './symbols/index.js';
 import type { SchematicComponent, SchematicConnection } from './types.js';
 
@@ -69,9 +70,14 @@ export function draftPlacements(
 	}
 
 	/* Everything already down, as the rectangle a newcomer must keep clear of. */
-	const down: { readonly component: SchematicComponent; readonly rect: IRect }[] = [];
+	const down = new Buckets<{ readonly component: SchematicComponent; readonly rect: IRect }>();
+	const allBox = emptyRect();
+	let rowBox = emptyRect();
 	const settle = (component: SchematicComponent): void => {
-		down.push({ component, rect: componentExtent(component) });
+		const rect = componentExtent(component);
+		down.add({ component, rect }, rect);
+		growRect(allBox, rect.minX, rect.minY, rect.maxX, rect.maxY);
+		growRect(rowBox, rect.minX, rect.minY, rect.maxX, rect.maxY);
 	};
 	const queue: SchematicComponent[] = [];
 	for (const component of components) {
@@ -79,7 +85,7 @@ export function draftPlacements(
 		settle(component);
 		queue.push(component);
 	}
-	const wholeDocument = down.length === 0 && waiting.size === 0;
+	const wholeDocument = down.items.length === 0 && waiting.size === 0;
 
 	const clearance = DRAFT_CLEARANCE * 1000;
 	/** Whether placing `component` at `(x, y)` hits nothing (`0`), only `only` (`1`), or anything else (`2`). */
@@ -88,7 +94,7 @@ export function draftPlacements(
 		component.y = fromMilli(y);
 		const rect = inflate(componentExtent(component), clearance);
 		let hit = 0;
-		for (const entry of down) {
+		for (const entry of down.query(rect)) {
 			if (!overlaps(entry.rect, rect)) continue;
 			if (entry.component !== only) return 2;
 			hit = 1;
@@ -101,25 +107,14 @@ export function draftPlacements(
 	 * Groups run left to right along a band, and a band that has grown past
 	 * DRAFT_BAND_WIDTH is closed and the next one opened beneath everything.
 	 */
-	let band = 0;
-	const spanDown = (from = 0): IRect => {
-		const box = emptyRect();
-		for (let i = from; i < down.length; i += 1) {
-			const r = down[i]!.rect;
-			growRect(box, r.minX, r.minY, r.maxX, r.maxY);
-		}
-		return box;
-	};
 	const apart = (component: SchematicComponent): IPoint => {
 		component.x = 0;
 		component.y = 0;
 		const own = componentExtent(component);
-		if (down.length === 0) return { x: DRAFT_ORIGIN * 1000 - own.minX, y: DRAFT_ORIGIN * 1000 - own.minY };
-		const all = spanDown();
-		const row = spanDown(band);
-		if (row.maxX - all.minX < DRAFT_BAND_WIDTH * 1000) return { x: row.maxX + 2 * clearance - own.minX, y: row.minY - own.minY };
-		band = down.length;
-		return { x: all.minX - own.minX, y: all.maxY + 2 * clearance - own.minY };
+		if (down.items.length === 0) return { x: DRAFT_ORIGIN * 1000 - own.minX, y: DRAFT_ORIGIN * 1000 - own.minY };
+		if (rowBox.maxX - allBox.minX < DRAFT_BAND_WIDTH * 1000) return { x: rowBox.maxX + 2 * clearance - own.minX, y: rowBox.minY - own.minY };
+		rowBox = emptyRect();
+		return { x: allBox.minX - own.minX, y: allBox.maxY + 2 * clearance - own.minY };
 	};
 
 	/** Set `subject` down so its `port` faces `pin`, the placed end of their wire. */
@@ -162,7 +157,6 @@ export function draftPlacements(
 		return apart(subject);
 	};
 
-	const placements: SchematicPlacement[] = [];
 	const commit = (component: SchematicComponent, point: IPoint): void => {
 		component.x = fromMilli(point.x);
 		component.y = fromMilli(point.y);
@@ -174,6 +168,7 @@ export function draftPlacements(
 	const pendingOrder = components.filter((component) => drafted.has(component));
 	const open = (wire: { readonly other: SchematicComponent }): boolean => drafted.has(wire.other) && !placed.has(wire.other);
 	let next = 0;
+	let behindAt = 0;
 	let seed = 0;
 	for (;;) {
 		/* Follow every wire the way it was written, `A -> B`, nearest parts first. */
@@ -186,7 +181,8 @@ export function draftPlacements(
 		/* Only when nothing is left downstream is a part placed from the far end
 		   of its wire, and then one at a time, so its own wires are followed first. */
 		let behind = false;
-		for (const anchor of queue) {
+		for (; behindAt < queue.length; behindAt += 1) {
+			const anchor = queue[behindAt]!;
 			const wire = (wires.get(anchor) ?? []).find(open);
 			if (wire === undefined) continue;
 			commit(wire.other, beside(wire.other, wire.otherPort, anchor, wire.own));
@@ -201,16 +197,12 @@ export function draftPlacements(
 
 	/* A document that states no position at all starts at a tidy corner. */
 	if (wholeDocument) {
-		const all = spanDown();
-		const dx = DRAFT_ORIGIN * 1000 - Math.floor(all.minX / 1000) * 1000;
-		const dy = DRAFT_ORIGIN * 1000 - Math.floor(all.minY / 1000) * 1000;
+		const dx = DRAFT_ORIGIN * 1000 - Math.floor(allBox.minX / 1000) * 1000;
+		const dy = DRAFT_ORIGIN * 1000 - Math.floor(allBox.minY / 1000) * 1000;
 		for (const component of pendingOrder) {
 			component.x = fromMilli(toMilli(component.x) + dx);
 			component.y = fromMilli(toMilli(component.y) + dy);
 		}
 	}
-	for (const component of pendingOrder) {
-		placements.push({ id: component.id, line: component.line, resolved: { x: component.x, y: component.y }, relations: [] });
-	}
-	return placements;
+	return pendingOrder.map((c) => ({ id: c.id, line: c.line, resolved: { x: c.x, y: c.y }, relations: [] }));
 }

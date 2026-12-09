@@ -36,9 +36,16 @@ export function parsedSchematicGeometry(
 	return entry?.key === canvasKey(bounds, labels) ? entry : undefined;
 }
 
+export const EMPTY_ROUTING_REPORT: SchematicRoutingReport = Object.freeze({
+	attempts: 0,
+	rippedUp: Object.freeze([]),
+	congestion: Object.freeze([]),
+	nudged: false
+});
+
 const NO_EVIDENCE: { readonly placements: readonly SchematicPlacement[]; readonly routing: SchematicRoutingReport } = Object.freeze({
 	placements: Object.freeze([]),
-	routing: Object.freeze({ attempts: 0, rippedUp: Object.freeze([]), congestion: Object.freeze([]), nudged: false })
+	routing: EMPTY_ROUTING_REPORT
 });
 
 export function parsedSchematicEvidence(document: SchematicDocument): { readonly placements: readonly SchematicPlacement[]; readonly routing: SchematicRoutingReport } {
