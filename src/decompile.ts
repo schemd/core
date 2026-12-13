@@ -91,8 +91,6 @@ export interface SchematicRecovery {
 const NODE_GROUP =
 	/<g class="schematic-component"([^<>]*)transform="translate\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)"/g;
 const WIRE_GROUP = /<g class="schematic-wire[^<>"]*"([^<>]*)>/g;
-const MARKER_END = /marker-end="url\(#[^()"']*-marker-([a-z-]+)\)"/;
-const MARKER_START = /marker-start="url\(#[^()"']*-marker-([a-z-]+)\)"/;
 
 const ATTR_RE = new Map<string, RegExp>();
 
@@ -208,6 +206,19 @@ function includesSemanticColor(value: string): value is SemanticColor {
 	return (SEMANTIC_COLORS as readonly string[]).includes(value);
 }
 
+/** Extract one marker name from the carrier or trace `<path>` linearly (no backtracking). */
+function recoverMarker(name: 'marker-start' | 'marker-end', carrier: string | undefined, trace: string): string {
+	const raw = (carrier === undefined ? undefined : attribute(carrier, name)) ?? attribute(trace, name);
+	if (raw !== undefined && raw.startsWith('url(#') && raw.endsWith(')')) {
+		const idx = raw.lastIndexOf('-marker-');
+		if (idx >= 5) {
+			const kind = raw.slice(idx + 8, -1);
+			if (/^[a-z-]+$/.test(kind)) return kind;
+		}
+	}
+	return 'none';
+}
+
 /**
  * Classify a trace from the path it drew.
  *
@@ -304,14 +315,15 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		const net = attribute(attributes, 'data-net-id');
 		const signalKind = attribute(attributes, 'data-signal-kind');
 		const trunk = attribute(attributes, 'data-wire-trunk') !== undefined;
+		const carrierTag = findTag(body, 'schematic-marker-carrier');
 		connections.push({
 			from: unescapeXml(from),
 			to: unescapeXml(to),
 			line: Number(line),
 			curve: recoverCurve(path),
 			color: recoverColor(body),
-			markerStart: body.match(MARKER_START)?.[1] ?? 'none',
-			markerEnd: body.match(MARKER_END)?.[1] ?? 'none',
+			markerStart: recoverMarker('marker-start', carrierTag, traceTag!),
+			markerEnd: recoverMarker('marker-end', carrierTag, traceTag!),
 			...(net === undefined ? {} : { net }),
 			...(signalKind === undefined ? {} : { signalKind }),
 			...(width === undefined ? {} : { width: Number(width) }),

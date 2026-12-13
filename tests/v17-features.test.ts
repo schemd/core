@@ -356,6 +356,24 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 		const t0 = performance.now();
 		expect(parseSchematicSvg(hostile).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
 		expect(performance.now() - t0).toBeLessThan(100);
+
+		// Open markers live on schematic-marker-carrier; malformed marker URLs degrade safely to 'none'.
+		const openMarkers = compileSchematic(
+			'port:A at (80, 100) #blue\nport:B at (320, 100) #blue [orientation=left]\nA.out -> B.in #blue [line marker-start=open-arrow marker-end=triangle]',
+			{ title: 'Open', mode: 'full', palette: 'dark' }
+		);
+		expect(parseSchematicSvg(openMarkers.svg).connections[0]).toMatchObject({
+			markerStart: 'open-arrow',
+			markerEnd: 'triangle'
+		});
+		const badMarkers =
+			'<g class="schematic-component" data-node-id="A" data-node-kind="port" data-node-label="" data-source-line="1" transform="translate(10 10)"><use class="schematic-token schematic-token--blue" /></g>' +
+			'<g class="schematic-wire" data-wire-source="A.out" data-wire-target="B.in" data-source-line="2"><path class="schematic-token schematic-token--blue schematic-trace" d="M 0 0 L 10 0" marker-start="bad" marker-end="url(#unclosed" /></g>' +
+			'<g class="schematic-wire" data-wire-source="A.out" data-wire-target="B.in" data-source-line="3"><path class="schematic-token schematic-token--blue schematic-trace" d="M 0 0 L 10 0" marker-start="url(#x-marker-123)" marker-end="url(#nope)" /></g>';
+		expect(parseSchematicSvg(badMarkers).connections.map((w) => [w.markerStart, w.markerEnd])).toEqual([
+			['none', 'none'],
+			['none', 'none']
+		]);
 	});
 
 	test('counts standalone UTF-8 title bytes accurately, paints internal text fills, and avoids sigHash collisions', () => {
