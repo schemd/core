@@ -86,12 +86,12 @@ export const NAMED_QUANTUM_GATE_KINDS = /* @__PURE__ */ w('xgate ygate zgate sga
 export type NamedQuantumGateKind = (typeof NAMED_QUANTUM_GATE_KINDS)[number];
 export const QUANTUM_SPECIAL_KINDS = /* @__PURE__ */ w('measure reset prepare swap control cz cphase toffoli controlled barrier delay classical-bit classical-register');
 export type QuantumSpecialKind = (typeof QUANTUM_SPECIAL_KINDS)[number];
-export const QUANTUM_GATE_KINDS = [
+export const QUANTUM_GATE_KINDS = /* @__PURE__ */ (() => [
 	'hadamard',
 	'cnot',
 	'qgate',
 	...NAMED_QUANTUM_GATE_KINDS
-] as const;
+] as const)();
 /** A supported native or polymorphic quantum gate keyword. */
 export type QuantumGateKind = (typeof QUANTUM_GATE_KINDS)[number];
 
@@ -103,7 +103,7 @@ export const UML_COMPONENT_KINDS = /* @__PURE__ */ w(
 export type UmlComponentKind = (typeof UML_COMPONENT_KINDS)[number];
 
 /** Complete, collision-free component keyword registry. */
-export const COMPONENT_KINDS = [
+export const COMPONENT_KINDS = /* @__PURE__ */ (() => [
 	...PASSIVE_KINDS,
 	...ANALOG_KINDS,
 	...ELECTRICAL_COMPONENT_KINDS,
@@ -113,7 +113,7 @@ export const COMPONENT_KINDS = [
 	...QUANTUM_SPECIAL_KINDS,
 	...UML_COMPONENT_KINDS,
 	'ic'
-] as const;
+] as const)();
 /** Any component keyword that can begin a declaration. */
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 

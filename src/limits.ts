@@ -209,11 +209,12 @@ const CONFIGURABLE_LIMITS = Object.keys(LIMIT_DEFAULTS);
  * else is a default a caller may tighten per compilation through
  * {@link SchematicLimitOptions}.
  */
-export const SCHEMATIC_LIMITS = Object.freeze({
-	minimumBound: MIN_SCHEMATIC_BOUND,
-	maximumBound: MAX_SCHEMATIC_BOUND,
-	...LIMIT_DEFAULTS
-});
+export const SCHEMATIC_LIMITS = /* @__PURE__ */ (() =>
+	Object.freeze({
+		minimumBound: MIN_SCHEMATIC_BOUND,
+		maximumBound: MAX_SCHEMATIC_BOUND,
+		...LIMIT_DEFAULTS
+	}))();
 
 /**
  * Validate a caller's budget and fill every omitted field from the defaults.

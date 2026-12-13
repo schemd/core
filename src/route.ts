@@ -72,7 +72,13 @@ interface Copper {
 	dead?: boolean;
 }
 
-const CELL = 128_000;
+function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, cap: number): T {
+	const out = new (arr.constructor as new (n: number) => T)(cap);
+	out.set(arr);
+	return out;
+}
+
+const CELL_SHIFT = 17;
 const CELL_OFFSET = 16_384;
 
 export class Buckets<T> {
@@ -85,15 +91,11 @@ export class Buckets<T> {
 
 	add(item: T, rect: IRect): void {
 		const id = this.items.push(item) - 1;
-		if (id >= this.stamps.length) {
-			const g = new Uint32Array(this.stamps.length * 2);
-			g.set(this.stamps);
-			this.stamps = g;
-		}
-		const x1 = Math.floor(rect.maxX / CELL);
-		const y0 = Math.floor(rect.minY / CELL);
-		const y1 = Math.floor(rect.maxY / CELL);
-		for (let x = Math.floor(rect.minX / CELL); x <= x1; x += 1) {
+		if (id >= this.stamps.length) this.stamps = growTyped(this.stamps, this.stamps.length * 2);
+		const x1 = rect.maxX >> CELL_SHIFT;
+		const y0 = rect.minY >> CELL_SHIFT;
+		const y1 = rect.maxY >> CELL_SHIFT;
+		for (let x = rect.minX >> CELL_SHIFT; x <= x1; x += 1) {
 			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
 			for (let y = y0; y <= y1; y += 1) append(this.cells, base + y, id);
 		}
@@ -103,10 +105,10 @@ export class Buckets<T> {
 		const items = this.items;
 		const len = items.length;
 		if (len === 0) return items;
-		const x0 = Math.floor(rect.minX / CELL);
-		const x1 = Math.floor(rect.maxX / CELL);
-		const y0 = Math.floor(rect.minY / CELL);
-		const y1 = Math.floor(rect.maxY / CELL);
+		const x0 = rect.minX >> CELL_SHIFT;
+		const x1 = rect.maxX >> CELL_SHIFT;
+		const y0 = rect.minY >> CELL_SHIFT;
+		const y1 = rect.maxY >> CELL_SHIFT;
 		if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 >= len) return items;
 		const ep = ++this.epoch;
 		const stamps = this.stamps;
@@ -286,34 +288,32 @@ function estimate(dx: number, dy: number, dir: number, end: number, face: number
 const heapLt = (f1: number, g1: number, s1: number, f2: number, g2: number, s2: number): boolean =>
 	f1 < f2 || (f1 === f2 && (g1 > g2 || (g1 === g2 && s1 < s2)));
 
-function heapPush(st: number, g: number, f: number): void {
-	let hs = hState;
-	let hf = hF;
-	let hg = hG;
-	if (hSize === hs.length) {
-		const cap = hSize * 2;
-		const ns = new Int32Array(cap);
-		const nf = new Float64Array(cap);
-		const ng = new Float64Array(cap);
-		ns.set(hs);
-		nf.set(hf);
-		ng.set(hg);
-		hs = hState = ns;
-		hf = hF = nf;
-		hg = hG = ng;
-	}
-	let i = hSize++;
+function siftUp(i: number, st: number, g: number, f: number): void {
+	const hs = hState;
+	const hf = hF;
+	const hg = hG;
 	while (i > 0) {
 		const p = (i - 1) >> 1;
-		if (!heapLt(f, g, st, hf[p]!, hg[p]!, hs[p]!)) break;
+		const pf = hf[p]!;
+		if (f > pf || (f === pf && !heapLt(f, g, st, pf, hg[p]!, hs[p]!))) break;
 		hs[i] = hs[p]!;
-		hf[i] = hf[p]!;
+		hf[i] = pf;
 		hg[i] = hg[p]!;
 		i = p;
 	}
 	hs[i] = st;
 	hf[i] = f;
 	hg[i] = g;
+}
+
+function heapPush(st: number, g: number, f: number): void {
+	if (hSize === hState.length) {
+		const cap = hSize * 2;
+		hState = growTyped(hState, cap);
+		hF = growTyped(hF, cap);
+		hG = growTyped(hG, cap);
+	}
+	siftUp(hSize++, st, g, f);
 }
 
 function heapPop(): number {
@@ -323,24 +323,23 @@ function heapPop(): number {
 	const top = hs[0]!;
 	const sz = --hSize;
 	if (sz > 0) {
-		const ls = hs[sz]!;
-		const lf = hf[sz]!;
-		const lg = hg[sz]!;
 		let i = 0;
 		for (;;) {
-			const l = i * 2 + 1;
+			const l = (i << 1) + 1;
 			if (l >= sz) break;
 			const r = l + 1;
-			const c = r < sz && heapLt(hf[r]!, hg[r]!, hs[r]!, hf[l]!, hg[l]!, hs[l]!) ? r : l;
-			if (!heapLt(hf[c]!, hg[c]!, hs[c]!, lf, lg, ls)) break;
+			let c = l;
+			if (r < sz) {
+				const rf = hf[r]!;
+				const fl = hf[l]!;
+				if (rf < fl || (rf === fl && heapLt(rf, hg[r]!, hs[r]!, fl, hg[l]!, hs[l]!))) c = r;
+			}
 			hs[i] = hs[c]!;
 			hf[i] = hf[c]!;
 			hg[i] = hg[c]!;
 			i = c;
 		}
-		hs[i] = ls;
-		hf[i] = lf;
-		hg[i] = lg;
+		siftUp(i, hs[sz]!, hg[sz]!, hf[sz]!);
 	}
 	return top;
 }
@@ -867,6 +866,8 @@ export function routeWires(input: RouterInput): RouterResult {
 				const cp = crossArr[st]!;
 				const baseCross = cp >>> 1;
 				const basePaid = cp & 1;
+				const pst = st ^ 3;
+				if (dir !== 0 && (flags & OTHER_ANY) === 0 && stampArr[pst] === ep && g >= gArr[pst]! + BEND && (crossArr[pst]! & 1) <= basePaid && crossArr[pst]! <= cp) continue;
 
 				if (canShot && dir !== 0 && (prevSt < 0 || (prevSt & 3) !== dir)) {
 					const h = dir === 1;
@@ -926,17 +927,23 @@ export function routeWires(input: RouterInput): RouterResult {
 						cost += pen;
 					}
 					const nst = (next << 2) | ndir;
+					const newCp = (crossed << 1) | (pen > 0 || hist > 0 ? 1 : basePaid);
 					if (stampArr[nst] === ep) {
 						const known = gArr[nst]!;
 						if (cost > known || (cost === known && crossed >= crossArr[nst]! >>> 1)) continue;
 					}
+					const ost = nst ^ 3;
+					if (next !== targetCell && (nf & OTHER_ANY) === 0 && stampArr[ost] === ep && cost >= gArr[ost]! + BEND) {
+						const ocp = crossArr[ost]!;
+						if ((ocp & 1) <= (newCp & 1) && ocp <= newCp) continue;
+					}
 					const fNext = cost + estimate(nx - targetX, ny - targetY, ndir, end, face);
 					if (fNext > maxF) continue;
 					gArr[nst] = cost;
-					crossArr[nst] = (crossed << 1) | (pen > 0 || hist > 0 ? 1 : basePaid);
+					crossArr[nst] = newCp;
 					prevArr[nst] = st;
 					stampArr[nst] = ep;
-					if ((fNext < f || (fNext === f && cost > g)) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
+					if ((fNext < f || (fNext === f && cost > g) || hSize === 0 || fNext < hF[0]!) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
 						if (hotSt >= 0) heapPush(hotSt, hotG, hotF);
 						hotSt = nst;
 						hotG = cost;
@@ -994,11 +1001,6 @@ export function routeWires(input: RouterInput): RouterResult {
 		if (found.priced) {
 			const wide = searchWindow(whole)!;
 			if (wide.cost < found.cost) found = wide;
-			else if (found.crossings > 0 && found.crossings <= MAX_AVOIDABLE_CROSSINGS) {
-				const better = searchWindow(win);
-				/* v8 ignore next */
-				if (better !== undefined && better.crossings < found.crossings) found = better;
-			}
 		}
 		return flip ? found.path.reverse() : found.path;
 	};
