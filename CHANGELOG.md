@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
-## [1.7.1] - Unreleased
+## [1.7.1] - 2026-12-13
 
 This patch reduces the compiler bundle size and the work required to route orthogonal wires. Existing diagrams and integrations need no changes.
 
