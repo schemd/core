@@ -111,23 +111,22 @@ function unescapeXml(value: string): string {
 		.replaceAll('&amp;', '&');
 }
 
-/** Slice the inner markup of a `<g>` element linearly, respecting nested `<g>` tags. */
+/** Slice the inner markup of a `<g>` element with monotonic open/close cursors (no rescanning). */
 function groupBody(svg: string, start: number): string {
 	let depth = 1;
-	let pos = start;
-	for (;;) {
-		const open = svg.indexOf('<g', pos);
-		const close = svg.indexOf('</g>', pos);
-		if (close < 0) return svg.slice(start);
+	let open = svg.indexOf('<g', start);
+	let close = svg.indexOf('</g>', start);
+	while (close >= 0) {
 		if (open >= 0 && open < close) {
 			if (/[\s>]/.test(svg[open + 2]!)) depth += 1;
-			pos = open + 2;
+			open = svg.indexOf('<g', open + 2);
 		} else {
 			depth -= 1;
 			if (depth === 0) return svg.slice(start, close);
-			pos = close + 4;
+			close = svg.indexOf('</g>', close + 4);
 		}
 	}
+	return svg.slice(start);
 }
 
 /** Find the first opening tag inside `body` whose `class` list carries `cls` (and not `skip`). */

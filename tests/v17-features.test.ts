@@ -347,7 +347,7 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			['E', { kind: 'token', value: 'slate' }]
 		]);
 
-		// Adversarial CodeQL witness input must scan in linear time.
+		// Adversarial CodeQL witness and deeply nested <g> inputs must scan without rescanning stalls.
 		const hostile =
 			'<g class="schematic-component" data-node-id="X" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
 			'<use class="' +
@@ -355,6 +355,11 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			'" /></g>';
 		const t0 = performance.now();
 		expect(parseSchematicSvg(hostile).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+		const deepGroups =
+			'<g class="schematic-component" data-node-id="Y" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
+			'<g>'.repeat(5000) +
+			'</g>';
+		expect(parseSchematicSvg(deepGroups).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
 		expect(performance.now() - t0).toBeLessThan(100);
 
 		// Open markers live on schematic-marker-carrier; malformed marker URLs degrade safely to 'none'.
