@@ -443,15 +443,34 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 						standard
 					})
 				).toThrow(/geometry exceeds the declared 100x200 bounds/);
-				expect(
-					compileSchematic(`resistor:R1 at (72, 100) #blue [type=potentiometer orientation=${orientation}]`, {
-						title: 'T',
-						bounds: { width: 100, height: 200 },
-						labels: 'none',
-						standard
-					}).svg
-				).toContain('M 0 28');
+					expect(
+						compileSchematic(`resistor:R1 at (72, 100) #blue [type=potentiometer orientation=${orientation}]`, {
+							title: 'T',
+							bounds: { width: 100, height: 200 },
+							labels: 'none',
+							standard
+						}).svg
+					).toContain('M 0 28');
+				}
 			}
+
+		// Every passive and diode variant with drawn geometry past ±18 / ±20 reports its full vertical extent.
+		for (const [decl, ey] of [
+			['resistor:R1 at (100, Y) #blue [type=thermistor]', 19],
+			['resistor:R1 at (100, Y) #blue [type=variable]', 20],
+			['resistor:R1 at (100, Y) #blue [type=rheostat]', 20],
+			['resistor:R1 at (100, Y) #blue [type=ldr]', 27],
+			['capacitor:C1 at (100, Y) #blue [type=variable]', 20],
+			['inductor:L1 at (100, Y) #blue [type=coupled]', 24],
+			['inductor:L1 at (100, Y) #blue [type=transformer]', 24],
+			['diode:D1 at (100, Y) #blue [type=scr]', 22],
+			['diode:D1 at (100, Y) #blue [type=triac]', 25]
+		] as const) {
+			const bounds = { width: 200, height: 100 };
+			expect(() => compileSchematic(decl.replace('Y', String(100 - ey + 1)), { title: 'T', bounds, labels: 'none' }), decl).toThrow(
+				/geometry exceeds the declared 200x100 bounds/
+			);
+			expect(compileSchematic(decl.replace('Y', String(100 - ey)), { title: 'T', bounds, labels: 'none' }).svg, decl).toContain('<svg');
 		}
 
 		// Prototype keys like #constructor or #toString must never leak inherited Object.prototype properties.

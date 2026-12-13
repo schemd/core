@@ -460,11 +460,11 @@
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/resistor/variable": {
-		"drawing": "d711ec5a9cb94192361028eea81755916238bc2bf398364d4b5c4e5e79d101fb",
+		"drawing": "bb4c7c284a58efd609f3286bf82acf9a039dbbf4ae66affae96ca818d18277e1",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/resistor/rheostat": {
-		"drawing": "4f81e10ba2d9fe61ae772fd88879e3bda4737f0236b39e311d7ab5c50c2ee2c5",
+		"drawing": "4785a36b73f87834c872b3cac16318e9b557deb6a001b5ff543d958b31f49614",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/resistor/potentiometer": {
@@ -472,11 +472,11 @@
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/resistor/thermistor": {
-		"drawing": "c3d739ed1739edfc3f80b909a1ab4cb3e0bcbe62ce5b5e4030bb2729942d39b2",
+		"drawing": "db5a91ce74904b0ff15e69b3f1c4cae1cbd5701574ca514145e42fe7169ca8d7",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/resistor/ldr": {
-		"drawing": "7a90589134211f1df23f3198b7d0337144096ece2981ee1eaeb5d9fb9d1a4b73",
+		"drawing": "6fae2440372a6ae8dcc7f136db48f69ec003d36e0ba3669c199cd83332586d0a",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/diode/standard": {
@@ -504,11 +504,11 @@
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/diode/scr": {
-		"drawing": "a0cef6dbb0640b8f644daacfdd9b2605f945699296adecb2681f5453a298c3e4",
+		"drawing": "5e79d5cbb56ffb67ccb0569259332d483497c51b3b79e582d0e28425af72b7a9",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/diode/triac": {
-		"drawing": "286ed7ef5f483b0afafd8500d0ddd5aa401bc6d43a332dfbefe4643efb2a2e65",
+		"drawing": "16091fdb5d61a4d296b0ae36dc953884b5e42029b2afd17c2926b453d85a1cda",
 		"evidence": "87a23aa472da391ac32243b3222bcec4be5781282cb69484e2659b29d0866a72"
 	},
 	"variant/transistor/npn": {

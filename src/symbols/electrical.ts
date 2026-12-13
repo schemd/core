@@ -74,6 +74,20 @@ const PASSIVE_RES_EXTRA: Readonly<Record<string, string>> = {
 	ldr: 'M 15 -27 L 4 -16 M 4 -16 H 9 V -21 M 27 -20 L 16 -9 M 16 -9 H 21 V -14'
 };
 
+const EXTRA_EY: Readonly<Record<string, number>> = {
+	thermistor: 19,
+	variable: 20,
+	rheostat: 20,
+	scr: 22,
+	coupled: 24,
+	transformer: 24,
+	triac: 25,
+	ldr: 27,
+	potentiometer: 28,
+	led: 30,
+	photodiode: 30
+};
+
 const passive: KindDef<PassiveComponent> = {
 	parse(kind, common, options, line) {
 		const k = kind as PassiveComponent['kind'];
@@ -89,7 +103,7 @@ const passive: KindDef<PassiveComponent> = {
 			...orientation(options, line)
 		};
 	},
-	extents: (c) => [42_000, c.kind === 'resistor' && c.passiveType === 'potentiometer' ? 28_000 : 18_000],
+	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
 	draw(c, p) {
 		const v = c.passiveType ?? 'fixed';
@@ -129,7 +143,7 @@ const diode: KindDef<DiodeComponent> = {
 		only(options, 'type orientation', line);
 		return { kind: 'diode', ...common, diodeType: enumOption(options.get('type'), DIODE_TYPES, line), ...orientation(options, line) };
 	},
-	extents: (c) => [42_000, c.diodeType === 'led' || c.diodeType === 'photodiode' ? 30_000 : 20_000],
+	extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],
 	...twoTerminal([port('anode', -42, 0, -1, 0), port('cathode', 42, 0, 1, 0)], { anode: 0, a: 0, cathode: 1, k: 1, c: 1 }),
 	draw(c, p) {
 		if (c.diodeType === 'triac') return P(p, 'M -42 0 H -15 L 9 -15 V 15 L -15 0 M 42 0 H 15 L -9 15 V -15 L 15 0 M 5 12 L 23 25 H 34');

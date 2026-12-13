@@ -1274,10 +1274,17 @@ const mutants = [
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
-		name: "potentiometer vertical extent accounts for its 28-unit stem",
+		name: "passive vertical extents account for variant stems, arrows, and coupled windings",
 		file: "src/symbols/electrical.ts",
-		from: "extents: (c) => [42_000, c.kind === 'resistor' && c.passiveType === 'potentiometer' ? 28_000 : 18_000],",
+		from: "extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],",
 		to: "extents: () => [42_000, 18_000],",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "diode vertical extents account for LED, photodiode, SCR, and TRIAC glyphs",
+		file: "src/symbols/electrical.ts",
+		from: "extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],",
+		to: "extents: () => [42_000, 20_000],",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
