@@ -21,6 +21,7 @@ import {
 	parseAttributes,
 	parseConnectionOptions,
 	parseSchematicColor as parseColor,
+	recordDocumentStandard,
 	scanDeclaration,
 	splitDeclarationTail,
 	type DeclarationSyntax,
@@ -48,7 +49,11 @@ import {
 
 export const parseSchematicColor: (input: string, line?: number) => SchematicColor = parseColor;
 
-const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?(?:\s+standard="([^"]+)")?\s*$/i;
+const FENCE_LEAD = /^(?:schemd|schematic)(?:\s|$)/i;
+const FENCE_ATTR = /^(bounds|title|labels|standard)="([^"]*)"(?:\s+|$)/i;
+const FENCE_BOUNDS = /^(?:(\d+)x(\d+)|auto)$/i;
+const FENCE_USAGE =
+	'A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title" labels="both|value|id|none" standard="ieee|iec". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.';
 const COMP_CACHE = new Map<string, SchematicComponent>();
 const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
 
@@ -102,17 +107,35 @@ interface NormalizedFence extends SchematicFence {
 const normalizeFence = (value: unknown): NormalizedFence => normalizeSchematicFence(value, 'Schematic', 'Parser');
 
 export function parseSchematicFence(info: string | undefined, defaultTitle = 'Engineering schematic'): SchematicFence | undefined {
-	if (info === undefined || !/^(?:schemd|schematic)(?:\s|$)/i.test(info.trim())) return undefined;
-	const match = SCHEMD_FENCE_PATTERN.exec(info.trim());
-	if (match === null) {
-		fail('A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.');
+	if (info === undefined) return undefined;
+	const trimmed = info.trim();
+	if (!FENCE_LEAD.test(trimmed)) return undefined;
+	let rest = trimmed.replace(/^(?:schemd|schematic)/i, '').trim();
+	const attrs = new Map<string, string>();
+	while (rest.length > 0) {
+		const m = FENCE_ATTR.exec(rest);
+		if (m === null) fail(FENCE_USAGE);
+		const key = m[1]!.toLowerCase();
+		if (attrs.has(key)) fail(`Fence attribute ${key} is set twice.`);
+		attrs.set(key, m[2]!);
+		rest = rest.slice(m[0].length);
 	}
+	const rawBounds = attrs.get('bounds');
+	let bounds: SchematicBounds | 'auto' = 'auto';
+	if (rawBounds !== undefined) {
+		const bm = FENCE_BOUNDS.exec(rawBounds);
+		if (bm === null) fail(FENCE_USAGE);
+		if (bm[1] !== undefined) bounds = normalizeSchematicBounds(Number(bm[1]), Number(bm[2]), 'Schematic');
+	}
+	const rawTitle = attrs.get('title');
 	const fence: SchematicFence = {
-		bounds: match[1] === undefined ? 'auto' : normalizeSchematicBounds(Number(match[1]), Number(match[2]), 'Schematic'),
-		title: normalizeSchematicTitle(match[3] ?? defaultTitle, 'Schematic')
+		bounds,
+		title: normalizeSchematicTitle(rawTitle ?? defaultTitle, 'Schematic')
 	};
-	if (match[4] !== undefined) fence.labels = normalizeSchematicLabels(match[4], 'Schematic');
-	if (match[5] !== undefined) fence.standard = normalizeSchematicStandard(match[5], 'Schematic');
+	const rawLabels = attrs.get('labels');
+	if (rawLabels !== undefined) fence.labels = normalizeSchematicLabels(rawLabels, 'Schematic');
+	const rawStd = attrs.get('standard');
+	if (rawStd !== undefined) fence.standard = normalizeSchematicStandard(rawStd, 'Schematic');
 	return fence;
 }
 
@@ -709,6 +732,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		return undefined;
 	}
 	const parsed = freezeDocument(document, hasNested);
+	recordDocumentStandard(parsed, normalized.standard);
 	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
 	return parsed;
 }

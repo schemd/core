@@ -153,10 +153,12 @@ const BUDGETS = [
 		/* 50 KiB and 43.5 KiB brotli-11 for the label control and expanded math
 		   features above plus `SCHEMATIC_LABEL_MODES` and `SCHEMATIC_LABEL_POSITIONS`
 		   exported from the package entry (50,785 B gzip, 44,313 B brotli-11). */
-		/* 51 KiB and 44.5 KiB brotli-11 for the 1.7.0 features above plus
-		   `SCHEMATIC_STANDARDS` and `SCHEMATIC_PALETTES` exported from the root. */
-		maxGzipBytes: 51 * 1024,
-		maxBrotliBytes: 44.5 * 1024
+		/* 51.5 KiB and 45 KiB brotli-11 for the 1.7.0 features above plus
+		   `SCHEMATIC_STANDARDS` and `SCHEMATIC_PALETTES`, order-independent fence
+		   attributes, full-mode palette color recovery in `decompile.ts`, and
+		   complete self-intersection checking in `route.ts`. */
+		maxGzipBytes: 51.5 * 1024,
+		maxBrotliBytes: 45 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

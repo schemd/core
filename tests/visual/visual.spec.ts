@@ -154,3 +154,14 @@ cnot:LEFT "CX" at (320,90) #emerald [orientation=left]`,
 
 	await expect(page.locator('figure')).toHaveScreenshot('two-track-cnot.png');
 });
+
+test('inline standalone SVGs with distinct descriptions expose distinct accessible names', async ({ page }) => {
+	const src = 'resistor:R1 "10k" at (120, 120) #amber';
+	const first = compileSchematic(src, { title: 'T', standalone: true, description: 'First' });
+	const second = compileSchematic(src, { title: 'T', standalone: true, description: 'Second' });
+	await page.setContent(`<!doctype html><body>${first.svg}${second.svg}</body>`);
+	const images = page.getByRole('img');
+	await expect(images).toHaveCount(2);
+	await expect(images.nth(0)).toHaveAccessibleName('T First');
+	await expect(images.nth(1)).toHaveAccessibleName('T Second');
+});

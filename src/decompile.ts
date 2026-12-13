@@ -22,6 +22,7 @@
  *
  * @packageDocumentation
  */
+import { parseSchematicColor } from './syntax.js';
 import {
 	SEMANTIC_COLORS,
 	SchematicSyntaxError,
@@ -92,6 +93,7 @@ const NODE_GROUP =
 const WIRE_GROUP = /<g class="schematic-wire[^"]*"([^>]*)>([\s\S]*?)<\/g>/g;
 const TOKEN_CLASS = /schematic-token--([a-z0-9-]+)/;
 const CUSTOM_COLOR = /--schematic-vector:\s*([^;"]+)/;
+const PALETTE_CUSTOM_COLOR = /class="[^"]*schematic-token--custom[^"]*"[^>]*\scolor="([^"]+)"/;
 const ALIAS_CLASS = /schematic-color--([a-z0-9-]+)/;
 const MARKER_END = /marker-end="url\(#[^)]*-marker-([a-z-]+)\)"/;
 const MARKER_START = /marker-start="url\(#[^)]*-marker-([a-z-]+)\)"/;
@@ -130,6 +132,18 @@ function recoverColor(markup: string): SchematicColor {
 	const custom = markup.match(CUSTOM_COLOR);
 	if (custom) return { kind: 'css', value: unescapeXml(custom[1]!.trim()) };
 	const token = markup.match(TOKEN_CLASS)?.[1];
+	if (token === 'custom') {
+		const raw = markup.match(PALETTE_CUSTOM_COLOR)?.[1];
+		if (raw !== undefined) {
+			try {
+				const parsed = parseSchematicColor(unescapeXml(raw.trim()));
+				if (parsed.kind === 'css') return parsed;
+			} catch {
+				/* Invalid or unsafe presentation colour falls back to slate. */
+			}
+		}
+		return { kind: 'token', value: 'slate' };
+	}
 	/* Checked against the compiler's own list rather than cast into it: markup
 	   this scanner did not write could carry any class at all, and inventing a
 	   seventh semantic colour would produce source the parser then rejects.

@@ -10,9 +10,12 @@ import {
 	SCHEMATIC_STANDARDS,
 	SWITCH_TYPES
 } from '../src/index.js';
-import { formatSchematicDocument } from '../src/format.js';
+import { parseSchematicSvg } from '../src/decompile.js';
+import { formatComponentDeclaration, formatSchematicDocument } from '../src/format.js';
 import { buildSchemdEbnf, buildSchemdJsonSchema, SCHEMATIC_FENCE_SCHEMA } from '../src/grammar.js';
+import { routeWires } from '../src/route.js';
 import { describeComponentPorts, SCHEMATIC_COMPONENT_SCHEMAS } from '../src/schema.js';
+import { colorAttributes } from '../src/symbols/common.js';
 
 describe('1.7.0 drafting standards (IEC resistors and sheet-level standard)', () => {
 	test('parses and validates standard in fences and compiler options', () => {
@@ -28,6 +31,25 @@ describe('1.7.0 drafting standards (IEC resistors and sheet-level standard)', ()
 			labels: 'value',
 			standard: 'ieee'
 		});
+		// Fence attributes are accepted in any order matching the published EBNF.
+		expect(parseSchematicFence('schemd standard="iec" labels="value"')).toEqual({
+			bounds: 'auto',
+			title: 'Engineering schematic',
+			labels: 'value',
+			standard: 'iec'
+		});
+		expect(parseSchematicFence('schemd standard="iec" title="EU" bounds="400x200" labels="id"')).toEqual({
+			bounds: { width: 400, height: 200 },
+			title: 'EU',
+			labels: 'id',
+			standard: 'iec'
+		});
+		expect(parseSchematicFence('schemd title="A" bounds="auto"')).toEqual({
+			bounds: 'auto',
+			title: 'A'
+		});
+		expect(() => parseSchematicFence('schemd standard="iec" standard="ieee"')).toThrow(/Fence attribute standard is set twice/);
+		expect(() => parseSchematicFence('schemd bounds="auto" bounds="400x200"')).toThrow(/Fence attribute bounds is set twice/);
 		expect(() => parseSchematicFence('schemd standard="ansi"')).toThrow(/Schematic standard must be one of: ieee, iec/);
 		expect(() =>
 			parseSchematic('resistor:R1 "10k" at (120, 120) #amber', {
@@ -68,7 +90,7 @@ describe('1.7.0 drafting standards (IEC resistors and sheet-level standard)', ()
 		expect(mixed.svg).toContain('&amp;');
 		expect(mixed.svg).toContain('A 32 24');
 		expect(mixed.document.components[0]).toMatchObject({ id: 'R1', standard: 'iec' });
-		expect(mixed.document.components[1]).not.toHaveProperty('standard');
+		expect(mixed.document.components[1]).toMatchObject({ id: 'R2', standard: 'ieee' });
 		expect(mixed.document.components[3]).toMatchObject({ id: 'G1', standard: 'iec' });
 		expect(mixed.document.components[4]).toMatchObject({ id: 'G2', standard: 'ieee' });
 
@@ -220,15 +242,170 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 		);
 	});
 
-	test('refuses routes whose target escape sits on the opposite pin stub (issue #30)', () => {
-		const fence = parseSchematicFence('schemd bounds="auto" title="Converted CircuiTikZ circuit"')!;
-		const withoutL1 = [
-			'resistor:R1 at (180, 140) #amber [orientation=up]',
-			'resistor:R2 at (126, 80) #amber [orientation=left]',
-			'R1.out -> R2.in #amber [ortho]'
+	test('preserves explicit standard=ieee overrides when formatting under an IEC fence', () => {
+		const opts = { title: 'Mixed', standard: 'iec' } as const;
+		const src = [
+			'resistor:R1 "10k" at (120, 120) #amber [standard=ieee]',
+			'resistor:R2 "20k" at (320, 120) #amber',
+			'capacitor:C1 "10uF" at (520, 120) #cyan',
+			'and:G1 "AND" at (120, 260) #blue [standard=ieee]',
+			'and:G2 "IEC" at (320, 260) #blue'
 		].join('\n');
-		const withL1 = `inductor:L1 at (246, 98) #purple\n${withoutL1}`;
-		expect(() => compileSchematic(withoutL1, fence)).toThrow(/No orthogonal route from R1\.out to R2\.in/);
-		expect(() => compileSchematic(withL1, fence)).toThrow(/No orthogonal route from R1\.out to R2\.in/);
+		const before = compileSchematic(src, opts);
+		const formatted = formatSchematicDocument(before.document);
+		expect(formatted).toContain('resistor:R1 "10k" at (120, 120) #amber [standard=ieee]');
+		expect(formatted).toContain('resistor:R2 "20k" at (320, 120) #amber\n');
+		expect(formatted).toContain('capacitor:C1 "10uF" at (520, 120) #cyan\n');
+		expect(formatted).toContain('and:G1 "AND" at (120, 260) #blue [standard=ieee]');
+		expect(formatted).toContain('and:G2 "IEC" at (320, 260) #blue\n');
+		const after = compileSchematic(formatted, opts);
+		expect(after.svg).toBe(before.svg);
+		// Explicit options override document metadata in formatSchematicDocument and formatComponentDeclaration.
+		expect(formatSchematicDocument(before.document, { standard: 'ieee' })).toContain('resistor:R2 "20k" at (320, 120) #amber [standard=iec]');
+		expect(formatComponentDeclaration(before.document.components[0]!, { standard: 'iec' })).toContain('standard=ieee');
+	});
+
+	test('recovers literal, semantic, and alias colors from full-mode SVGs rendered with a palette', () => {
+		const src = [
+			'resistor:R1 "10k" at (120, 120) #ff3366',
+			'resistor:R2 at (320, 120) #blue',
+			'resistor:R3 at (520, 120) #brand',
+			'R1.out -> R2.in #123456 [ortho]',
+			'R2.out -> R3.in #amber [ortho]'
+		].join('\n');
+		const compiled = compileSchematic(src, { title: 'T', mode: 'full', palette: 'dark' });
+		const recovered = parseSchematicSvg(compiled.svg);
+		expect(recovered.components.map((c) => c.color)).toEqual([
+			{ kind: 'css', value: '#ff3366' },
+			{ kind: 'token', value: 'blue' },
+			{ kind: 'alias', value: 'brand' }
+		]);
+		expect(recovered.connections.map((c) => c.color)).toEqual([
+			{ kind: 'css', value: '#123456' },
+			{ kind: 'token', value: 'amber' }
+		]);
+		// Tampered/missing/non-CSS presentation colors on custom tokens fall back safely to slate.
+		const tamperedUnsafe = compiled.svg.replaceAll('color="#ff3366"', 'color="url(javascript:alert(1))"');
+		expect(parseSchematicSvg(tamperedUnsafe).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+		const tamperedToken = compiled.svg.replaceAll('color="#ff3366"', 'color="blue"');
+		expect(parseSchematicSvg(tamperedToken).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+		const tamperedMissing = compiled.svg.replaceAll(' color="#ff3366"', '');
+		expect(parseSchematicSvg(tamperedMissing).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+	});
+
+	test('counts standalone UTF-8 title bytes accurately and hashes custom descriptions into default IDs', () => {
+		const src = 'resistor:R1 "10k" at (120, 120) #amber';
+		for (const title of ['電源', '⚡\u{1F50B}']) {
+			for (const standalone of [true, false]) {
+				const out = compileSchematic(src, { title, standalone, palette: 'dark' });
+				const actualBytes = new TextEncoder().encode(out.svg).byteLength;
+				expect(out.metrics.svgBytes).toBe(actualBytes);
+				expect(compileSchematic(src, { title, standalone, palette: 'dark', limits: { svgOutputBytes: actualBytes } }).svg).toBe(out.svg);
+				expect(() =>
+					compileSchematic(src, { title, standalone, palette: 'dark', limits: { svgOutputBytes: actualBytes - 1 } })
+				).toThrow(/byte output limit/);
+			}
+		}
+
+		const first = compileSchematic(src, { title: 'T', standalone: true, description: 'First' });
+		const second = compileSchematic(src, { title: 'T', standalone: true, description: 'Second' });
+		const plain = compileSchematic(src, { title: 'T', standalone: true });
+		const firstDescId = first.svg.match(/<desc id="([^"]+)"/)?.[1];
+		const secondDescId = second.svg.match(/<desc id="([^"]+)"/)?.[1];
+		const plainDescId = plain.svg.match(/<desc id="([^"]+)"/)?.[1];
+		expect(firstDescId).toBeDefined();
+		expect(secondDescId).toBeDefined();
+		expect(firstDescId).not.toBe(secondDescId);
+		expect(firstDescId).not.toBe(plainDescId);
+	});
+
+	test('enforces full potentiometer extents in all orientations and ignores Object.prototype keys in palettes', () => {
+		// Potentiometer stem reaches 28 units from centre: fails at y=80 in 200x100 (80 + 28 = 108 > 100), fits at y=72.
+		for (const standard of ['iec', 'ieee'] as const) {
+			expect(() =>
+				compileSchematic('resistor:R1 at (100, 80) #blue [type=potentiometer]', {
+					title: 'T',
+					bounds: { width: 200, height: 100 },
+					labels: 'none',
+					standard
+				})
+			).toThrow(/geometry exceeds the declared 200x100 bounds/);
+			expect(
+				compileSchematic('resistor:R1 at (100, 72) #blue [type=potentiometer]', {
+					title: 'T',
+					bounds: { width: 200, height: 100 },
+					labels: 'none',
+					standard
+				}).svg
+			).toContain('M 0 28');
+			// Rotated orientations (down/up) swap extents to [28, 42]: fails at x=80 in 100x200, fits at x=72.
+			for (const orientation of ['down', 'up'] as const) {
+				expect(() =>
+					compileSchematic(`resistor:R1 at (80, 100) #blue [type=potentiometer orientation=${orientation}]`, {
+						title: 'T',
+						bounds: { width: 100, height: 200 },
+						labels: 'none',
+						standard
+					})
+				).toThrow(/geometry exceeds the declared 100x200 bounds/);
+				expect(
+					compileSchematic(`resistor:R1 at (72, 100) #blue [type=potentiometer orientation=${orientation}]`, {
+						title: 'T',
+						bounds: { width: 100, height: 200 },
+						labels: 'none',
+						standard
+					}).svg
+				).toContain('M 0 28');
+			}
+		}
+
+		// Prototype keys like #constructor or #toString must never leak inherited Object.prototype properties.
+		const protoDark = compileSchematic('resistor:R1 "10k" at (120, 120) #constructor', { title: 'Proto', palette: 'dark' });
+		expect(protoDark.svg).not.toContain('function Object');
+		expect(protoDark.svg).toContain('color="#dbe4ec"');
+		const protoCustom = compileSchematic(
+			'source:V1 "5V" at (120, 120) #toString [type=voltage-dc]\nmeter:M1 "V" at (300, 120) #constructor [type=voltmeter]\nhadamard:H1 at (480, 120) #amber\ncontrolled:CU1 at (660, 120) #amber [operator="Z"]\nadder:AD1 at (840, 120) #amber',
+			{ title: 'Inner', palette: { amber: '#c2410c' } }
+		);
+		expect(protoCustom.svg).not.toContain('function toString');
+		expect(protoCustom.svg).not.toContain('function Object');
+		expect(protoCustom.svg).toContain('color="#c2410c"');
+		// Even if colorAttributes receives a plain object directly, own-property lookup blocks Object.prototype keys.
+		expect(colorAttributes({ kind: 'alias', value: 'constructor' }, '', { amber: '#c2410c' })).not.toContain('color=');
+	});
+
+	test('refuses routes whose stubs or paths self-intersect (issue #30, x=126/127/128 both directions)', () => {
+		const fence = parseSchematicFence('schemd bounds="auto" title="Converted CircuiTikZ circuit"')!;
+		for (const x of [126, 127, 128]) {
+			for (const wire of ['R1.out -> R2.in #amber [ortho]', 'R2.in -> R1.out #amber [ortho]']) {
+				const withoutL1 = [
+					'resistor:R1 at (180, 140) #amber [orientation=up]',
+					`resistor:R2 at (${x}, 80) #amber [orientation=left]`,
+					wire
+				].join('\n');
+				const withL1 = `inductor:L1 at (246, 98) #purple\n${withoutL1}`;
+				expect(() => compileSchematic(withoutL1, fence), `x=${x} ${wire}`).toThrow(/No orthogonal route/);
+				expect(() => compileSchematic(withL1, fence), `L1 x=${x} ${wire}`).toThrow(/No orthogonal route/);
+			}
+		}
+		// Coinciding pins exiting along the same stub must not fold 180 degrees back onto themselves.
+		const U = 1000;
+		const foldBack = routeWires({
+			bounds: { width: 400 * U, height: 300 * U },
+			obstacles: [],
+			wires: [
+				{
+					from: { owner: 1, point: { x: 100 * U, y: 100 * U }, escape: { x: 120 * U, y: 100 * U } },
+					to: { owner: 2, point: { x: 100 * U, y: 100 * U }, escape: { x: 120 * U, y: 100 * U } },
+					net: 1,
+					group: -1,
+					joinFrom: false,
+					joinTo: false
+				}
+			],
+			fixed: [],
+			attempts: 1
+		});
+		expect(foldBack.failed).toBe(0);
 	});
 });

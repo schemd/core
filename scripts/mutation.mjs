@@ -688,8 +688,8 @@ const mutants = [
 	{
 		name: "text set beside a part starts at its anchor",
 		file: "src/renderer.ts",
-		from: "\t\t\t\t\tconst ta = t.a === undefined ? '' : ` text-anchor=\"${t.a}\"`;",
-		to: "\t\t\t\t\tconst ta = '';",
+		from: "\t\t\t\tconst ta = t.a === undefined ? '' : ` text-anchor=\"${t.a}\"`;",
+		to: "\t\t\t\tconst ta = '';",
 		tests: ["tests/regressions.test.ts","tests/labels.test.ts"]
 	},
 	{
@@ -751,8 +751,8 @@ const mutants = [
 	{
 		name: "a fence with no bounds asks for a measured sheet",
 		file: "src/parser.ts",
-		from: "(?:\\s+bounds=\"(?:(\\d+)x(\\d+)|auto)\")?(?:\\s+title=",
-		to: "(?:\\s+bounds=\"(?:(\\d+)x(\\d+)|auto)\")(?:\\s+title=",
+		from: "\tlet bounds: SchematicBounds | 'auto' = 'auto';",
+		to: "\tlet bounds: SchematicBounds | 'auto' = { width: 64, height: 64 };",
 		tests: ["tests/auto-canvas.test.ts"]
 	},
 	{
@@ -1206,7 +1206,7 @@ const mutants = [
 	{
 		name: "palette mode emits CSP-safe presentation color attributes",
 		file: "src/symbols/common.ts",
-		from: "if (activePalette !== undefined) {",
+		from: "if (palette !== undefined) {",
 		to: "if (false) {",
 		tests: ["tests/v17-features.test.ts"]
 	},
@@ -1218,10 +1218,59 @@ const mutants = [
 		tests: ["tests/diagnostics-subpath.test.ts"]
 	},
 	{
-		name: "fast-path shots respect AVOID on the target cell",
+		name: "assembled wires reject self-intersections including stub interior crossings",
 		file: "src/route.ts",
-		from: "const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & (OTHER_ANY | AVOID)) === 0;",
-		to: "const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & OTHER_ANY) === 0;",
+		from: "const points = assembleSimple(raw);\n\t\tif (points === undefined) return false;",
+		to: "const points = compact(raw);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "formatting under an IEC fence preserves explicit standard=ieee overrides",
+		file: "src/format.ts",
+		from: "const fmtOpts: FormatSchematicOptions = options?.standard !== undefined ? options : { standard: documentStandard(document) };",
+		to: "const fmtOpts: FormatSchematicOptions = {};",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "full-mode SVG recovery reads presentation color for custom palette tokens",
+		file: "src/decompile.ts",
+		from: "if (token === 'custom') {",
+		to: "if (false) {",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "standalone output counts UTF-8 title byte overhead once",
+		file: "src/renderer.ts",
+		from: "const title = chk(escapeXml(norm.title), norm.standalone ? 1 : 2);",
+		to: "const title = chk(escapeXml(norm.title), 2);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "default signature hashes custom description to avoid duplicate ARIA IDs",
+		file: "src/renderer.ts",
+		from: "${norm.description === undefined ? '' : `${norm.description}:`}",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "potentiometer vertical extent accounts for its 28-unit stem",
+		file: "src/symbols/electrical.ts",
+		from: "extents: (c) => [42_000, c.kind === 'resistor' && c.passiveType === 'potentiometer' ? 28_000 : 18_000],",
+		to: "extents: () => [42_000, 18_000],",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "fence parser rejects duplicate named attributes",
+		file: "src/parser.ts",
+		from: "if (attrs.has(key)) fail(`Fence attribute ${key} is set twice.`);",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "palette lookup checks own properties rather than Object.prototype",
+		file: "src/symbols/common.ts",
+		from: "const own = (k: string) => (Object.hasOwn(palette, k) ? palette[k] : undefined);",
+		to: "const own = (k: string) => palette[k];",
 		tests: ["tests/v17-features.test.ts"]
 	}
 ];

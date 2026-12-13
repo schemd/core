@@ -10,7 +10,7 @@
 import { epKey } from './geom.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
-import { DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
+import { DASHED_REL, documentStandard, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
 import {
 	CLASSICAL_GATE_KINDS,
 	DIGITAL_COMPONENT_KINDS,
@@ -30,6 +30,7 @@ import {
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDocument,
+	type SchematicStandard,
 	type UmlClassComponent,
 	type UmlSizedComponent
 } from './types.js';
@@ -69,9 +70,16 @@ const QMULTI_SET = new Set<string>('controlled cz cphase toffoli swap'.split(' '
 const QSPECIAL_SET = new Set<string>(QUANTUM_SPECIAL_KINDS);
 const hasOpt = (kind: ComponentKind, name: string): boolean => SCHEMATIC_COMPONENT_SCHEMAS[kind].options.some((o) => o.name === name);
 
+/** Options controlling canonical DSL formatting. */
+export interface FormatSchematicOptions {
+	/** Sheet-level drafting standard to treat as the default when omitting redundant `standard=` options. */
+	readonly standard?: SchematicStandard;
+}
+
 /** Format one parsed component into a canonical `schemd` declaration line. */
-export function formatComponentDeclaration(component: SchematicComponent): string {
+export function formatComponentDeclaration(component: SchematicComponent, options?: FormatSchematicOptions): string {
 	const defaults = schemaDefaults(component.kind);
+	const sheetStd: SchematicStandard = options?.standard ?? 'ieee';
 	const attrs: string[] = [];
 	const push = (key: string, value: string | number | undefined): void => {
 		if (value === undefined || defaults.get(key) === value) return;
@@ -85,7 +93,10 @@ export function formatComponentDeclaration(component: SchematicComponent): strin
 	if (PASSIVE_SET.has(k)) {
 		const passive = component as PassiveComponent;
 		push('type', passive.passiveType);
-		push('standard', passive.standard);
+		if (k === 'resistor') {
+			const effStd = passive.standard ?? 'ieee';
+			if (effStd !== sheetStd) attrs.push(`standard=${effStd}`);
+		}
 	} else if (k === 'diode') {
 		push('type', component.diodeType);
 	} else if (k === 'transistor') {
@@ -100,7 +111,7 @@ export function formatComponentDeclaration(component: SchematicComponent): strin
 		const g = component as ClassicalGateComponent;
 		push('inputs', g.inputs);
 		push('outputs', g.outputs);
-		push('standard', g.standard);
+		if (g.standard !== sheetStd) attrs.push(`standard=${g.standard}`);
 	} else if (DIGITAL_SET.has(k)) {
 		const d = component as DigitalComponent;
 		push('type', d.variant);
@@ -184,8 +195,9 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 }
 
 /** Serialize a validated {@link SchematicDocument} to canonical, newline-terminated `schemd` DSL. */
-export function formatSchematicDocument(document: SchematicDocument): string {
-	const comps = document.components.map(formatComponentDeclaration);
+export function formatSchematicDocument(document: SchematicDocument, options?: FormatSchematicOptions): string {
+	const fmtOpts: FormatSchematicOptions = options?.standard !== undefined ? options : { standard: documentStandard(document) };
+	const comps = document.components.map((c) => formatComponentDeclaration(c, fmtOpts));
 	const conns = document.connections.map(formatConnectionDeclaration);
 	const blocks = [comps.join('\n'), conns.join('\n')].filter((b) => b.length > 0);
 	return blocks.length === 0 ? '' : `${blocks.join('\n\n')}\n`;

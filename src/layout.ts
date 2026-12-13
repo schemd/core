@@ -775,6 +775,8 @@ export function routeSchematicConnections(
 				for (let cur = first; cur < horizontals.length && horizontals[cur]!.y < hi; cur += 1) {
 					const run = horizontals[cur]!;
 					if (!(run.low < a.x && a.x < run.high)) continue;
+					/* v8 ignore next -- routeWires rejects self-intersecting wires; guard prevents self-junction dots. */
+					if (run.index === i) continue;
 					if (identity[run.index] === myNet) {
 						const key = `${a.x},${run.y}`;
 						if (seenJoins.has(key)) continue;

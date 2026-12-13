@@ -79,16 +79,17 @@ const passive: KindDef<PassiveComponent> = {
 		const k = kind as PassiveComponent['kind'];
 		only(options, k === 'resistor' ? 'type orientation standard' : 'type orientation', line);
 		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
+		const hasStd = k === 'resistor' && options.has('standard');
 		const standard = k === 'resistor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
 		return {
 			kind: k,
 			...common,
 			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
-			...(standard === 'iec' ? { standard } : {}),
+			...(hasStd ? { standard: standard! } : {}),
 			...orientation(options, line)
 		};
 	},
-	extents: () => [42_000, 18_000],
+	extents: (c) => [42_000, c.kind === 'resistor' && c.passiveType === 'potentiometer' ? 28_000 : 18_000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
 	draw(c, p) {
 		const v = c.passiveType ?? 'fixed';
@@ -317,14 +318,14 @@ const electrical: KindDef<ElectricalComponent> = {
 			}
 		}
 	},
-	inner(c) {
+	inner(c, palette) {
 		if (c.kind === 'source') {
 			if (!VOLTAGE_SIGNS.has(c.variant!)) return '';
 			const [x, y] = PLUS_AT[c.orientation ?? 'right']!;
-			return P(colorAttributes(c.color), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
+			return P(colorAttributes(c.color, '', palette), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
 		}
 		const ch = c.variant === 'voltmeter' ? 'V' : c.variant === 'ammeter' ? 'A' : c.variant === 'motor' ? 'M' : '';
-		return ch === '' ? '' : gateLabel(c.color, ch, 14, 5);
+		return ch === '' ? '' : gateLabel(c.color, ch, 14, 5, palette);
 	},
 	symbol: (c) => `${c.kind}-${c.variant ?? ''}`
 };
