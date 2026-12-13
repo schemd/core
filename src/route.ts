@@ -72,6 +72,12 @@ interface Copper {
 	dead?: boolean;
 }
 
+function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, cap: number): T {
+	const out = new (arr.constructor as new (n: number) => T)(cap);
+	out.set(arr);
+	return out;
+}
+
 const CELL = 128_000;
 const CELL_OFFSET = 16_384;
 
@@ -85,11 +91,7 @@ export class Buckets<T> {
 
 	add(item: T, rect: IRect): void {
 		const id = this.items.push(item) - 1;
-		if (id >= this.stamps.length) {
-			const g = new Uint32Array(this.stamps.length * 2);
-			g.set(this.stamps);
-			this.stamps = g;
-		}
+		if (id >= this.stamps.length) this.stamps = growTyped(this.stamps, this.stamps.length * 2);
 		const x1 = Math.floor(rect.maxX / CELL);
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
@@ -286,34 +288,32 @@ function estimate(dx: number, dy: number, dir: number, end: number, face: number
 const heapLt = (f1: number, g1: number, s1: number, f2: number, g2: number, s2: number): boolean =>
 	f1 < f2 || (f1 === f2 && (g1 > g2 || (g1 === g2 && s1 < s2)));
 
-function heapPush(st: number, g: number, f: number): void {
-	let hs = hState;
-	let hf = hF;
-	let hg = hG;
-	if (hSize === hs.length) {
-		const cap = hSize * 2;
-		const ns = new Int32Array(cap);
-		const nf = new Float64Array(cap);
-		const ng = new Float64Array(cap);
-		ns.set(hs);
-		nf.set(hf);
-		ng.set(hg);
-		hs = hState = ns;
-		hf = hF = nf;
-		hg = hG = ng;
-	}
-	let i = hSize++;
+function siftUp(i: number, st: number, g: number, f: number): void {
+	const hs = hState;
+	const hf = hF;
+	const hg = hG;
 	while (i > 0) {
 		const p = (i - 1) >> 1;
-		if (!heapLt(f, g, st, hf[p]!, hg[p]!, hs[p]!)) break;
+		const pf = hf[p]!;
+		if (f > pf || (f === pf && !heapLt(f, g, st, pf, hg[p]!, hs[p]!))) break;
 		hs[i] = hs[p]!;
-		hf[i] = hf[p]!;
+		hf[i] = pf;
 		hg[i] = hg[p]!;
 		i = p;
 	}
 	hs[i] = st;
 	hf[i] = f;
 	hg[i] = g;
+}
+
+function heapPush(st: number, g: number, f: number): void {
+	if (hSize === hState.length) {
+		const cap = hSize * 2;
+		hState = growTyped(hState, cap);
+		hF = growTyped(hF, cap);
+		hG = growTyped(hG, cap);
+	}
+	siftUp(hSize++, st, g, f);
 }
 
 function heapPop(): number {
@@ -323,24 +323,23 @@ function heapPop(): number {
 	const top = hs[0]!;
 	const sz = --hSize;
 	if (sz > 0) {
-		const ls = hs[sz]!;
-		const lf = hf[sz]!;
-		const lg = hg[sz]!;
 		let i = 0;
 		for (;;) {
-			const l = i * 2 + 1;
+			const l = (i << 1) + 1;
 			if (l >= sz) break;
 			const r = l + 1;
-			const c = r < sz && heapLt(hf[r]!, hg[r]!, hs[r]!, hf[l]!, hg[l]!, hs[l]!) ? r : l;
-			if (!heapLt(hf[c]!, hg[c]!, hs[c]!, lf, lg, ls)) break;
+			let c = l;
+			if (r < sz) {
+				const rf = hf[r]!;
+				const fl = hf[l]!;
+				if (rf < fl || (rf === fl && heapLt(rf, hg[r]!, hs[r]!, fl, hg[l]!, hs[l]!))) c = r;
+			}
 			hs[i] = hs[c]!;
 			hf[i] = hf[c]!;
 			hg[i] = hg[c]!;
 			i = c;
 		}
-		hs[i] = ls;
-		hf[i] = lf;
-		hg[i] = lg;
+		siftUp(i, hs[sz]!, hg[sz]!, hf[sz]!);
 	}
 	return top;
 }
@@ -936,7 +935,7 @@ export function routeWires(input: RouterInput): RouterResult {
 					crossArr[nst] = (crossed << 1) | (pen > 0 || hist > 0 ? 1 : basePaid);
 					prevArr[nst] = st;
 					stampArr[nst] = ep;
-					if ((fNext < f || (fNext === f && cost > g)) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
+					if ((fNext < f || (fNext === f && cost > g) || hSize === 0 || fNext < hF[0]!) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
 						if (hotSt >= 0) heapPush(hotSt, hotG, hotF);
 						hotSt = nst;
 						hotG = cost;
@@ -994,11 +993,6 @@ export function routeWires(input: RouterInput): RouterResult {
 		if (found.priced) {
 			const wide = searchWindow(whole)!;
 			if (wide.cost < found.cost) found = wide;
-			else if (found.crossings > 0 && found.crossings <= MAX_AVOIDABLE_CROSSINGS) {
-				const better = searchWindow(win);
-				/* v8 ignore next */
-				if (better !== undefined && better.crossings < found.crossings) found = better;
-			}
 		}
 		return flip ? found.path.reverse() : found.path;
 	};

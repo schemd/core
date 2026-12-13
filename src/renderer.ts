@@ -23,12 +23,10 @@ import { colorAttributes, TEXT_PAINT } from './symbols/common.js';
 import { definition, turnOf } from './symbols/index.js';
 import { parseSchematicColor } from './syntax.js';
 import {
-	QUANTUM_GATE_KINDS,
 	SCHEMATIC_PALETTES,
 	SCHEMD_OUTPUT_MODES,
 	SCHEMD_SEMANTIC_HOOKS,
 	type CompileSchematicOptions,
-	type QuantumGateComponent,
 	type SchematicBounds,
 	type SchematicColor,
 	type SchematicComponent,
@@ -74,15 +72,16 @@ const BUILTIN_PALETTES: Readonly<Record<SchematicPalettePreset, Readonly<Record<
 	dark: mkPal('#12171d #dbe4ec #f2b558 #7aa8ff #57d7c4 #b490f5 #93a4b4 #63d98a #fb7185')
 };
 
-interface NormalizedCompileOptions extends CompileSchematicOptions {
+interface NormalizedCompileOptions {
 	bounds: SchematicBounds | 'auto';
 	title: string;
 	labels: SchematicLabelMode;
+	idPrefix: string | undefined;
 	mode: SchemdOutputMode;
 	semanticHookMask: number;
 	standalone: boolean;
-	description?: string;
-	resolvedPalette?: Readonly<Record<string, string>>;
+	description: string | undefined;
+	resolvedPalette: Readonly<Record<string, string>> | undefined;
 	limits: SchematicResolvedLimits;
 }
 
@@ -154,10 +153,13 @@ export class BoundedSvgWriter {
 function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 	const base = normalizeSchematicFence(value, 'Render');
 	const c = value as Record<string, unknown>;
-	const idPrefix = c.idPrefix;
-	if (idPrefix !== undefined && (typeof idPrefix !== 'string' || idPrefix.length > 128)) {
-		fail('Render idPrefix must be a string of at most 128 characters.');
-	}
+	const checkStr = (v: unknown, name: string, max: number): string | undefined => {
+		if (v !== undefined && (typeof v !== 'string' || v.length > max)) {
+			fail(`Render ${name} must be a string of at most ${max} characters.`);
+		}
+		return v;
+	};
+	const idPrefix = checkStr(c.idPrefix, 'idPrefix', 128);
 	const mode = c.mode;
 	if (mode !== undefined && !(SCHEMD_OUTPUT_MODES as readonly unknown[]).includes(mode)) {
 		fail('Render mode must be one of: default, embedded-css, or full.');
@@ -177,17 +179,11 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 	if (standalone !== undefined && typeof standalone !== 'boolean') {
 		fail('Render standalone must be a boolean.');
 	}
-	const description = c.description;
-	if (description !== undefined && (typeof description !== 'string' || description.length > 2048)) {
-		fail('Render description must be a string of at most 2048 characters.');
-	}
+	const description = checkStr(c.description, 'description', 2048);
 	let resolvedPalette: Readonly<Record<string, string>> | undefined;
 	const rawPalette = c.palette;
 	if (rawPalette !== undefined) {
-		if (typeof rawPalette === 'string') {
-			if (!(SCHEMATIC_PALETTES as readonly unknown[]).includes(rawPalette)) {
-				fail("Render palette must be 'light', 'dark', or a color map.");
-			}
+		if (typeof rawPalette === 'string' && (SCHEMATIC_PALETTES as readonly unknown[]).includes(rawPalette)) {
 			resolvedPalette = BUILTIN_PALETTES[rawPalette as SchematicPalettePreset];
 		} else if (typeof rawPalette === 'object' && rawPalette !== null && !Array.isArray(rawPalette)) {
 			const map = Object.create(null) as Record<string, string>;
@@ -205,12 +201,12 @@ function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
 	}
 	return {
 		...base,
-		...(idPrefix === undefined ? {} : { idPrefix }),
+		idPrefix,
 		mode: (mode ?? 'default') as SchemdOutputMode,
 		semanticHookMask: mask,
 		standalone: standalone === true,
-		...(description === undefined ? {} : { description }),
-		...(resolvedPalette === undefined ? {} : { resolvedPalette })
+		description,
+		resolvedPalette
 	};
 }
 
@@ -341,9 +337,8 @@ function componentMetadata(c: SchematicComponent): string {
 	if (isQuantumSpecial(c)) {
 		return join(c.operator, c.controlType, c.controls > 0 && `${c.controls} controls`, c.targets > 0 && `${c.targets} targets`, c.width > 1 && `${c.width} bit`);
 	}
-	if ((QUANTUM_GATE_KINDS as readonly string[]).includes(c.kind)) {
-		const g = c as QuantumGateComponent;
-		return join(g.parameter, g.phase, g.matrix);
+	if ('parameter' in c || 'phase' in c || 'matrix' in c) {
+		return join(c.parameter, c.phase, c.matrix);
 	}
 	if (c.kind === 'ic') return `${c.pins.left.length + c.pins.right.length + c.pins.top.length + c.pins.bottom.length} pins`;
 	if ('variant' in c && !isUmlComponent(c)) return String(c.variant);
@@ -394,7 +389,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 				document
 			])
 		);
-	const cand = (norm.idPrefix ?? `schematic-${sigHash()}`).replace(/[^A-Za-z0-9_-]/g, '-');
+	const cand = norm.idPrefix?.replace(/[^A-Za-z0-9_-]/g, '-') ?? '';
 	const safePrefix = /[A-Za-z0-9]/.test(cand) ? cand : `schematic-${sigHash()}`;
 	const titleId = `${safePrefix}-title`;
 	const descId = `${safePrefix}-description`;
@@ -428,15 +423,17 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	let symDefs = '';
 	const vecPaint = `class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${pal !== undefined ? '' : ' style="stroke:var(--schematic-vector,currentColor)"'}`;
 	const ndPaint = `class="schematic-token schematic-node-fill" ${TEXT_PAINT}${pal !== undefined ? '' : ' style="fill:var(--schematic-vector,currentColor)"'}`;
-	const usedMarkers = new Set<SchematicSignalMarker>();
-	for (const c of document.connections) {
-		usedMarkers.add(c.markerStart);
-		usedMarkers.add(c.markerEnd);
-	}
 	let markerDefs = '';
-	for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
-		if (usedMarkers.has(name)) {
-			markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
+	if (nConn > 0) {
+		const usedMarkers = new Set<SchematicSignalMarker>();
+		for (const c of document.connections) {
+			usedMarkers.add(c.markerStart);
+			usedMarkers.add(c.markerEnd);
+		}
+		for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
+			if (usedMarkers.has(name)) {
+				markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
+			}
 		}
 	}
 	const embeddedDefs = styles

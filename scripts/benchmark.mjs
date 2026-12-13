@@ -14,7 +14,8 @@ const MAX_MEDIAN_MS = new Map([
 	 * search on a crowded channel rather than a retry loop.
 	 */
 	['contended-12-wire-bus', 120],
-	['serpentine-long-route', 40]
+	['serpentine-long-route', 40],
+	['vertical-stack-8000', 40]
 ]);
 
 const simpleSource = `source:VIN "AC" at (90,150) #blue [type=voltage-ac]
@@ -82,6 +83,15 @@ for (let c = 0; c < serpentineCols; c += 1) {
 serpentineLines.push(`port:B "B" at (${serpentineW - 80}, 120) #emerald [orientation=left]`);
 serpentineLines.push('A.out -> B.in #blue [ortho]');
 const serpentineSource = serpentineLines.join('\n');
+
+/*
+ * A single-column stack of 8,000 junctions: every body shares one x extent,
+ * guarding 2D spatial indexing in geometry validation against x-only O(n^2) sweeps.
+ */
+const verticalStackSource = Array.from(
+	{ length: 8_000 },
+	(_, index) => `junction:J${index} "j" at (128,${32 + 64 * index}) #blue`
+).join('\n');
 
 const repeatedSource = (count) =>
 	Array.from(
@@ -156,6 +166,12 @@ const report = {
 			serpentineSource,
 			{ bounds: { width: serpentineW, height: serpentineH }, title: 'Long serpentine route benchmark', idPrefix: 'serpentine' },
 			9
+		),
+		measure(
+			'vertical-stack-8000',
+			verticalStackSource,
+			{ bounds: { width: 256, height: 1_048_576 }, labels: 'none', title: 'Vertical stack benchmark', idPrefix: 'vstack' },
+			5
 		)
 	],
 	repeatedSymbols: {

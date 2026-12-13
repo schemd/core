@@ -575,10 +575,10 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
 				const attrs = parseAttributes(tail.options, lineNum);
 				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
-					if (!attrs.has(k)) return undefined;
-					const v = enumOption(attrs.get(k), vals, lineNum, k);
+					const v = attrs.get(k);
+					if (v === undefined) return undefined;
 					attrs.delete(k);
-					return v;
+					return enumOption(v, vals, lineNum, k);
 				};
 				const isNonUml = attrs.size > 0 && !uml;
 				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;

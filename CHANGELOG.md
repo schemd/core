@@ -2,6 +2,21 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.7.1] - 2026-12-13
+
+This patch reduces the compiler bundle size and the work required to route orthogonal wires. Existing diagrams and integrations need no changes.
+
+### Performance
+
+- The A* router makes fewer priority queue comparisons, skips queue operations when a successor is already the next choice, and avoids repeating an identical search.
+- Applications that import only `compileSchematic` can omit unused component registries and limits metadata. Compared with `1.7.0`, the compiler bundle shrinks by 534 bytes minified, 147 bytes with gzip, and 79 bytes with Brotli. The size budgets are unchanged.
+- The renderer skips marker collection on diagrams without wires. The parser avoids a second lookup when reading component options.
+
+### Verified
+
+- All 30,000 seeded routing layouts produced byte-identical SVGs compared with `1.7.0`. The public TypeScript declarations are unchanged.
+- New regression tests cover exact routes under a three-crossing limit, overlap diagnostics across spatial buckets, and vertical stacks of up to 16,000 components.
+
 ## [1.7.0] - 2026-12-13
 
 Adds sheet-level and per-resistor IEC 60617 symbol selection (`standard="iec"`), distinct switch and push-button glyphs (`spst-closed`, `pushbutton`, `pushbutton-nc`), bare `<svg>` output (`standalone`), custom `<desc>` accessibility text (`description`), and CSP-safe self-contained rendering (`palette` with presentation `color` attributes and native `text-anchor` attributes everywhere). Also fixes `@schemd/core/diagnostics` so both parser and layout out-of-bounds errors classify as `component-out-of-bounds`.

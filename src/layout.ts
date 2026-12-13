@@ -21,7 +21,15 @@ import {
 	type IRect
 } from './geom.js';
 import { mathLabelTextWidthAt } from './math-label.js';
-import { fail, fmtCount, MAX_SCHEMATIC_BOUND, MIN_SCHEMATIC_BOUND, resolveSchematicLimits, SCHEMATIC_LIMITS } from './limits.js';
+import {
+	fail,
+	fmtCount,
+	MAX_SCHEMATIC_BOUND,
+	MAX_SCHEMATIC_ROUTING_ATTEMPTS,
+	MAX_SCHEMATIC_WIRE_CROSSINGS,
+	MIN_SCHEMATIC_BOUND,
+	resolveSchematicLimits
+} from './limits.js';
 import { EMPTY_ROUTING_REPORT } from './route-cache.js';
 import { Buckets, MAX_ROUTER_STATES, routeWires, type RouterFixed, type RouterObstacle, type RouterTerminal, type RouterWire } from './route.js';
 import { canonicalName, definition, halfExtents, placedPort, placedPorts, resolvePlaced, TURNS, type PlacedPort } from './symbols/index.js';
@@ -413,8 +421,8 @@ export function routeSchematicConnections(
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
 	bounds?: SchematicBounds,
-	wireCrossings: number = SCHEMATIC_LIMITS.wireCrossings,
-	routingAttempts: number = SCHEMATIC_LIMITS.routingAttempts,
+	wireCrossings: number = MAX_SCHEMATIC_WIRE_CROSSINGS,
+	routingAttempts: number = MAX_SCHEMATIC_ROUTING_ATTEMPTS,
 	defaultLabels: SchematicLabelMode = 'both',
 	preBodies?: readonly SchematicRectangle[],
 	preList?: readonly SchematicComponent[]
@@ -868,7 +876,7 @@ export const routeConnections = (
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
 	bounds?: SchematicBounds,
-	wireCrossings: number = SCHEMATIC_LIMITS.wireCrossings
+	wireCrossings: number = MAX_SCHEMATIC_WIRE_CROSSINGS
 ): readonly RoutedConnection[] => routeSchematicConnections(connections, components, bounds, wireCrossings).routes;
 
 export const routeConnection = (connection: SchematicConnection, components: ReadonlyMap<string, SchematicComponent>, bounds?: SchematicBounds): RoutedConnection =>
