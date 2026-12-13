@@ -30,6 +30,8 @@ describe('@schemd/core/diagnostics', () => {
 			['Wire crossing complexity exceeds 2,000 intersections.', 'wire-crossing-limit', { limit: 2000 }],
 			['Orthogonal routing complexity exceeds 250,000 search states.', 'wire-complexity-limit', { limit: 250000 }],
 			['Connection trace exceeds the declared schematic bounds.', 'wire-out-of-bounds'],
+			['O5 is outside the declared 760x440 bounds: x is 800, and must be between 0 and 760.', 'component-out-of-bounds', { componentId: 'O5', width: 760, height: 440 }],
+			['O5 geometry exceeds the declared 820x440 bounds: extends 26 past x=820; move O5 to x <= 774. Widen the fence bounds if the diagram needs the room.', 'component-out-of-bounds', { componentId: 'O5', width: 820, height: 440 }],
 			['R1 exceeds the declared schematic bounds (300x200).', 'component-out-of-bounds', { componentId: 'R1' }],
 			['The drawing spans 1,050,000x500 — skip', 'other'],
 			['The drawing spans 1200000x500, which is more than the 1,048,576 units a sheet may measure on a side.', 'sheet-too-large', { width: 1200000, height: 500, maxBound: 1048576 }],
@@ -113,6 +115,27 @@ describe('@schemd/core/diagnostics', () => {
 		expect(portDiag?.data.validPorts).toEqual(['clk', 'rst', 'tx']);
 		expect(diags.some((d) => d.subcode === 'malformed-option')).toBe(true);
 		expect(diagnoseSchematicStructured('not a valid declaration')[0]?.subcode).toBe('other');
+
+		const outAnchor = diagnoseSchematicStructured('port:O5 "Z" at (800, 150) #emerald', {
+			bounds: { width: 760, height: 440 },
+			title: 'Bounds anchor check'
+		});
+		expect(outAnchor[0]).toMatchObject({
+			code: 'geometry',
+			subcode: 'component-out-of-bounds',
+			line: 1,
+			data: { componentId: 'O5', width: 760, height: 440 }
+		});
+		const outGeom = diagnoseSchematicStructured('port:O5 "Z" at (800, 150) #emerald', {
+			bounds: { width: 820, height: 440 },
+			title: 'Bounds geometry check'
+		});
+		expect(outGeom[0]).toMatchObject({
+			code: 'geometry',
+			subcode: 'component-out-of-bounds',
+			line: 1,
+			data: { componentId: 'O5', width: 820, height: 440 }
+		});
 	});
 
 	it('detects label-label, label-component, and label-wire collisions and ignores enclosing UML containers', () => {

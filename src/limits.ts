@@ -9,10 +9,12 @@
  */
 import {
 	SCHEMATIC_LABEL_MODES,
+	SCHEMATIC_STANDARDS,
 	SchematicSyntaxError,
 	type SchematicBounds,
 	type SchematicDiagnosticCode,
-	type SchematicLabelMode
+	type SchematicLabelMode,
+	type SchematicStandard
 } from './types.js';
 
 export const fmtCount = (n: number): string => n.toLocaleString('en-US');
@@ -151,6 +153,15 @@ export function normalizeSchematicLabels(raw: unknown, subject: string): Schemat
 	return raw as SchematicLabelMode;
 }
 
+/** Validate a fence- or compile-level drafting standard (`ieee` or `iec`). */
+export function normalizeSchematicStandard(raw: unknown, subject: string): SchematicStandard {
+	if (raw === undefined) return 'ieee';
+	if (!(SCHEMATIC_STANDARDS as readonly unknown[]).includes(raw)) {
+		fail(`${subject} standard must be one of: ${SCHEMATIC_STANDARDS.join(', ')}.`);
+	}
+	return raw as SchematicStandard;
+}
+
 /** Every budget resolved to a number, ready to compare against. */
 export interface SchematicResolvedLimits {
 	/** Maximum component declarations; `Infinity` for no limit. */
@@ -245,13 +256,20 @@ export function normalizeSchematicFence(
 	value: unknown,
 	subject: string,
 	owner = subject
-): { bounds: SchematicBounds | 'auto'; title: string; labels: SchematicLabelMode; limits: SchematicResolvedLimits } {
+): {
+	bounds: SchematicBounds | 'auto';
+	title: string;
+	labels: SchematicLabelMode;
+	standard: SchematicStandard;
+	limits: SchematicResolvedLimits;
+} {
 	if (typeof value !== 'object' || value === null) fail(`${owner} options must be an object.`);
 	const c = value as Record<string, unknown>;
 	return {
 		bounds: normalizeSchematicCanvas(c.bounds, subject),
 		title: normalizeSchematicTitle(c.title, subject),
 		labels: normalizeSchematicLabels(c.labels, subject),
+		standard: normalizeSchematicStandard(c.standard, subject),
 		limits: resolveSchematicLimits(c.limits)
 	};
 }

@@ -569,7 +569,7 @@ const mutants = [
 	{
 		name: "copper drawn twice on one row is one crossing",
 		file: "src/layout.ts",
-		from: "\t\t\t\t\tif (allCrossings.get(ck)?.includes(run.y)) continue;\n",
+		from: "\t\t\t\t\tif (run.y === lastY) continue;\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -688,8 +688,8 @@ const mutants = [
 	{
 		name: "text set beside a part starts at its anchor",
 		file: "src/renderer.ts",
-		from: "\t\t\t\tconst ts = t.a === undefined ? '' : ` style=\"text-anchor:${t.a}\"`;",
-		to: "\t\t\t\tconst ts = '';",
+		from: "\t\t\t\tconst ta = t.a === undefined ? '' : ` text-anchor=\"${t.a}\"`;",
+		to: "\t\t\t\tconst ta = '';",
 		tests: ["tests/regressions.test.ts","tests/labels.test.ts"]
 	},
 	{
@@ -751,8 +751,8 @@ const mutants = [
 	{
 		name: "a fence with no bounds asks for a measured sheet",
 		file: "src/parser.ts",
-		from: "(?:\\s+bounds=\"(?:(\\d+)x(\\d+)|auto)\")?(?:\\s+title=",
-		to: "(?:\\s+bounds=\"(?:(\\d+)x(\\d+)|auto)\")(?:\\s+title=",
+		from: "\tlet bounds: SchematicBounds | 'auto' = 'auto';",
+		to: "\tlet bounds: SchematicBounds | 'auto' = { width: 64, height: 64 };",
 		tests: ["tests/auto-canvas.test.ts"]
 	},
 	{
@@ -1153,6 +1153,167 @@ const mutants = [
 		from: "if (edit.removeConnections !== false) {",
 		to: "if (edit.removeConnections === true) {",
 		tests: ["tests/format.test.ts"]
+	},
+	{
+		name: "IEC resistors draw a rectangular body instead of zigzag",
+		file: "src/symbols/electrical.ts",
+		from: "const iec = c.standard === 'iec';",
+		to: "const iec = false;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "sheet-level standard=iec propagates to resistors and logic gates",
+		file: "src/parser.ts",
+		from: "const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));",
+		to: "const useIec = false;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "spst-closed renders a distinct closed-switch glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "pushbutton renders a distinct plunger glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "pushbutton-nc renders a distinct normally-closed plunger glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "standalone option omits the figure wrapper",
+		file: "src/renderer.ts",
+		from: "const out = norm.standalone ? svgEl : `<figure class=\"schematic-frame\"${hooks ? ' data-schematic' : ''}>${svgEl}<figcaption>${title}</figcaption></figure>`;",
+		to: "const out = `<figure class=\"schematic-frame\"${hooks ? ' data-schematic' : ''}>${svgEl}<figcaption>${title}</figcaption></figure>`;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "custom description overrides default component count in <desc>",
+		file: "src/renderer.ts",
+		from: "norm.description !== undefined\n\t\t\t? chk(escapeXml(norm.description))\n\t\t\t: `${nComp} component${nComp === 1 ? '' : 's'} and ${nConn} connection${nConn === 1 ? '' : 's'}.`;",
+		to: "`${nComp} component${nComp === 1 ? '' : 's'} and ${nConn} connection${nConn === 1 ? '' : 's'}.`;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "palette mode emits CSP-safe presentation color attributes",
+		file: "src/symbols/common.ts",
+		from: "if (palette !== undefined) {",
+		to: "if (false) {",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "diagnostics classifies parser and layout out-of-bounds errors as component-out-of-bounds",
+		file: "src/diagnostics.ts",
+		from: "[/^(\\S+) (?:is outside|geometry exceeds) the declared (\\d+)x(\\d+) bounds:/,",
+		to: "[/^NEVER_MATCHES_OUT_OF_BOUNDS/,",
+		tests: ["tests/diagnostics-subpath.test.ts"]
+	},
+	{
+		name: "assembled wires reject self-intersections including stub interior crossings",
+		file: "src/route.ts",
+		from: "const points = assembleSimple(raw);\n\t\tif (points === undefined) return false;",
+		to: "const points = compact(raw);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "formatting under an IEC fence preserves explicit standard=ieee overrides across structuredClone",
+		file: "src/format.ts",
+		from: "const fmtOpts: FormatSchematicOptions = { standard: optStandard(options) ?? document.standard ?? 'ieee' };",
+		to: "const fmtOpts: FormatSchematicOptions = {};",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "full-mode SVG recovery reads presentation color for custom palette tokens",
+		file: "src/decompile.ts",
+		from: "if (token === 'custom') return parseCssColor(attribute(tag, 'color')) ?? { kind: 'token', value: 'slate' };",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "full-mode SVG recovery scopes color extraction to each component's own group body",
+		file: "src/decompile.ts",
+		from: "color: recoverColor(groupBody(svg, openEnd + 1))",
+		to: "color: recoverColor(svg.slice(openEnd + 1))",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "groupBody balances nested <g> tags instead of stopping at the first </g>",
+		file: "src/decompile.ts",
+		from: "if (depth === 0) return svg.slice(start, close);",
+		to: "return svg.slice(start, close);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "unescapeXml decodes numeric apostrophe entities (&#39;) emitted by escapeXml",
+		file: "src/decompile.ts",
+		from: "\t'&#39;': \"'\",\n",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "standalone output counts UTF-8 title byte overhead once",
+		file: "src/renderer.ts",
+		from: "const title = chk(escapeXml(norm.title), norm.standalone ? 1 : 2);",
+		to: "const title = chk(escapeXml(norm.title), 2);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "default signature hashes custom description in an unambiguous tuple",
+		file: "src/renderer.ts",
+		from: "\t\t\t\tnorm.description ?? null,",
+		to: "\t\t\t\tnull,",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "gateLabel sets fill=currentColor so standalone internal markings remain visible without stylesheets",
+		file: "src/symbols/common.ts",
+		from: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		to: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} stroke=\"none\" x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "long-route spatial validation rejects self-intersections past 32 vertices",
+		file: "src/route.ts",
+		from: "if (!okPair(j, i) && segmentContact(pts[j - 1]!, pts[j]!, a, b) !== undefined) return undefined;",
+		to: "void j;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "passive vertical extents account for variant stems, arrows, and coupled windings",
+		file: "src/symbols/electrical.ts",
+		from: "extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],",
+		to: "extents: () => [42_000, 18_000],",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "diode vertical extents account for LED, photodiode, SCR, and TRIAC glyphs",
+		file: "src/symbols/electrical.ts",
+		from: "extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],",
+		to: "extents: () => [42_000, 20_000],",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "fence parser rejects duplicate named attributes",
+		file: "src/parser.ts",
+		from: "if (attrs.has(key)) fail(`Fence attribute ${key} is set twice.`);",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "palette lookup checks own properties rather than Object.prototype",
+		file: "src/symbols/common.ts",
+		from: "const own = (k: string) => (Object.hasOwn(palette, k) ? palette[k] : undefined);",
+		to: "const own = (k: string) => palette[k];",
+		tests: ["tests/v17-features.test.ts"]
 	}
 ];
 

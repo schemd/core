@@ -50,11 +50,11 @@ const operator: KindDef<QuantumGateComponent> = {
 		const half = bodyWidth / 2;
 		return R(p, u(-half), u(-bodyHeight / 2), u(bodyWidth), u(bodyHeight), 3) + P(p, `M ${u(-stubExtent)} 0 H ${u(-half)} M ${u(half)} 0 H ${u(stubExtent)}`);
 	},
-	inner(c) {
+	inner(c, palette) {
 		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind], ...[c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '')];
 		const { bodyWidth } = gateDimensions(c);
 		const start = -((rows.length - 1) * 15) / 2 + 4;
-		return `<g ${colorAttributes(c.color)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;
+		return `<g ${colorAttributes(c.color, '', palette)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;
 	},
 	symbol(c) {
 		const { bodyWidth, bodyHeight } = gateDimensions(c);
@@ -197,7 +197,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		}
 		return lines + P(p, `M 0 ${n(top)} V ${n(bot)}`) + marks;
 	},
-	inner: (c) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator)) : ''),
+	inner: (c, palette) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator), 11, 4, palette) : ''),
 	symbol: (c) => `quantum-${c.kind}-${c.controlType ?? ''}-${c.controls}-${c.targets}-${c.wires}${c.rails === undefined ? '' : `-${c.rails.join('_')}`}`
 };
 

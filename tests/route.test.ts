@@ -338,7 +338,7 @@ describe('search', () => {
 		});
 		expect(result.failed).toBeUndefined();
 	});
-	test('falls back to grid search when a junction sits inside a facing pin stub', () => {
+	test('falls back to grid search and refuses when a junction sits inside a facing pin stub', () => {
 		const result = routeWires({
 			bounds,
 			obstacles: [],
@@ -346,9 +346,7 @@ describe('search', () => {
 			fixed: [],
 			attempts: 1
 		});
-		expect(result.failed).toBeUndefined();
-		expect(units(result.wires[0]!.points)[0]).toEqual([40, 100]);
-		expect(units(result.wires[0]!.points).at(-1)).toEqual([55, 100]);
+		expect(result.failed).toBe(0);
 	});
 
 	test('ignores an earlier copper segment compressed out of a later wide search window', () => {

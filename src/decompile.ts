@@ -22,6 +22,7 @@
  *
  * @packageDocumentation
  */
+import { parseSchematicColor } from './syntax.js';
 import {
 	SEMANTIC_COLORS,
 	SchematicSyntaxError,
@@ -88,14 +89,8 @@ export interface SchematicRecovery {
 
 /** Node groups, wire groups, and the pieces of each that matter. */
 const NODE_GROUP =
-	/<g class="schematic-component"([^>]*?)transform="translate\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)"/g;
-const WIRE_GROUP = /<g class="schematic-wire[^"]*"([^>]*)>([\s\S]*?)<\/g>/g;
-const TOKEN_CLASS = /schematic-token--([a-z0-9-]+)/;
-const CUSTOM_COLOR = /--schematic-vector:\s*([^;"]+)/;
-const ALIAS_CLASS = /schematic-color--([a-z0-9-]+)/;
-const MARKER_END = /marker-end="url\(#[^)]*-marker-([a-z-]+)\)"/;
-const MARKER_START = /marker-start="url\(#[^)]*-marker-([a-z-]+)\)"/;
-const TRACE_PATH = /class="[^"]*schematic-trace[^"]*"[^>]*\sd="([^"]*)"/;
+	/<g class="schematic-component"([^<>]*)transform="translate\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)"/g;
+const WIRE_GROUP = /<g class="schematic-wire[^<>"]*"([^<>]*)>/g;
 
 const ATTR_RE = new Map<string, RegExp>();
 
@@ -106,30 +101,100 @@ function attribute(source: string, name: string): string | undefined {
 	return re.exec(source)?.[1];
 }
 
-/** Undo the five entities `escapeXml` writes, and nothing else. */
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+	'&lt;': '<',
+	'&gt;': '>',
+	'&quot;': '"',
+	'&apos;': "'",
+	'&#39;': "'",
+	'&amp;': '&'
+};
+
+/** Undo XML entities emitted by `escapeXml` (and `&apos;`) in a single pass. */
 function unescapeXml(value: string): string {
-	return value
-		.replaceAll('&lt;', '<')
-		.replaceAll('&gt;', '>')
-		.replaceAll('&quot;', '"')
-		.replaceAll('&apos;', "'")
-		.replaceAll('&amp;', '&');
+	return value.replace(/&(?:lt|gt|quot|apos|#39|amp);/g, (entity) => XML_ENTITIES[entity]!);
+}
+
+/** Slice the inner markup of a `<g>` element with monotonic open/close cursors (no rescanning). */
+function groupBody(svg: string, start: number): string {
+	let depth = 1;
+	let open = svg.indexOf('<g', start);
+	let close = svg.indexOf('</g>', start);
+	while (close >= 0) {
+		if (open >= 0 && open < close) {
+			if (/[\s>]/.test(svg[open + 2]!)) depth += 1;
+			open = svg.indexOf('<g', open + 2);
+		} else {
+			depth -= 1;
+			if (depth === 0) return svg.slice(start, close);
+			close = svg.indexOf('</g>', close + 4);
+		}
+	}
+	return svg.slice(start);
+}
+
+/** Find the first opening tag inside `body` whose `class` list carries `cls` (and not `skip`). */
+function findTag(body: string, cls: string, skip?: string): string | undefined {
+	let pos = 0;
+	while (pos < body.length) {
+		const lt = body.indexOf('<', pos);
+		if (lt < 0) return undefined;
+		const gt = body.indexOf('>', lt + 1);
+		if (gt < 0) return undefined;
+		const tag = body.slice(lt, gt + 1);
+		const raw = attribute(tag, 'class');
+		if (raw !== undefined) {
+			const list = raw.split(/\s+/);
+			if (list.includes(cls) && (skip === undefined || !list.includes(skip))) return tag;
+		}
+		pos = gt + 1;
+	}
+	return undefined;
+}
+
+/** Extract `--schematic-vector:<value>` from one element's `style` attribute linearly. */
+function cssVarVector(style: string): string | undefined {
+	const idx = style.indexOf('--schematic-vector:');
+	if (idx < 0) return undefined;
+	const start = idx + 19;
+	const semi = style.indexOf(';', start);
+	const val = (semi < 0 ? style.slice(start) : style.slice(start, semi)).trim();
+	return val === '' ? undefined : val;
+}
+
+/** Validate a recovered CSS colour literal; reject aliases, tokens, or malformed values. */
+function parseCssColor(raw: string | undefined): SchematicColor | undefined {
+	if (raw === undefined) return undefined;
+	try {
+		const parsed = parseSchematicColor(unescapeXml(raw.trim()));
+		return parsed.kind === 'css' ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
- * Recover the colour a group was painted with.
+ * Recover the colour a group's painted vector element carried.
  *
- * The three colour forms leave three different marks: a semantic token becomes
- * `schematic-token--<name>`, a CSS literal becomes `--schematic-vector:<value>`
- * in a style attribute, and an alias becomes `schematic-color--<safe>`. Alias
- * names are sanitized on the way out, so what comes back is the safe spelling.
+ * Scoped strictly to the first `schematic-token` tag inside the group body so
+ * literal labels, `aria-label` prose, port hotspots, and neighbouring groups
+ * can never shadow the actual paint.
  */
-function recoverColor(markup: string): SchematicColor {
-	const alias = markup.match(ALIAS_CLASS);
-	if (alias) return { kind: 'alias', value: alias[1]! };
-	const custom = markup.match(CUSTOM_COLOR);
-	if (custom) return { kind: 'css', value: unescapeXml(custom[1]!.trim()) };
-	const token = markup.match(TOKEN_CLASS)?.[1];
+function recoverColor(body: string): SchematicColor {
+	const tag = findTag(body, 'schematic-token', 'schematic-port-hotspot');
+	if (tag === undefined) return { kind: 'token', value: 'slate' };
+	let token: string | undefined;
+	for (const part of attribute(tag, 'class')!.split(/\s+/)) {
+		if (part.startsWith('schematic-color--')) {
+			const alias = part.slice(17);
+			if (/^[a-z0-9-]+$/i.test(alias)) return { kind: 'alias', value: alias };
+		}
+		if (part.startsWith('schematic-token--')) token = part.slice(17);
+	}
+	const style = attribute(tag, 'style');
+	const fromStyle = parseCssColor(style === undefined ? undefined : cssVarVector(style));
+	if (fromStyle !== undefined) return fromStyle;
+	if (token === 'custom') return parseCssColor(attribute(tag, 'color')) ?? { kind: 'token', value: 'slate' };
 	/* Checked against the compiler's own list rather than cast into it: markup
 	   this scanner did not write could carry any class at all, and inventing a
 	   seventh semantic colour would produce source the parser then rejects.
@@ -142,6 +207,19 @@ function recoverColor(markup: string): SchematicColor {
 /** Narrow an arbitrary class fragment to a semantic colour the parser accepts. */
 function includesSemanticColor(value: string): value is SemanticColor {
 	return (SEMANTIC_COLORS as readonly string[]).includes(value);
+}
+
+/** Extract one marker name from the carrier or trace `<path>` linearly (no backtracking). */
+function recoverMarker(name: 'marker-start' | 'marker-end', carrier: string | undefined, trace: string): string {
+	const raw = (carrier === undefined ? undefined : attribute(carrier, name)) ?? attribute(trace, name);
+	if (raw !== undefined && raw.startsWith('url(#') && raw.endsWith(')')) {
+		const idx = raw.lastIndexOf('-marker-');
+		if (idx >= 5) {
+			const kind = raw.slice(idx + 8, -1);
+			if (/^[a-z-]+$/.test(kind)) return kind;
+		}
+	}
+	return 'none';
 }
 
 /**
@@ -203,6 +281,8 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		if (id === undefined || kind === undefined || label === undefined || line === undefined) {
 			continue;
 		}
+		const openEnd = svg.indexOf('>', match.index! + match[0].length);
+		if (openEnd < 0) continue;
 		const orient = attribute(attributes, 'data-orientation');
 		const fit = attribute(attributes, 'data-fit');
 		components.push({
@@ -214,19 +294,20 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 			line: Number(line),
 			...(orient === undefined ? {} : { orientation: orient }),
 			...(fit === undefined ? {} : { fit }),
-			/* The vector inside the group carries the paint, not the group. */
-			color: recoverColor(svg.slice(match.index!, match.index! + 1200))
+			/* The vector inside this component's own group carries the paint. */
+			color: recoverColor(groupBody(svg, openEnd + 1))
 		});
 	}
 
 	const connections: RecoveredConnection[] = [];
 	for (const match of svg.matchAll(WIRE_GROUP)) {
 		const attributes = match[1]!;
-		const body = match[2]!;
+		const body = groupBody(svg, match.index! + match[0].length);
 		const from = attribute(attributes, 'data-wire-source');
 		const to = attribute(attributes, 'data-wire-target');
 		const line = attribute(attributes, 'data-source-line');
-		const path = body.match(TRACE_PATH)?.[1];
+		const traceTag = findTag(body, 'schematic-trace');
+		const path = traceTag === undefined ? undefined : attribute(traceTag, 'd');
 		/* The drawn path is what says which curve this was, so a group without one
 		   is not recoverable — defaulting to `line` would put a wrong option into
 		   the source rather than admitting the group could not be read. */
@@ -237,14 +318,15 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		const net = attribute(attributes, 'data-net-id');
 		const signalKind = attribute(attributes, 'data-signal-kind');
 		const trunk = attribute(attributes, 'data-wire-trunk') !== undefined;
+		const carrierTag = findTag(body, 'schematic-marker-carrier');
 		connections.push({
 			from: unescapeXml(from),
 			to: unescapeXml(to),
 			line: Number(line),
 			curve: recoverCurve(path),
 			color: recoverColor(body),
-			markerStart: body.match(MARKER_START)?.[1] ?? 'none',
-			markerEnd: body.match(MARKER_END)?.[1] ?? 'none',
+			markerStart: recoverMarker('marker-start', carrierTag, traceTag!),
+			markerEnd: recoverMarker('marker-end', carrierTag, traceTag!),
 			...(net === undefined ? {} : { net }),
 			...(signalKind === undefined ? {} : { signalKind }),
 			...(width === undefined ? {} : { width: Number(width) }),

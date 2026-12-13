@@ -54,9 +54,9 @@ describe('the fence', () => {
 	});
 
 	test('rejects bounds that are neither dimensions nor auto, and says what a fence is', () => {
-		for (const info of ['schemd bounds="fit"', 'schemd bounds="autox100"', 'schemd bounds=""', 'schemd bounds=auto', 'schemd width="640"', 'schemd title="A" bounds="auto"']) {
+		for (const info of ['schemd bounds="fit"', 'schemd bounds="autox100"', 'schemd bounds=""', 'schemd bounds=auto', 'schemd width="640"']) {
 			expect(() => parseSchematicFence(info)).toThrow(
-				'A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.'
+				'A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title" labels="both|value|id|none" standard="ieee|iec". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.'
 			);
 		}
 	});

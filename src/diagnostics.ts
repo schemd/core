@@ -150,6 +150,8 @@ const RULES: readonly (readonly [RegExp, (m: RegExpExecArray, c?: ReadonlyMap<st
 	[/^Wire crossing complexity exceeds ([\d,]+) intersections/, (m) => hit('wire-crossing-limit', { limit: parseNum(m[1]!) }, 'Reduce crossings or raise limits.wireCrossings.')],
 	[/^Orthogonal routing complexity exceeds ([\d,]+) search states/, (m) => hit('wire-complexity-limit', { limit: parseNum(m[1]!) }, 'Simplify routing congestion or increase spacing.')],
 	[/^Connection trace exceeds/, () => hit('wire-out-of-bounds', {}, 'Widen bounds or omit bounds to use bounds="auto".')],
+	[/^(\S+) (?:is outside|geometry exceeds) the declared (\d+)x(\d+) bounds:/, (m) =>
+		hit('component-out-of-bounds', { componentId: m[1]!, width: +m[2]!, height: +m[3]! }, `Move ${m[1]} inside ${m[2]}x${m[3]} bounds or omit bounds to use bounds="auto".`)],
 	[/^(\S+) exceeds the declared schematic bounds/, (m) => hit('component-out-of-bounds', { componentId: m[1]! }, `Move ${m[1]} inside bounds or omit bounds to use bounds="auto".`)],
 	[/^The drawing spans (\d+)x(\d+), which is more than the ([\d,]+) units/, (m) => hit('sheet-too-large', { width: +m[1]!, height: +m[2]!, maxBound: parseNum(m[3]!) }, 'Bring components closer together.')],
 	[/^Unsupported component kind (\S+)\.$/, (m) => hit('unknown-kind', { kind: m[1]!, validKinds: COMPONENT_KINDS }, 'Check valid component kinds in @schemd/core/schema.')],

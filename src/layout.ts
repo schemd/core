@@ -363,9 +363,8 @@ function checkMarkers(c: SchematicConnection, pts: readonly IPoint[], occupied: 
 
 function orthogonalPathData(
 	pts: readonly IPoint[],
-	crossings: ReadonlyMap<string, readonly number[]>,
-	wire: number,
-	room: (net: number, x: number, y: number) => number,
+	crossings: ReadonlyMap<number, readonly number[]> | undefined,
+	roomFor: (net: number, x: number) => (y: number) => number,
 	net: number,
 	line: number
 ): { d: string; extrema: IPoint[] } {
@@ -380,14 +379,15 @@ function orthogonalPathData(
 			continue;
 		}
 		const dir = b.y > a.y ? 1 : -1;
-		const list = crossings.size === 0 ? undefined : crossings.get(`${wire},${i - 1}`);
+		const list = crossings?.get(i - 1);
 		if (list !== undefined) {
-			const ys = [...list].sort((l, r) => dir * (l - r));
+			const ys = dir > 0 ? list : [...list].reverse();
+			const room = roomFor(net, a.x);
 			let cur = a.y;
 			for (let pos = 0; pos < ys.length; pos += 1) {
 				const y = ys[pos]!;
 				const r = Math.min(
-					room(net, a.x, y),
+					room(y),
 					Math.abs(y - a.y),
 					Math.abs(b.y - y),
 					pos === 0 ? Infinity : Math.floor(Math.abs(y - ys[pos - 1]!) / 2),
@@ -756,7 +756,7 @@ export function routeSchematicConnections(
 
 	const joins = new Map<number, IPoint[]>();
 	const seenJoins = new Set<string>();
-	const allCrossings = new Map<string, number[]>();
+	const allCrossings = new Map<number, Map<number, number[]>>();
 	let crossingCount = 0;
 	if (verticals.length > 0 && horizontals.length > 0) {
 		horizontals.sort((l, r) => l.y - r.y || l.index - r.index);
@@ -770,9 +770,13 @@ export function routeSchematicConnections(
 				const lo = Math.min(a.y, b.y);
 				const hi = Math.max(a.y, b.y);
 				const first = bsearch(horizontals.length, (m) => horizontals[m]!.y <= lo);
+				let segList: number[] | undefined;
+				let lastY = NaN;
 				for (let cur = first; cur < horizontals.length && horizontals[cur]!.y < hi; cur += 1) {
 					const run = horizontals[cur]!;
 					if (!(run.low < a.x && a.x < run.high)) continue;
+					/* v8 ignore next -- routeWires rejects self-intersecting wires; guard prevents self-junction dots. */
+					if (run.index === i) continue;
 					if (identity[run.index] === myNet) {
 						const key = `${a.x},${run.y}`;
 						if (seenJoins.has(key)) continue;
@@ -780,45 +784,64 @@ export function routeSchematicConnections(
 						append(joins, i > run.index ? i : run.index, { x: a.x, y: run.y });
 						continue;
 					}
-					const ck = `${i},${s - 1}`;
-					if (allCrossings.get(ck)?.includes(run.y)) continue;
+					if (run.y === lastY) continue;
 					if (++crossingCount > wireCrossings) {
 						fail(`Wire crossing complexity exceeds ${fmtCount(wireCrossings)} intersections.`, connections[i]!.line, undefined, 'routing');
 					}
-					append(allCrossings, ck, run.y);
+					lastY = run.y;
+					if (segList === undefined) {
+						segList = [];
+						let byWire = allCrossings.get(i);
+						if (byWire === undefined) allCrossings.set(i, (byWire = new Map()));
+						byWire.set(s - 1, segList);
+					}
+					segList.push(run.y);
 				}
 			}
 		}
 	}
 
 	const radius = SCHEMATIC_BRIDGE_RADIUS * 1000;
-	const ends = new Map<string, number[]>();
+	const ends = new Map<number, Map<number, number[]>>();
 	if (crossingCount > 0) {
 		verticals.sort((l, r) => l.x - r.x);
+		const addEnd = (net: number, x: number, y: number): void => {
+			let byX = ends.get(net);
+			if (byX === undefined) ends.set(net, (byX = new Map()));
+			append(byX, x, y);
+		};
 		for (const i of orthogonal) {
 			const pts = points[i]!;
 			const net = identity[i]!;
-			append(ends, `${net},${pts[0]!.x}`, pts[0]!.y);
-			append(ends, `${net},${pts.at(-1)!.x}`, pts.at(-1)!.y);
+			addEnd(net, pts[0]!.x, pts[0]!.y);
+			addEnd(net, pts.at(-1)!.x, pts.at(-1)!.y);
 		}
 	}
-	const room = (myNet: number, x: number, y: number): number => {
-		let limit = radius;
-		for (const ty of ends.get(`${myNet},${x}`) ?? []) {
-			const d = Math.abs(ty - y);
-			if (d <= radius) limit = Math.min(limit, Math.floor((d - 1) / 1000) * 1000);
-		}
+	const roomFor = (myNet: number, x: number): ((y: number) => number) => {
+		const segEnds = ends.get(myNet)?.get(x);
 		const minX = x - 2 * radius;
-		for (let k = bsearch(verticals.length, (m) => verticals[m]!.x <= minX); k < verticals.length && verticals[k]!.x < x; k += 1) {
-			const run = verticals[k]!;
-			if (identity[run.index] !== myNet && run.low < y + radius && run.high > y - radius) {
-				limit = Math.min(limit, Math.floor((x - run.x) / 2));
+		const vStart = bsearch(verticals.length, (m) => verticals[m]!.x <= minX);
+		let vEnd = vStart;
+		while (vEnd < verticals.length && verticals[vEnd]!.x < x) vEnd += 1;
+		return (y: number): number => {
+			let limit = radius;
+			if (segEnds !== undefined) {
+				for (let j = 0; j < segEnds.length; j += 1) {
+					const d = Math.abs(segEnds[j]! - y);
+					if (d <= radius) limit = Math.min(limit, Math.floor((d - 1) / 1000) * 1000);
+				}
 			}
-		}
-		return limit;
+			for (let k = vStart; k < vEnd; k += 1) {
+				const run = verticals[k]!;
+				if (identity[run.index] !== myNet && run.low < y + radius && run.high > y - radius) {
+					limit = Math.min(limit, Math.floor((x - run.x) / 2));
+				}
+			}
+			return limit;
+		};
 	};
 	for (const i of orthogonal) {
-		const { d, extrema } = orthogonalPathData(points[i]!, allCrossings, i, room, identity[i]!, connections[i]!.line);
+		const { d, extrema } = orthogonalPathData(points[i]!, allCrossings.get(i), roomFor, identity[i]!, connections[i]!.line);
 		const junction = junctions.get(i);
 		const dots = joins.get(i);
 		routes[i] = {

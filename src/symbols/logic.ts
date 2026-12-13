@@ -238,7 +238,7 @@ const digital: KindDef<DigitalComponent> = {
 		}
 		return R(p, n(-w / 2), n(-h / 2), c.bodyWidth, c.bodyHeight, 3) + stubs;
 	},
-	inner(c) {
+	inner(c, palette) {
 		const val =
 			c.kind === 'buffer'
 				? ''
@@ -251,7 +251,7 @@ const digital: KindDef<DigitalComponent> = {
 							: c.kind === 'flipflop' || c.kind === 'bus'
 								? String(c.variant).toUpperCase()
 								: DIGITAL_LABELS[c.kind]!;
-		return val === '' ? '' : gateLabel(c.color, val);
+		return val === '' ? '' : gateLabel(c.color, val, 11, 4, palette);
 	},
 	symbol: (c) =>
 		`digital-${c.kind}-${c.variant ?? ''}-${c.inputs}-${c.outputs}-${c.bodyWidth}-${c.bodyHeight}${c.rows === undefined ? '' : `-${c.rows.left.join('_')}-${c.rows.right.join('_')}`}`
