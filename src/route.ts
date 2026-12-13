@@ -759,7 +759,7 @@ export function routeWires(input: RouterInput): RouterResult {
 		const crossArr = sCross;
 		const prevArr = sPrev;
 		const stampArr = sStamp;
-		const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & OTHER_ANY) === 0;
+		const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & (OTHER_ANY | AVOID)) === 0;
 
 		const run = (crossCost: number, limit: number, maxF = Infinity) => {
 			const shoot = (from: number, to: number, stp: number, h: boolean): number => {

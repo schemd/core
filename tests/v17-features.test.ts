@@ -219,4 +219,16 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			/Unsafe or unsupported color expression/
 		);
 	});
+
+	test('refuses routes whose target escape sits on the opposite pin stub (issue #30)', () => {
+		const fence = parseSchematicFence('schemd bounds="auto" title="Converted CircuiTikZ circuit"')!;
+		const withoutL1 = [
+			'resistor:R1 at (180, 140) #amber [orientation=up]',
+			'resistor:R2 at (126, 80) #amber [orientation=left]',
+			'R1.out -> R2.in #amber [ortho]'
+		].join('\n');
+		const withL1 = `inductor:L1 at (246, 98) #purple\n${withoutL1}`;
+		expect(() => compileSchematic(withoutL1, fence)).toThrow(/No orthogonal route from R1\.out to R2\.in/);
+		expect(() => compileSchematic(withL1, fence)).toThrow(/No orthogonal route from R1\.out to R2\.in/);
+	});
 });

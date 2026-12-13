@@ -25,20 +25,22 @@ Adds sheet-level and per-resistor IEC 60617 symbol selection (`standard="iec"`),
 
 ### Fixed
 
+- **Self-crossing orthogonal routes when a target escape sits on the opposite pin stub (#30).** `canShot` in `src/route.ts` now includes `AVOID` alongside `OTHER_ANY` (`(grid[targetCell]! & (OTHER_ANY | AVOID)) === 0`) so straight and 1-bend L-shot fast paths match A*'s `AVOID` check exactly instead of stepping onto a target escape already occupied by the wire's own pin stub.
+- **JavaScriptCore (`bun`) crossing-grid parse/routing regression since `1.5.1` (#31).** `src/layout.ts` replaces per-crossing string keys (`${wire},${seg}` and `${net},${x}`) and O(K) `.includes()` scans in `allCrossings` and `ends` with nested integer `Map`s, O(1) monotonic `run.y === lastY` deduplication, pre-sorted bridge traversal without array `.sort()`, and per-vertical-segment hoisted `roomFor(net, x)` bounds. On a 720-line 120×120 crossing grid (`darwin-arm64`, Bun `1.4.5`), median `parseSchematic` drops from 10.61 ms (`1.5.1`) and 10.14 ms (`1.5.0`) to 7.51 ms (`dist/`).
 - **`component-out-of-bounds` classification in `@schemd/core/diagnostics`.** `classifyDiagnostic` now matches both parser (`<id> is outside the declared WxH bounds: ...`) and layout (`<id> geometry exceeds the declared WxH bounds: ...`) out-of-bounds messages with structured `{ componentId, width, height }` payloads instead of falling through to `unknown`.
 
 ### Size
 
 - **Compiler and package budgets rise by 1 KiB gzip and 1 KiB brotli-11 for the new IEC/switch symbols, `palette` tables, and `standalone`/`description` options (schema budget unchanged):**
-  - Compiler bundle (`compileSchematic`): 126,494 B minified (+2,719 B vs `1.6.1`), 42,657 B brotli-11 (+888 B; 351 B under the 43,008 B budget), 48,775 B gzip (+1,022 B; 377 B under the 49,152 B budget).
-  - Package bundle (all public exports): 134,791 B minified (+2,849 B vs `1.6.1`), 45,445 B brotli-11 (+1,019 B; 123 B under the 45,568 B budget), 51,905 B gzip (+1,039 B; 319 B under the 52,224 B budget).
+  - Compiler bundle (`compileSchematic`): 126,626 B minified (+2,851 B vs `1.6.1`), 42,741 B brotli-11 (+972 B; 267 B under the 43,008 B budget), 48,825 B gzip (+1,072 B; 327 B under the 49,152 B budget).
+  - Package bundle (all public exports): 134,923 B minified (+2,981 B vs `1.6.1`), 45,390 B brotli-11 (+964 B; 178 B under the 45,568 B budget), 51,961 B gzip (+1,095 B; 263 B under the 52,224 B budget).
   - Schema entry (`@schemd/core/schema`): 9,759 B minified (+66 B vs `1.6.1`), 3,562 B brotli-11 (+44 B; 534 B under the 4,096 B budget), 4,039 B gzip (+23 B; 569 B under the 4,608 B budget).
 - **Opt-in subpath sizes (`dist/`):** `@schemd/core/grammar` 8,607 B min / 3,282 B gz / 2,888 B br; `@schemd/core/diagnostics` 10,861 B min / 4,171 B gz / 3,687 B br; `@schemd/core/format` 6,884 B min / 2,731 B gz / 2,448 B br; `@schemd/core/schema` 8,066 B min / 3,295 B gz / 2,891 B br.
-- **`dist/` remains 39 files / 229,520 B** (JS: 21 files / 183,418 B, `.d.ts`: 18 files / 46,102 B).
+- **`dist/` remains 39 files / 229,652 B** (JS: 21 files / 183,550 B, `.d.ts`: 18 files / 46,102 B).
 
 ### Verified
 
-- **All 1,264 tests pass across 40 suites with 100% statement, branch, function and line coverage** (new suite: `tests/v17-features.test.ts`; expanded `tests/diagnostics-subpath.test.ts`). All 173 targeted mutants are killed (9 added for `1.7.0` invariants, 1 existing `text-anchor` target updated), all 6 Playwright visual goldens pass pixel-for-pixel, and 20,000 contract-fuzz cases hold.
+- **All 1,265 tests pass across 40 suites with 100% statement, branch, function and line coverage** (new suite: `tests/v17-features.test.ts`; expanded `tests/diagnostics-subpath.test.ts`). All 174 targeted mutants are killed (10 added for `1.7.0` invariants, 2 existing targets updated), all 6 Playwright visual goldens pass pixel-for-pixel, and 20,000 contract-fuzz cases hold.
 - **Zero compile latency regression on `darwin-arm64` (Node `v26.13.1`, official `benchmark.mjs` medians):** `simple-rc` 0.229 ms, `maximum-512-components` 0.995 ms, `dense-16x16-routing` 2.039 ms, `contended-12-wire-bus` 0.603 ms. All 270 corpus documents match the updated `1.7.0` baseline with 0 diagnostic drift.
 
 ## [1.6.1] - 2026-12-08

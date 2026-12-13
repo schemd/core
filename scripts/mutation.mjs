@@ -569,7 +569,7 @@ const mutants = [
 	{
 		name: "copper drawn twice on one row is one crossing",
 		file: "src/layout.ts",
-		from: "\t\t\t\t\tif (allCrossings.get(ck)?.includes(run.y)) continue;\n",
+		from: "\t\t\t\t\tif (run.y === lastY) continue;\n",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -1216,6 +1216,13 @@ const mutants = [
 		from: "[/^(\\S+) (?:is outside|geometry exceeds) the declared (\\d+)x(\\d+) bounds:/,",
 		to: "[/^NEVER_MATCHES_OUT_OF_BOUNDS/,",
 		tests: ["tests/diagnostics-subpath.test.ts"]
+	},
+	{
+		name: "fast-path shots respect AVOID on the target cell",
+		file: "src/route.ts",
+		from: "const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & (OTHER_ANY | AVOID)) === 0;",
+		to: "const canShot = !hasHistory && contact === Infinity && (grid[targetCell]! & OTHER_ANY) === 0;",
+		tests: ["tests/v17-features.test.ts"]
 	}
 ];
 
