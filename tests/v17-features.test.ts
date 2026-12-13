@@ -347,7 +347,34 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			['E', { kind: 'token', value: 'slate' }]
 		]);
 
-		// Adversarial CodeQL witness and deeply nested <g> inputs must scan without rescanning stalls.
+		// Balanced nested <g> groups must stay inside the enclosing component without stopping at inner </g>.
+		const balancedNested =
+			'<g class="schematic-component" data-node-id="N1" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
+			'<g></g><path class="schematic-token schematic-token--blue" /></g>' +
+			'<g class="schematic-component" data-node-id="N2" data-node-kind="resistor" data-node-label="" data-source-line="2" transform="translate(110 10)">' +
+			'<use class="schematic-token schematic-token--cyan" /></g>';
+		expect(parseSchematicSvg(balancedNested).components.map((c) => c.color.value)).toEqual(['blue', 'cyan']);
+		const deepBalanced =
+			'<g class="schematic-component" data-node-id="D1" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
+			'<g>'.repeat(500) +
+			'</g>'.repeat(500) +
+			'<path class="schematic-token schematic-token--blue" /></g>' +
+			'<g class="schematic-component" data-node-id="D2" data-node-kind="resistor" data-node-label="" data-source-line="2" transform="translate(110 10)">' +
+			'<use class="schematic-token schematic-token--cyan" /></g>';
+		expect(parseSchematicSvg(deepBalanced).components.map((c) => c.color.value)).toEqual(['blue', 'cyan']);
+
+		// Apostrophes (&#39; emitted by escapeXml, plus &apos;) and &amp;lt; decode in a single pass.
+		const apostropheSvg = compileSchematic('resistor:R1 "V\' & <1>" at (120, 120) #amber', {
+			title: 'T',
+			mode: 'full'
+		}).svg;
+		expect(parseSchematicSvg(apostropheSvg).components[0]?.label).toBe("V' & <1>");
+		const literalEntitySvg =
+			'<g class="schematic-component" data-node-id="E1" data-node-kind="resistor" data-node-label="a&apos;b &amp;lt;" data-source-line="1" transform="translate(10 10)">' +
+			'<use class="schematic-token schematic-token--amber" /></g>';
+		expect(parseSchematicSvg(literalEntitySvg).components[0]?.label).toBe("a'b &lt;");
+
+		// Adversarial CodeQL witness and deeply nested unclosed <g> inputs must scan without rescanning stalls.
 		const hostile =
 			'<g class="schematic-component" data-node-id="X" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
 			'<use class="' +

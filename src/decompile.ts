@@ -101,14 +101,18 @@ function attribute(source: string, name: string): string | undefined {
 	return re.exec(source)?.[1];
 }
 
-/** Undo the five entities `escapeXml` writes, and nothing else. */
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+	'&lt;': '<',
+	'&gt;': '>',
+	'&quot;': '"',
+	'&apos;': "'",
+	'&#39;': "'",
+	'&amp;': '&'
+};
+
+/** Undo XML entities emitted by `escapeXml` (and `&apos;`) in a single pass. */
 function unescapeXml(value: string): string {
-	return value
-		.replaceAll('&lt;', '<')
-		.replaceAll('&gt;', '>')
-		.replaceAll('&quot;', '"')
-		.replaceAll('&apos;', "'")
-		.replaceAll('&amp;', '&');
+	return value.replace(/&(?:lt|gt|quot|apos|#39|amp);/g, (entity) => XML_ENTITIES[entity]!);
 }
 
 /** Slice the inner markup of a `<g>` element with monotonic open/close cursors (no rescanning). */

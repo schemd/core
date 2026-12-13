@@ -1246,6 +1246,20 @@ const mutants = [
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
+		name: "groupBody balances nested <g> tags instead of stopping at the first </g>",
+		file: "src/decompile.ts",
+		from: "if (depth === 0) return svg.slice(start, close);",
+		to: "return svg.slice(start, close);",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "unescapeXml decodes numeric apostrophe entities (&#39;) emitted by escapeXml",
+		file: "src/decompile.ts",
+		from: "\t'&#39;': \"'\",\n",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
 		name: "standalone output counts UTF-8 title byte overhead once",
 		file: "src/renderer.ts",
 		from: "const title = chk(escapeXml(norm.title), norm.standalone ? 1 : 2);",
