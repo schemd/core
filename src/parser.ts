@@ -5,6 +5,7 @@ import {
 	normalizeSchematicBounds,
 	normalizeSchematicFence,
 	normalizeSchematicLabels,
+	normalizeSchematicStandard,
 	normalizeSchematicTitle,
 	type SchematicResolvedLimits
 } from './limits.js';
@@ -26,6 +27,7 @@ import {
 	type Token
 } from './syntax.js';
 import {
+	CLASSICAL_GATE_KINDS,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
 	SchematicSyntaxError,
@@ -40,12 +42,13 @@ import {
 	type SchematicLabelMode,
 	type SchematicPlacementRelation,
 	type SchematicSignalKind,
-	type SchematicSourceDiagnostic
+	type SchematicSourceDiagnostic,
+	type SchematicStandard
 } from './types.js';
 
 export const parseSchematicColor: (input: string, line?: number) => SchematicColor = parseColor;
 
-const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?\s*$/i;
+const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?(?:\s+standard="([^"]+)")?\s*$/i;
 const COMP_CACHE = new Map<string, SchematicComponent>();
 const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
 
@@ -92,6 +95,7 @@ export function assertParsedSchematicDocument(document: SchematicDocument): void
 interface NormalizedFence extends SchematicFence {
 	readonly bounds: SchematicBounds | 'auto';
 	readonly labels: SchematicLabelMode;
+	readonly standard: SchematicStandard;
 	readonly limits: SchematicResolvedLimits;
 }
 
@@ -108,6 +112,7 @@ export function parseSchematicFence(info: string | undefined, defaultTitle = 'En
 		title: normalizeSchematicTitle(match[3] ?? defaultTitle, 'Schematic')
 	};
 	if (match[4] !== undefined) fence.labels = normalizeSchematicLabels(match[4], 'Schematic');
+	if (match[5] !== undefined) fence.standard = normalizeSchematicStandard(match[5], 'Schematic');
 	return fence;
 }
 
@@ -538,7 +543,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const label = syntax.label?.text ?? '';
 			const tailRaw = syntax.tail.text;
 			const uml = isUmlKind(kind);
-			const ck = kind !== 'ic' && !uml ? `${kind}\0${tailRaw}` : '';
+			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
+			const ck = kind !== 'ic' && !uml ? `${kind}\0${useIec ? '1' : ''}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
 			if (hit !== undefined) {
 				component = { ...hit, id, label, x, y, line: lineNum } as SchematicComponent;
@@ -555,7 +561,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const isNonUml = attrs.size > 0 && !uml;
 				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
-				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, attrs, lineNum);
+				const parsedAttrs = useIec && !attrs.has('standard') ? new Map([...attrs, ['standard', 'iec']]) : attrs;
+				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum);
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;
 				if (ck !== '') {

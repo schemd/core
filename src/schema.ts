@@ -20,6 +20,7 @@ import {
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
 	SCHEMATIC_ORIENTATIONS,
+	SCHEMATIC_STANDARDS,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
 	SchematicSyntaxError,
@@ -113,8 +114,9 @@ define(['port'], 'electrical', [busWidth(1, 1), orientation]);
 define(['ground'], 'electrical', [{ name: 'style', type: 'enum', values: GROUND_STYLES, default: 'signal' }, orientation]);
 define(['junction', 'testpoint'], 'electrical', []);
 define(['connector'], 'electrical', [orientation]);
+const standardOpt: SchematicEnumOption = { name: 'standard', type: 'enum', values: SCHEMATIC_STANDARDS, default: 'ieee' };
+define(['resistor'], 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
 for (const [kind, values] of [
-	['resistor', PASSIVE_TYPES.slice(0, 6)],
 	['capacitor', [PASSIVE_TYPES[0], PASSIVE_TYPES[1], PASSIVE_TYPES[6]]],
 	['inductor', [PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]],
 	['diode', DIODE_TYPES],
@@ -136,7 +138,7 @@ define(['ic'], 'electrical', [pins('left'), pins('right'), pins('top'), pins('bo
 });
 
 for (const kind of CLASSICAL_GATE_KINDS) {
-	define([kind], 'digital', [count('inputs', kind === 'not' ? 1 : 2), count('outputs', 1), { name: 'standard', type: 'enum', values: ['ieee', 'iec'], default: 'ieee' }, orientation]);
+	define([kind], 'digital', [count('inputs', kind === 'not' ? 1 : 2), count('outputs', 1), standardOpt, orientation]);
 }
 define(['buffer'], 'digital', [variant(BUFFER_TYPES), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
 define(['logic'], 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);

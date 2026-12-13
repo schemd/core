@@ -224,20 +224,21 @@ describe('declarative label visibility and placement', () => {
 		expect(bottomSingle.svg).not.toContain('schematic-label');
 
 		const leftBoth = check('label-pos=left');
-		expect(leftBoth.svg).toContain('<text class="schematic-designator" x="-50" y="-4" style="text-anchor:end">R1</text>');
-		expect(leftBoth.svg).toContain('<text class="schematic-label" x="-50" y="13" style="text-anchor:end">10k</text>');
+		expect(leftBoth.svg).toContain('<text class="schematic-designator" x="-50" y="-4" text-anchor="end">R1</text>');
+		expect(leftBoth.svg).toContain('<text class="schematic-label" x="-50" y="13" text-anchor="end">10k</text>');
+		expect(leftBoth.svg).not.toContain('style="text-anchor:');
 		expect(leftBoth.bounds.minX).toBeLessThan(150);
 
 		const leftSingle = check('label-pos=left labels=value');
-		expect(leftSingle.svg).toContain('<text class="schematic-label" x="-50" y="4" style="text-anchor:end">10k</text>');
+		expect(leftSingle.svg).toContain('<text class="schematic-label" x="-50" y="4" text-anchor="end">10k</text>');
 
 		const rightBoth = check('label-pos=right');
-		expect(rightBoth.svg).toContain('<text class="schematic-designator" x="50" y="-4" style="text-anchor:start">R1</text>');
-		expect(rightBoth.svg).toContain('<text class="schematic-label" x="50" y="13" style="text-anchor:start">10k</text>');
+		expect(rightBoth.svg).toContain('<text class="schematic-designator" x="50" y="-4" text-anchor="start">R1</text>');
+		expect(rightBoth.svg).toContain('<text class="schematic-label" x="50" y="13" text-anchor="start">10k</text>');
 		expect(rightBoth.bounds.maxX).toBeGreaterThan(250);
 
 		const rightSingle = check('label-pos=right labels=id');
-		expect(rightSingle.svg).toContain('<text class="schematic-designator" x="50" y="4" style="text-anchor:start">R1</text>');
+		expect(rightSingle.svg).toContain('<text class="schematic-designator" x="50" y="4" text-anchor="start">R1</text>');
 	});
 
 	test('rejects invalid label options and UML label options', () => {

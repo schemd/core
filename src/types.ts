@@ -47,7 +47,7 @@ export const SOURCE_TYPES = /* @__PURE__ */ w('voltage-dc voltage-ac voltage-pul
 export type SourceType = (typeof SOURCE_TYPES)[number];
 export const POWER_TYPES = /* @__PURE__ */ w('vcc vdd vss positive negative');
 export type PowerType = (typeof POWER_TYPES)[number];
-export const SWITCH_TYPES = /* @__PURE__ */ w('spst spdt pushbutton relay');
+export const SWITCH_TYPES = /* @__PURE__ */ w('spst spst-closed spdt pushbutton pushbutton-nc relay');
 export type SwitchType = (typeof SWITCH_TYPES)[number];
 export const PROTECTION_TYPES = /* @__PURE__ */ w('fuse breaker');
 export type ProtectionType = (typeof PROTECTION_TYPES)[number];
@@ -202,6 +202,16 @@ export const SCHEMATIC_LABEL_POSITIONS = /* @__PURE__ */ w('auto top bottom left
 /** Component text placement relative to the symbol body. */
 export type SchematicLabelPosition = (typeof SCHEMATIC_LABEL_POSITIONS)[number];
 
+/** Drafting standard for resistors and classical logic gates. */
+export const SCHEMATIC_STANDARDS = /* @__PURE__ */ w('ieee iec');
+/** Supported drafting standard (`'ieee'` zigzag/distinctive or `'iec'` rectangular). */
+export type SchematicStandard = (typeof SCHEMATIC_STANDARDS)[number];
+
+/** Built-in self-contained colour presets for standalone/CSP-safe SVG output. */
+export const SCHEMATIC_PALETTES = /* @__PURE__ */ w('light dark');
+/** Built-in palette preset name. */
+export type SchematicPalettePreset = (typeof SCHEMATIC_PALETTES)[number];
+
 /** Validated metadata parsed from a fenced `schemd` declaration. */
 export interface SchematicFence {
 	/**
@@ -213,6 +223,8 @@ export interface SchematicFence {
 	title: string;
 	/** Default label visibility for non-UML components; omitted defaults to `'both'`. */
 	labels?: SchematicLabelMode;
+	/** Default drafting standard for resistors and classical logic gates; omitted defaults to `'ieee'`. */
+	standard?: SchematicStandard;
 	/** Optional per-compilation resource budget; omitted fields keep defaults. */
 	limits?: SchematicLimitOptions;
 }
@@ -310,6 +322,8 @@ export interface PassiveComponent extends DirectionalComponentBase {
 	kind: PassiveKind;
 	/** Non-default construction variant; absence means fixed. */
 	passiveType?: PassiveType;
+	/** Non-default resistor drafting standard (`'iec'` rectangular); absence means `'ieee'`. */
+	standard?: SchematicStandard;
 }
 
 /** Parsed diode with its selected physical symbol variant. */
@@ -660,6 +674,15 @@ export interface CompileSchematicOptions extends SchematicFence {
 	mode?: SchemdOutputMode;
 	/** Full-mode metadata to emit. Defaults to nodes, ports, and wires. */
 	semanticHooks?: readonly SchematicSemanticHook[];
+	/** Emit bare `<svg>` markup without the `<figure>` and `<figcaption>` wrapper. */
+	standalone?: boolean;
+	/** Accessible `<desc>` text overriding the default component/connection count. */
+	description?: string;
+	/**
+	 * Self-contained, CSP-safe colour palette (`'light'`, `'dark'`, or token-to-CSS map).
+	 * Emits SVG presentation `color` attributes with zero inline `style=` rules.
+	 */
+	palette?: SchematicPalettePreset | Readonly<Record<string, string>>;
 }
 
 /**

@@ -14,6 +14,7 @@ import {
 	POWER_TYPES,
 	PROTECTION_TYPES,
 	RESONATOR_TYPES,
+	SCHEMATIC_STANDARDS,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
 	TRANSISTOR_TYPES,
@@ -75,19 +76,29 @@ const PASSIVE_RES_EXTRA: Readonly<Record<string, string>> = {
 
 const passive: KindDef<PassiveComponent> = {
 	parse(kind, common, options, line) {
-		only(options, 'type orientation', line);
 		const k = kind as PassiveComponent['kind'];
+		only(options, k === 'resistor' ? 'type orientation standard' : 'type orientation', line);
 		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
-		return { kind: k, ...common, ...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }), ...orientation(options, line) };
+		const standard = k === 'resistor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
+		return {
+			kind: k,
+			...common,
+			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
+			...(standard === 'iec' ? { standard } : {}),
+			...orientation(options, line)
+		};
 	},
 	extents: () => [42_000, 18_000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
 	draw(c, p) {
 		const v = c.passiveType ?? 'fixed';
 		if (c.kind === 'resistor') {
-			const base = P(p, 'M -42 0 H -26 L -20 -12 L -10 12 L 0 -12 L 10 12 L 20 -12 L 26 0 H 42');
+			const iec = c.standard === 'iec';
+			const base = iec
+				? P(p, 'M -42 0 H -26 M 26 0 H 42') + R(p, -26, -10, 52, 20)
+				: P(p, 'M -42 0 H -26 L -20 -12 L -10 12 L 0 -12 L 10 12 L 20 -12 L 26 0 H 42');
 			const ex = PASSIVE_RES_EXTRA[v];
-			return ex === undefined ? base : base + P(p, ex);
+			return ex === undefined ? base : base + P(p, iec && v === 'potentiometer' ? `${DIAG_ARROW} M 0 28 V 10` : ex);
 		}
 		if (c.kind === 'capacitor') {
 			return (
@@ -100,7 +111,7 @@ const passive: KindDef<PassiveComponent> = {
 			? base
 			: base + P(p, `M -28 12 C -28 28 -14 28 -14 12 C -14 28 0 28 0 12 C 0 28 14 28 14 12 C 14 28 28 28 28 12${v === 'transformer' ? ' M -33 5 H 33 M -33 8 H 33' : ''}`);
 	},
-	symbol: (c) => (c.passiveType === undefined ? c.kind : `${c.kind}-${c.passiveType}`)
+	symbol: (c) => `${c.passiveType === undefined ? c.kind : `${c.kind}-${c.passiveType}`}${c.standard === 'iec' ? '-iec' : ''}`
 };
 
 const DIODE_EXTRA: Readonly<Record<string, string>> = {
@@ -292,6 +303,9 @@ const electrical: KindDef<ElectricalComponent> = {
 			}
 			case 'power': return P(p, 'M -32 0 H 0 M 0 -13 V 13 M 0 -13 L 15 0 0 13');
 			case 'switch':
+				if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');
+				if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');
+				if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');
 				return P(p, 'M -42 0 H -24 M -24 0 L 22 -12 M 26 -12 H 42') + (v === 'spdt' ? P(p, 'M 26 12 H 42') : v === 'relay' ? P(p, 'M -12 34 C -12 18 12 18 12 34 M 0 19 V 8') : '');
 			case 'protection':
 				return v === 'breaker' ? P(p, 'M -42 0 H -18 M -18 0 L 18 -12 M 18 0 H 42') : P(p, 'M -42 0 H -24 M 24 0 H 42') + R(p, -24, -9, 48, 18, 4);

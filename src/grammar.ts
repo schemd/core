@@ -23,6 +23,7 @@ import {
 	SCHEMATIC_PLACEMENT_KINDS,
 	SCHEMATIC_SIGNAL_KINDS,
 	SCHEMATIC_SIGNAL_MARKERS,
+	SCHEMATIC_STANDARDS,
 	SEMANTIC_COLORS,
 	UML_RELATION_KINDS,
 	type ComponentKind
@@ -55,7 +56,8 @@ export const SCHEMATIC_FENCE_SCHEMA = F({
 	attributes: F({
 		bounds: F({ required: false, default: 'auto', pattern: '^(?:auto|\\d+x\\d+)$', minBound: MIN_SCHEMATIC_BOUND, maxBound: MAX_SCHEMATIC_BOUND }),
 		title: F({ required: false, minLength: 1, maxLength: 256 }),
-		labels: F({ required: false, default: 'both', values: SCHEMATIC_LABEL_MODES })
+		labels: F({ required: false, default: 'both', values: SCHEMATIC_LABEL_MODES }),
+		standard: F({ required: false, default: 'ieee', values: SCHEMATIC_STANDARDS })
 	})
 });
 
@@ -161,7 +163,8 @@ export function buildSchemdEbnf(): string {
 		'fence           = "schemd" , { ws , fence-attr } ;',
 		'fence-attr      = "bounds=\\"" , ( "auto" | uint , "x" , uint ) , "\\""',
 		'                | "title=\\"" , text , "\\""',
-		`                | "labels=\\"" , ( ${quotedList(SCHEMATIC_LABEL_MODES)} ) , "\\"" ;`,
+		`                | "labels=\\"" , ( ${quotedList(SCHEMATIC_LABEL_MODES)} ) , "\\""`,
+		`                | "standard=\\"" , ( ${quotedList(SCHEMATIC_STANDARDS)} ) , "\\"" ;`,
 		'',
 		'subcircuit-def  = "subcircuit" , ws , ident , [ ws , "[" , param-list , "]" ] , ws , "{" , newline ,',
 		'                  { subcircuit-line , newline } , [ ws ] , "}" ;',
@@ -274,7 +277,8 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 				fence: sObj({
 					title: text,
 					bounds: { oneOf: [{ const: 'auto' }, sObj({ width: bound, height: bound }, ['width', 'height'])] },
-					labels: sEnum(SCHEMATIC_LABEL_MODES)
+					labels: sEnum(SCHEMATIC_LABEL_MODES),
+					standard: sEnum(SCHEMATIC_STANDARDS)
 				}),
 				subcircuits: {
 					type: 'array',

@@ -59,9 +59,25 @@ export function fitText(value: string, maximum: number, fontSize: number): strin
 	return mathLabelTextWidthAt(value, fontSize) <= maximum ? '' : ` textLength="${Math.max(1, Math.floor(maximum))}" ${LENGTH_FIT}`;
 }
 
+let activePalette: Readonly<Record<string, string>> | undefined;
+
+export function setActivePalette(palette: Readonly<Record<string, string>> | undefined): void {
+	activePalette = palette;
+}
+
 export function colorAttributes(color: SchematicColor, extraClass = ''): string {
 	const suffix = extraClass === '' ? '' : ` ${extraClass}`;
 	const fill = extraClass.includes('schematic-node-fill') ? ' fill="currentColor"' : '';
+	if (activePalette !== undefined) {
+		const hex = color.kind === 'css' ? color.value : (activePalette[color.value] ?? activePalette.ink);
+		const cls =
+			color.kind === 'token'
+				? `schematic-token--${color.value}`
+				: color.kind === 'css'
+					? 'schematic-token--custom'
+					: `schematic-token--alias schematic-color--${color.value.replace(/[^a-z0-9-]/gi, '-')}`;
+		return `class="schematic-token ${cls}${suffix}"${fill}${hex === undefined ? '' : ` color="${escapeXml(hex)}"`}`;
+	}
 	if (color.kind === 'token') return `class="schematic-token schematic-token--${color.value}${suffix}"${fill}`;
 	if (color.kind === 'css') {
 		const v = escapeXml(color.value);

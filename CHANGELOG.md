@@ -2,6 +2,45 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.7.0] - Unreleased
+
+Adds sheet-level and per-resistor IEC 60617 symbol selection (`standard="iec"`), distinct switch and push-button glyphs (`spst-closed`, `pushbutton`, `pushbutton-nc`), bare `<svg>` output (`standalone`), custom `<desc>` accessibility text (`description`), and CSP-safe self-contained rendering (`palette` with presentation `color` attributes and native `text-anchor` attributes everywhere). Also fixes `@schemd/core/diagnostics` so both parser and layout out-of-bounds errors classify as `component-out-of-bounds`.
+
+### Added
+
+- **Sheet-level and per-resistor drafting standard (`standard=ieee|iec`).**
+  - `SchematicFence`, `parseSchematicFence` (`standard="ieee|iec"`), `normalizeSchematicFence`, and `PassiveComponent` (on `resistor`) accept `standard` (`'ieee' | 'iec'`, defaulting to `'ieee'`). `SCHEMATIC_STANDARDS` and `SchematicStandard` are exported from `@schemd/core` and `@schemd/core/types`.
+  - Setting `standard="iec"` on the fence propagates `standard=iec` to every `resistor` and classical logic gate (`and`, `or`, `not`, `nand`, `nor`, `xor`, `xnor`) unless overridden on the component line, while isolating the strict parser's component cache across standards.
+  - IEC resistors render a 52×20 rectangular body across `fixed`, `variable`, `rheostat`, `potentiometer`, `thermistor`, and `ldr` variants while preserving identical terminal coordinates (`in`/`out`/`wiper`). `@schemd/core/schema`, `@schemd/core/format`, and `@schemd/core/grammar` (descriptor, EBNF, GBNF, and JSON Schema) all expose `standard`.
+- **Distinct switch and push-button glyphs (`SWITCH_TYPES`).** `switch` adds `spst-closed` (closed lever against a contact stop) and `pushbutton-nc` (normally-closed horizontal plunger below the contact line), and upgrades `pushbutton` to a distinct normally-open T-plunger above the contacts. Terminal coordinates (`in`, `out`, `no`, `nc`, `coil+`, `coil-`) remain unchanged.
+- **Standalone bare `<svg>` output, custom `<desc>`, and CSP-safe `palette` rendering.**
+  - `standalone?: boolean` on `compileSchematic` / `renderSchematic` omits the outer `<figure class="schematic-frame">` and `<figcaption>` wrapper so the returned string starts with `<svg` and ends with `</svg>`.
+  - `description?: string` (up to 2,048 XML-escaped characters) overrides the default `"N components and M connections."` text inside `<desc>`.
+  - `palette?: 'light' | 'dark' | Readonly<Record<string, string>>` (plus exported `SCHEMATIC_PALETTES` and `SchematicPalettePreset`) resolves semantic tokens (`amber`, `blue`, `cyan`, `emerald`, `purple`, `red`, `slate`, plus optional `ink` and `surface`) into presentation `color="#..."` attributes and an optional background `<rect fill="...">` so `default`-mode SVGs render self-contained with zero inline `style=` attributes and zero `<style>` tags under strict `style-src 'none'` CSP policies.
+
+### Changed
+
+- **CSP-clean native `text-anchor` attributes.** Side-anchored component labels (`label-pos=left|right` and junction side labels) now emit native `text-anchor="start"` / `text-anchor="end"` SVG attributes instead of inline `style="text-anchor:..."`. In `embedded-css` and `full` modes, `STATIC_SVG_STYLES` scopes centered alignment to `.schematic-designator:not([text-anchor]),.schematic-label:not([text-anchor]){text-anchor:middle}` so native presentation attributes take precedence cleanly without repeating `text-anchor="middle"` on centered labels. All `embedded-css`/`full` corpus digests and `variant/switch/pushbutton` are intentionally updated; all 6 Playwright visual goldens remain pixel-identical.
+- **Browser untrusted-input recipe.** `README.md` documents running `compileSchematic` inside a dedicated Web Worker with a caller timeout alongside `limits` for untrusted or AI-generated browser inputs.
+
+### Fixed
+
+- **`component-out-of-bounds` classification in `@schemd/core/diagnostics`.** `classifyDiagnostic` now matches both parser (`<id> is outside the declared WxH bounds: ...`) and layout (`<id> geometry exceeds the declared WxH bounds: ...`) out-of-bounds messages with structured `{ componentId, width, height }` payloads instead of falling through to `unknown`.
+
+### Size
+
+- **Compiler and package budgets rise by 1 KiB gzip and 1 KiB brotli-11 for the new IEC/switch symbols, `palette` tables, and `standalone`/`description` options (schema budget unchanged):**
+  - Compiler bundle (`compileSchematic`): 126,494 B minified (+2,719 B vs `1.6.1`), 42,657 B brotli-11 (+888 B; 351 B under the 43,008 B budget), 48,775 B gzip (+1,022 B; 377 B under the 49,152 B budget).
+  - Package bundle (all public exports): 134,791 B minified (+2,849 B vs `1.6.1`), 45,445 B brotli-11 (+1,019 B; 123 B under the 45,568 B budget), 51,905 B gzip (+1,039 B; 319 B under the 52,224 B budget).
+  - Schema entry (`@schemd/core/schema`): 9,759 B minified (+66 B vs `1.6.1`), 3,562 B brotli-11 (+44 B; 534 B under the 4,096 B budget), 4,039 B gzip (+23 B; 569 B under the 4,608 B budget).
+- **Opt-in subpath sizes (`dist/`):** `@schemd/core/grammar` 8,607 B min / 3,282 B gz / 2,888 B br; `@schemd/core/diagnostics` 10,861 B min / 4,171 B gz / 3,687 B br; `@schemd/core/format` 6,884 B min / 2,731 B gz / 2,448 B br; `@schemd/core/schema` 8,066 B min / 3,295 B gz / 2,891 B br.
+- **`dist/` remains 39 files / 229,520 B** (JS: 21 files / 183,418 B, `.d.ts`: 18 files / 46,102 B).
+
+### Verified
+
+- **All 1,264 tests pass across 40 suites with 100% statement, branch, function and line coverage** (new suite: `tests/v17-features.test.ts`; expanded `tests/diagnostics-subpath.test.ts`). All 173 targeted mutants are killed (9 added for `1.7.0` invariants, 1 existing `text-anchor` target updated), all 6 Playwright visual goldens pass pixel-for-pixel, and 20,000 contract-fuzz cases hold.
+- **Zero compile latency regression on `darwin-arm64` (Node `v26.13.1`, official `benchmark.mjs` medians):** `simple-rc` 0.229 ms, `maximum-512-components` 0.995 ms, `dense-16x16-routing` 2.039 ms, `contended-12-wire-bus` 0.603 ms. All 270 corpus documents match the updated `1.7.0` baseline with 0 diagnostic drift.
+
 ## [1.6.1] - 2026-12-08
 
 Every document compiles to the same SVG bytes, routing report, source map and schema as under `1.6.0`, while quadratic bottlenecks in non-orthogonal chord checks, label-overlap auditing, draft placement and `fit=wires` are replaced with spatial/indexed lookups (up to 37.5× faster on stress cases), every bundle and opt-in subpath shrinks across minified, gzip-9 and brotli-11, and tiered chunk consolidation trims `dist/` and the published npm tarball.

@@ -125,8 +125,16 @@ const BUDGETS = [
 		 * and 18 additional Arial glyph advances, ~375 B br / ~490 B gz). Measured:
 		 * 47,529 B gzip, 41,397 B brotli-11.
 		 */
-		maxGzipBytes: 47 * 1024,
-		maxBrotliBytes: 41 * 1024
+		/*
+		 * 48 KiB from 47, and 42 KiB brotli-11 from 41, for 1.7.0 educational and
+		 * standalone-host features: sheet-level and per-resistor `standard=ieee|iec`,
+		 * distinct `spst-closed`/`pushbutton`/`pushbutton-nc` switch symbols, bare
+		 * `<svg>` (`standalone`), custom `<desc>` (`description`), native CSP-safe
+		 * `text-anchor` attributes, and self-contained presentation-attribute
+		 * `palette` (`'light' | 'dark' | Record<string, string>`).
+		 */
+		maxGzipBytes: 48 * 1024,
+		maxBrotliBytes: 42 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -145,8 +153,10 @@ const BUDGETS = [
 		/* 50 KiB and 43.5 KiB brotli-11 for the label control and expanded math
 		   features above plus `SCHEMATIC_LABEL_MODES` and `SCHEMATIC_LABEL_POSITIONS`
 		   exported from the package entry (50,785 B gzip, 44,313 B brotli-11). */
-		maxGzipBytes: 50 * 1024,
-		maxBrotliBytes: 43.5 * 1024
+		/* 51 KiB and 44.5 KiB brotli-11 for the 1.7.0 features above plus
+		   `SCHEMATIC_STANDARDS` and `SCHEMATIC_PALETTES` exported from the root. */
+		maxGzipBytes: 51 * 1024,
+		maxBrotliBytes: 44.5 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

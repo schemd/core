@@ -965,8 +965,8 @@ NODE.node -> ADC.in #emerald [line marker-end=arrow]`,
 		expect(componentTextAnchors(component!)).toMatchObject({ designatorY: -27, labelY: -10, textX: 10 });
 		for (const mode of ['full', 'default'] as const) {
 			const svg = compileSchematic(source, { ...fence, mode }).svg;
-			expect(svg).toContain('<text class="schematic-designator" x="10" y="-27" style="text-anchor:start">N1</text>');
-			expect(svg).toMatch(/<text class="schematic-label" x="10" y="-10" style="text-anchor:start">/);
+			expect(svg).toContain('<text class="schematic-designator" x="10" y="-27" text-anchor="start">N1</text>');
+			expect(svg).toMatch(/<text class="schematic-label" x="10" y="-10" text-anchor="start">/);
 		}
 		/* The text counts against the fence on the side it now sits. */
 		expect(() => parseSchematic('junction:N1 "V_{out}" at (980, 200) #amber', fence)).toThrow(

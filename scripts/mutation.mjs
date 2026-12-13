@@ -688,8 +688,8 @@ const mutants = [
 	{
 		name: "text set beside a part starts at its anchor",
 		file: "src/renderer.ts",
-		from: "\t\t\t\tconst ts = t.a === undefined ? '' : ` style=\"text-anchor:${t.a}\"`;",
-		to: "\t\t\t\tconst ts = '';",
+		from: "\t\t\t\t\tconst ta = t.a === undefined ? '' : ` text-anchor=\"${t.a}\"`;",
+		to: "\t\t\t\t\tconst ta = '';",
 		tests: ["tests/regressions.test.ts","tests/labels.test.ts"]
 	},
 	{
@@ -1153,6 +1153,69 @@ const mutants = [
 		from: "if (edit.removeConnections !== false) {",
 		to: "if (edit.removeConnections === true) {",
 		tests: ["tests/format.test.ts"]
+	},
+	{
+		name: "IEC resistors draw a rectangular body instead of zigzag",
+		file: "src/symbols/electrical.ts",
+		from: "const iec = c.standard === 'iec';",
+		to: "const iec = false;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "sheet-level standard=iec propagates to resistors and logic gates",
+		file: "src/parser.ts",
+		from: "const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));",
+		to: "const useIec = false;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "spst-closed renders a distinct closed-switch glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "pushbutton renders a distinct plunger glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "pushbutton-nc renders a distinct normally-closed plunger glyph",
+		file: "src/symbols/electrical.ts",
+		from: "if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "standalone option omits the figure wrapper",
+		file: "src/renderer.ts",
+		from: "const out = norm.standalone ? svgEl : `<figure class=\"schematic-frame\"${hooks ? ' data-schematic' : ''}>${svgEl}<figcaption>${title}</figcaption></figure>`;",
+		to: "const out = `<figure class=\"schematic-frame\"${hooks ? ' data-schematic' : ''}>${svgEl}<figcaption>${title}</figcaption></figure>`;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "custom description overrides default component count in <desc>",
+		file: "src/renderer.ts",
+		from: "norm.description !== undefined\n\t\t\t? chk(escapeXml(norm.description))\n\t\t\t: `${nComp} component${nComp === 1 ? '' : 's'} and ${nConn} connection${nConn === 1 ? '' : 's'}.`;",
+		to: "`${nComp} component${nComp === 1 ? '' : 's'} and ${nConn} connection${nConn === 1 ? '' : 's'}.`;",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "palette mode emits CSP-safe presentation color attributes",
+		file: "src/symbols/common.ts",
+		from: "if (activePalette !== undefined) {",
+		to: "if (false) {",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "diagnostics classifies parser and layout out-of-bounds errors as component-out-of-bounds",
+		file: "src/diagnostics.ts",
+		from: "[/^(\\S+) (?:is outside|geometry exceeds) the declared (\\d+)x(\\d+) bounds:/,",
+		to: "[/^NEVER_MATCHES_OUT_OF_BOUNDS/,",
+		tests: ["tests/diagnostics-subpath.test.ts"]
 	}
 ];
 

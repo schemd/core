@@ -83,7 +83,9 @@ export function formatComponentDeclaration(component: SchematicComponent): strin
 	const k = component.kind;
 
 	if (PASSIVE_SET.has(k)) {
-		push('type', (component as PassiveComponent).passiveType);
+		const passive = component as PassiveComponent;
+		push('type', passive.passiveType);
+		push('standard', passive.standard);
 	} else if (k === 'diode') {
 		push('type', component.diodeType);
 	} else if (k === 'transistor') {

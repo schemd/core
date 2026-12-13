@@ -46,7 +46,7 @@ kind:ID "label" right-of REF by 190 #color [options]
 SOURCE.port -> TARGET.port #color [line|bezier|ortho options]
 ```
 
-The quoted label may be left out: `junction:J1 at (300, 120) #slate` draws the designator alone. Non-UML components also accept `labels=both|value|id|none` (or `labels="..."` on the `schemd` fence) and `label-pos=auto|top|bottom|left|right`, and labels render built-in TeX-style math (subscripts, superscripts, all Greek letters, `\text`/`\mathrm`/`\rm`, spacing escapes, and common engineering symbols).
+The quoted label may be left out: `junction:J1 at (300, 120) #slate` draws the designator alone. Non-UML components also accept `labels=both|value|id|none` (or `labels="..."` on the `schemd` fence) and `label-pos=auto|top|bottom|left|right`, and labels render built-in TeX-style math (subscripts, superscripts, all Greek letters, `\text`/`\mathrm`/`\rm`, spacing escapes, and common engineering symbols). Set `standard="iec"` on the fence (or `standard=iec` on individual resistors and classical logic gates) to switch from IEEE to IEC symbols; `switch` supports `spst`, `spst-closed`, `spdt`, `pushbutton`, `pushbutton-nc`, and `relay`. Pass `standalone: true` to emit a bare `<svg>` without the `<figure>` wrapper, `palette: "light" | "dark"` (or a custom color map) for self-contained CSP-safe presentation colors with zero inline `style=` attributes, and `description` to customize the `<desc>` element.
 
 A block you draw more than once can be written once as a sub-circuit and placed by name. Instances may nest, take parameters, and are reached through the terminals the block exposes:
 
@@ -93,7 +93,21 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.0/over
 - **Routing is heuristic and bounded.** Each net is routed once on a channel lattice in an order taken from the geometry, and any contention left over is negotiated away for a bounded number of rounds. Wires are placed where a draughtsman would put them in the common cases, not provably optimally, and a document crowded beyond what the lattice can separate is rejected with the wire that could not be placed.
 - **The model is flat underneath.** Sub-circuits are expanded into ordinary parts before anything else reads the document, so the netlist, the SVG and the decompiler all see the flattened drawing — there are no sub-sheets, no ports between pages, no simulation, no timing analysis, and no certification. It suits documentation, teaching, and schematics rather than large engineering designs.
 - **Text is measured for Arial and placed without regard to its neighbours.** Label widths match Arial, Helvetica, Liberation Sans and Arimo, which the SVG names as its font; on a crowded sheet a label can overlap another part or a wire. Space parts by at least a label's width.
-- **Compiling source you did not write?** Pass [`limits`](https://schemd.johnowolabiidogun.dev/docs/1.0/limits) and a timeout of your own.
+- **Compiling source you did not write?** Pass [`limits`](https://schemd.johnowolabiidogun.dev/docs/1.0/limits) and a timeout of your own. In a browser or editor plugin (where untrusted or AI-generated source should never block the UI thread), run `compileSchematic` inside a dedicated Web Worker and `worker.terminate()` on timeout:
+
+  ```ts
+  // schemd.worker.ts
+  import { compileSchematic } from "@schemd/core";
+  self.onmessage = ({ data: { id, source, options } }) => {
+    try {
+      self.postMessage({ id, ok: true, result: compileSchematic(source, options) });
+    } catch (error) {
+      self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  // main thread: reject and worker.terminate() if no reply arrives within e.g. 250 ms
+  ```
 - **Published performance figures are narrow.** Warm medians on one machine. Run `bun run benchmark` on yours.
 
 ## Compatibility
