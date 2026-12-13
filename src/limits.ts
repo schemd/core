@@ -9,10 +9,12 @@
  */
 import {
 	SCHEMATIC_LABEL_MODES,
+	SCHEMATIC_STANDARDS,
 	SchematicSyntaxError,
 	type SchematicBounds,
 	type SchematicDiagnosticCode,
-	type SchematicLabelMode
+	type SchematicLabelMode,
+	type SchematicStandard
 } from './types.js';
 
 export const fmtCount = (n: number): string => n.toLocaleString('en-US');
@@ -93,20 +95,18 @@ export function normalizeSchematicBounds(
 	subject: string
 ): SchematicBounds {
 	if (
-		typeof width !== 'number' ||
 		!Number.isInteger(width) ||
-		typeof height !== 'number' ||
 		!Number.isInteger(height) ||
-		width < MIN_SCHEMATIC_BOUND ||
-		height < MIN_SCHEMATIC_BOUND ||
-		width > MAX_SCHEMATIC_BOUND ||
-		height > MAX_SCHEMATIC_BOUND
+		(width as number) < MIN_SCHEMATIC_BOUND ||
+		(height as number) < MIN_SCHEMATIC_BOUND ||
+		(width as number) > MAX_SCHEMATIC_BOUND ||
+		(height as number) > MAX_SCHEMATIC_BOUND
 	) {
 		fail(
 			`${subject} bounds must be integers from ${MIN_SCHEMATIC_BOUND} through ${fmtCount(MAX_SCHEMATIC_BOUND)}.`
 		);
 	}
-	return { width, height };
+	return { width: width as number, height: height as number };
 }
 
 /**
@@ -147,10 +147,19 @@ export function normalizeSchematicTitle(value: unknown, subject: string): string
 /** Validate a fence- or render-level component label visibility mode. */
 export function normalizeSchematicLabels(raw: unknown, subject: string): SchematicLabelMode {
 	if (raw === undefined) return 'both';
-	if (typeof raw !== 'string' || !(SCHEMATIC_LABEL_MODES as readonly string[]).includes(raw)) {
+	if (!(SCHEMATIC_LABEL_MODES as readonly unknown[]).includes(raw)) {
 		fail(`${subject} labels must be one of: ${SCHEMATIC_LABEL_MODES.join(', ')}.`);
 	}
 	return raw as SchematicLabelMode;
+}
+
+/** Validate a fence- or compile-level drafting standard (`ieee` or `iec`). */
+export function normalizeSchematicStandard(raw: unknown, subject: string): SchematicStandard {
+	if (raw === undefined) return 'ieee';
+	if (!(SCHEMATIC_STANDARDS as readonly unknown[]).includes(raw)) {
+		fail(`${subject} standard must be one of: ${SCHEMATIC_STANDARDS.join(', ')}.`);
+	}
+	return raw as SchematicStandard;
 }
 
 /** Every budget resolved to a number, ready to compare against. */
@@ -235,10 +244,32 @@ export function resolveSchematicLimits(value: unknown): SchematicResolvedLimits 
 	for (const name of CONFIGURABLE_LIMITS) {
 		const limit = supplied[name];
 		if (limit === undefined) continue;
-		if (typeof limit !== 'number' || limit < 1 || !(Number.isInteger(limit) || limit === Infinity)) {
+		if (!(Number.isInteger(limit) || limit === Infinity) || (limit as number) < 1) {
 			fail(`Compiler limit ${name} must be a positive integer or Infinity.`);
 		}
-		resolved[name] = limit;
+		resolved[name] = limit as number;
 	}
 	return resolved;
+}
+
+export function normalizeSchematicFence(
+	value: unknown,
+	subject: string,
+	owner = subject
+): {
+	bounds: SchematicBounds | 'auto';
+	title: string;
+	labels: SchematicLabelMode;
+	standard: SchematicStandard;
+	limits: SchematicResolvedLimits;
+} {
+	if (typeof value !== 'object' || value === null) fail(`${owner} options must be an object.`);
+	const c = value as Record<string, unknown>;
+	return {
+		bounds: normalizeSchematicCanvas(c.bounds, subject),
+		title: normalizeSchematicTitle(c.title, subject),
+		labels: normalizeSchematicLabels(c.labels, subject),
+		standard: normalizeSchematicStandard(c.standard, subject),
+		limits: resolveSchematicLimits(c.limits)
+	};
 }

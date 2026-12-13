@@ -27,7 +27,17 @@ try {
     subpath === '.' ? manifest.name : manifest.name + subpath.slice(1));
   const imports = specifiers.map((specifier, index) =>
     `import * as entry${index} from ${JSON.stringify(specifier)};\nvoid entry${index};`).join('\n');
-  writeFileSync(join(scratch, 'consumer.mts'), imports);
+  let typeCheck = `${imports}\n`;
+  if (manifest.name === '@schemd/core') {
+    typeCheck += `import { parseSchematic } from '@schemd/core';
+import { formatComponentDeclaration, formatSchematicDocument } from '@schemd/core/format';
+const _doc = parseSchematic('resistor:R1 at (120, 120) #amber', { title: 'T' });
+const _mapped: string[] = _doc.components.map(formatComponentDeclaration);
+const _docs: string[] = [_doc].map(formatSchematicDocument);
+const _iec: string = formatComponentDeclaration(_doc.components[0]!, { standard: 'iec' });
+void _mapped; void _docs; void _iec;\n`;
+  }
+  writeFileSync(join(scratch, 'consumer.mts'), typeCheck);
 
   let smoke = `import assert from 'node:assert/strict';\n${imports}\n`;
   if (manifest.name === '@schemd/core') {

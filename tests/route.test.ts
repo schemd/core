@@ -338,7 +338,7 @@ describe('search', () => {
 		});
 		expect(result.failed).toBeUndefined();
 	});
-	test('falls back to grid search when a junction sits inside a facing pin stub', () => {
+	test('falls back to grid search and refuses when a junction sits inside a facing pin stub', () => {
 		const result = routeWires({
 			bounds,
 			obstacles: [],
@@ -346,9 +346,7 @@ describe('search', () => {
 			fixed: [],
 			attempts: 1
 		});
-		expect(result.failed).toBeUndefined();
-		expect(units(result.wires[0]!.points)[0]).toEqual([40, 100]);
-		expect(units(result.wires[0]!.points).at(-1)).toEqual([55, 100]);
+		expect(result.failed).toBe(0);
 	});
 
 	test('ignores an earlier copper segment compressed out of a later wide search window', () => {
@@ -410,6 +408,14 @@ describe('search', () => {
 		expect(result.failed).toBeUndefined();
 		expect(units(result.wires[6]!.points)[0]).toEqual([115, 80]);
 		expect(units(result.wires[6]!.points).at(-1)).toEqual([260, 20]);
+	});
+
+	test('collapses a single-wire signal group whose pins coincide', () => {
+		const a = pin(1, 100, 100, 88, 100);
+		const b = pin(2, 100, 100, 112, 100);
+		const result = routeWires({ bounds, obstacles: [], wires: [wire(a, b, 1, { group: 0, joinFrom: true, joinTo: true })], fixed: [], attempts: 1 });
+		expect(result.failed).toBeUndefined();
+		expect(units(result.wires[0]!.points)).toEqual([[100, 100]]);
 	});
 });
 

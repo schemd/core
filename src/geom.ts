@@ -20,7 +20,7 @@ export function roundDiv(numerator: number, denominator: number): number {
 }
 
 export function toMilli(value: number): number {
-	return Number.isInteger(value) ? (value === 0 ? 0 : value * UNIT) : roundDiv(value * UNIT, 1);
+	return Number.isInteger(value) ? value * UNIT + 0 : roundDiv(value * UNIT, 1);
 }
 
 export function fromMilli(value: number): number {
@@ -85,7 +85,7 @@ export function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 	else list.push(value);
 }
 
-export function unions(count: number): { find(index: number): number; join(left: number, right: number): void } {
+export function unions(count: number): { find(index: number): number; tie(map: Map<string, number>, key: string, index: number): void } {
 	const parent = new Int32Array(count);
 	for (let i = 0; i < count; i += 1) parent[i] = i;
 	const find = (i: number): number => {
@@ -97,10 +97,14 @@ export function unions(count: number): { find(index: number): number; join(left:
 	};
 	return {
 		find,
-		join(l, r) {
-			const a = find(l);
-			const b = find(r);
-			if (a !== b) parent[a > b ? a : b] = a < b ? a : b;
+		tie(map, key, i) {
+			const o = map.get(key);
+			if (o === undefined) map.set(key, i);
+			else {
+				const a = find(i);
+				const b = find(o);
+				if (a !== b) parent[a > b ? a : b] = a < b ? a : b;
+			}
 		}
 	};
 }

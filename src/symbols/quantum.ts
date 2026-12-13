@@ -29,7 +29,7 @@ function gatePorts(c: QuantumGateComponent): LocalPort[] {
 const operator: KindDef<QuantumGateComponent> = {
 	parse(kind, common, options, line) {
 		const detailed = kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind);
-		only(options, detailed ? ['parameter', 'matrix', 'phase', 'orientation'] : kind === 'cnot' ? ['orientation', 'fit'] : ['orientation'], line);
+		only(options, detailed ? 'parameter matrix phase orientation' : kind === 'cnot' ? 'orientation fit' : 'orientation', line);
 		const comp: QuantumGateComponent = { kind: kind as QuantumGateComponent['kind'], ...common, ...orientation(options, line), ...fit(options, line) };
 		if (detailed) {
 			for (const k of ['parameter', 'matrix', 'phase'] as const) {
@@ -50,11 +50,11 @@ const operator: KindDef<QuantumGateComponent> = {
 		const half = bodyWidth / 2;
 		return R(p, u(-half), u(-bodyHeight / 2), u(bodyWidth), u(bodyHeight), 3) + P(p, `M ${u(-stubExtent)} 0 H ${u(-half)} M ${u(half)} 0 H ${u(stubExtent)}`);
 	},
-	inner(c) {
+	inner(c, palette) {
 		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind], ...[c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '')];
 		const { bodyWidth } = gateDimensions(c);
 		const start = -((rows.length - 1) * 15) / 2 + 4;
-		return `<g ${colorAttributes(c.color)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;
+		return `<g ${colorAttributes(c.color, '', palette)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;
 	},
 	symbol(c) {
 		const { bodyWidth, bodyHeight } = gateDimensions(c);
@@ -90,8 +90,8 @@ const cnot: KindDef<QuantumGateComponent> = {
 };
 
 const CONTROLLED = new Set(['controlled', 'cz', 'cphase', 'toffoli']);
-const COUNTED = new Set(['controlled', 'cz', 'cphase', 'toffoli', 'swap']);
-const MULTI = new Set(['swap', 'cz', 'cphase', 'toffoli', 'controlled', 'barrier', 'delay']);
+const COUNTED = new Set([...CONTROLLED, 'swap']);
+const MULTI = new Set([...COUNTED, 'barrier', 'delay']);
 const tracksOf = (c: QuantumSpecialComponent): number => Math.max(c.wires, c.controls + c.targets);
 
 function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
@@ -122,7 +122,7 @@ function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
 
 const special: KindDef<QuantumSpecialComponent> = {
 	parse(kind, common, options, line) {
-		only(options, ['control', 'operator', 'controls', 'targets', 'wires', 'width', 'orientation', 'fit'], line);
+		only(options, 'control operator controls targets wires width orientation fit', line);
 		if (options.has('fit') && !MULTI.has(kind)) fail(`Option fit is not supported for ${kind}; it lines up the rails of a gate that spans several qubits.`, line);
 		const disallow = (k: string, ok: boolean) => {
 			if (options.has(k) && !ok) fail(`Option ${k} is not supported for ${kind}.`, line);
@@ -132,7 +132,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		if ((options.has('controls') || options.has('targets')) && !COUNTED.has(kind)) fail(`Control/target counts are not supported for ${kind}.`, line);
 		disallow('wires', kind === 'barrier' || kind === 'delay');
 		disallow('width', kind === 'classical-register');
-		const controlType = enumOption(options.get('control'), 'positive', ['positive', 'negative', 'classical'] as const, 'control', line);
+		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
 		const ctrl = CONTROLLED.has(kind);
 		const comp: QuantumSpecialComponent = {
 			kind: kind as QuantumSpecialComponent['kind'],
@@ -197,7 +197,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		}
 		return lines + P(p, `M 0 ${n(top)} V ${n(bot)}`) + marks;
 	},
-	inner: (c) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator)) : ''),
+	inner: (c, palette) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator), 11, 4, palette) : ''),
 	symbol: (c) => `quantum-${c.kind}-${c.controlType ?? ''}-${c.controls}-${c.targets}-${c.wires}${c.rails === undefined ? '' : `-${c.rails.join('_')}`}`
 };
 

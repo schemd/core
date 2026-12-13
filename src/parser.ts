@@ -3,10 +3,10 @@ import {
 	fail,
 	fmtCount,
 	normalizeSchematicBounds,
-	normalizeSchematicCanvas,
+	normalizeSchematicFence,
 	normalizeSchematicLabels,
+	normalizeSchematicStandard,
 	normalizeSchematicTitle,
-	resolveSchematicLimits,
 	type SchematicResolvedLimits
 } from './limits.js';
 import { isUmlKind, validateSchematicGeometry } from './layout.js';
@@ -20,17 +20,19 @@ import {
 	optionTokens,
 	parseAttributes,
 	parseConnectionOptions,
-	parseSchematicColor,
+	parseSchematicColor as parseColor,
 	scanDeclaration,
 	splitDeclarationTail,
 	type DeclarationSyntax,
 	type Token
 } from './syntax.js';
 import {
+	CLASSICAL_GATE_KINDS,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
 	SchematicSyntaxError,
 	type SchematicBounds,
+	type SchematicColor,
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDiagnosticCode,
@@ -40,44 +42,52 @@ import {
 	type SchematicLabelMode,
 	type SchematicPlacementRelation,
 	type SchematicSignalKind,
-	type SchematicSourceDiagnostic
+	type SchematicSourceDiagnostic,
+	type SchematicStandard
 } from './types.js';
 
-export { parseSchematicColor };
+export const parseSchematicColor: (input: string, line?: number) => SchematicColor = parseColor;
 
-const SCHEMD_FENCE_PATTERN = /^(?:schemd|schematic)(?:\s+bounds="(?:(\d+)x(\d+)|auto)")?(?:\s+title="([^"]+)")?(?:\s+labels="([^"]+)")?\s*$/i;
+const FENCE_LEAD = /^(?:schemd|schematic)(?:\s|$)/i;
+const FENCE_ATTR = /^(bounds|title|labels|standard)="([^"]*)"(?:\s+|$)/i;
+const FENCE_BOUNDS = /^(?:(\d+)x(\d+)|auto)$/i;
+const FENCE_USAGE =
+	'A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title" labels="both|value|id|none" standard="ieee|iec". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.';
 const COMP_CACHE = new Map<string, SchematicComponent>();
-const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? Number(t) || 0 : fromMilli(parseMilli(t) + d));
+const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
 
-function freezeDocument(document: SchematicDocument): SchematicDocument {
+function freezeDocument(document: SchematicDocument, hasNested: boolean): SchematicDocument {
+	const F = Object.freeze;
 	for (const c of document.components) {
-		if (c.color.kind !== 'token') Object.freeze(c.color);
-		if (c.kind === 'ic') {
-			for (const side of Object.values(c.pins)) Object.freeze(side);
-			Object.freeze(c.pins);
+		if (c.color.kind !== 'token') F(c.color);
+		if (hasNested) {
+			if (c.kind === 'ic') {
+				for (const side of Object.values(c.pins)) F(side);
+				F(c.pins);
+			}
+			if ('attributes' in c) {
+				F(c.attributes);
+				F(c.operations);
+			}
+			if (c.kind === 'state') F(c.details);
+			if ('rails' in c && c.rails !== undefined) F(c.rails);
+			if ('rows' in c && c.rows !== undefined) {
+				F(c.rows.left);
+				F(c.rows.right);
+				F(c.rows);
+			}
 		}
-		if ('attributes' in c) {
-			Object.freeze(c.attributes);
-			Object.freeze(c.operations);
-		}
-		if (c.kind === 'state') Object.freeze(c.details);
-		if ('rails' in c && c.rails !== undefined) Object.freeze(c.rails);
-		if ('rows' in c && c.rows !== undefined) {
-			Object.freeze(c.rows.left);
-			Object.freeze(c.rows.right);
-			Object.freeze(c.rows);
-		}
-		Object.freeze(c);
+		F(c);
 	}
 	for (const cn of document.connections) {
-		Object.freeze(cn.from);
-		Object.freeze(cn.to);
-		if (cn.color.kind !== 'token') Object.freeze(cn.color);
-		Object.freeze(cn);
+		F(cn.from);
+		F(cn.to);
+		if (cn.color.kind !== 'token') F(cn.color);
+		F(cn);
 	}
-	Object.freeze(document.components);
-	Object.freeze(document.connections);
-	return Object.freeze(document);
+	F(document.components);
+	F(document.connections);
+	return F(document);
 }
 
 export function assertParsedSchematicDocument(document: SchematicDocument): void {
@@ -89,31 +99,42 @@ export function assertParsedSchematicDocument(document: SchematicDocument): void
 interface NormalizedFence extends SchematicFence {
 	readonly bounds: SchematicBounds | 'auto';
 	readonly labels: SchematicLabelMode;
+	readonly standard: SchematicStandard;
 	readonly limits: SchematicResolvedLimits;
 }
 
-function normalizeFence(value: unknown): NormalizedFence {
-	if (typeof value !== 'object' || value === null) fail('Parser options must be an object.');
-	const c = value as Record<string, unknown>;
-	return {
-		bounds: normalizeSchematicCanvas(c.bounds, 'Schematic'),
-		title: normalizeSchematicTitle(c.title, 'Schematic'),
-		labels: normalizeSchematicLabels(c.labels, 'Schematic'),
-		limits: resolveSchematicLimits(c.limits)
-	};
-}
+const normalizeFence = (value: unknown): NormalizedFence => normalizeSchematicFence(value, 'Schematic', 'Parser');
 
 export function parseSchematicFence(info: string | undefined, defaultTitle = 'Engineering schematic'): SchematicFence | undefined {
-	if (info === undefined || !/^(?:schemd|schematic)(?:\s|$)/i.test(info.trim())) return undefined;
-	const match = SCHEMD_FENCE_PATTERN.exec(info.trim());
-	if (match === null) {
-		fail('A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.');
+	if (info === undefined) return undefined;
+	const trimmed = info.trim();
+	if (!FENCE_LEAD.test(trimmed)) return undefined;
+	let rest = trimmed.replace(/^(?:schemd|schematic)/i, '').trim();
+	const attrs = new Map<string, string>();
+	while (rest.length > 0) {
+		const m = FENCE_ATTR.exec(rest);
+		if (m === null) fail(FENCE_USAGE);
+		const key = m[1]!.toLowerCase();
+		if (attrs.has(key)) fail(`Fence attribute ${key} is set twice.`);
+		attrs.set(key, m[2]!);
+		rest = rest.slice(m[0].length);
 	}
+	const rawBounds = attrs.get('bounds');
+	let bounds: SchematicBounds | 'auto' = 'auto';
+	if (rawBounds !== undefined) {
+		const bm = FENCE_BOUNDS.exec(rawBounds);
+		if (bm === null) fail(FENCE_USAGE);
+		if (bm[1] !== undefined) bounds = normalizeSchematicBounds(Number(bm[1]), Number(bm[2]), 'Schematic');
+	}
+	const rawTitle = attrs.get('title');
 	const fence: SchematicFence = {
-		bounds: match[1] === undefined ? 'auto' : normalizeSchematicBounds(Number(match[1]), Number(match[2]), 'Schematic'),
-		title: normalizeSchematicTitle(match[3] ?? defaultTitle, 'Schematic')
+		bounds,
+		title: normalizeSchematicTitle(rawTitle ?? defaultTitle, 'Schematic')
 	};
-	if (match[4] !== undefined) fence.labels = normalizeSchematicLabels(match[4], 'Schematic');
+	const rawLabels = attrs.get('labels');
+	if (rawLabels !== undefined) fence.labels = normalizeSchematicLabels(rawLabels, 'Schematic');
+	const rawStd = attrs.get('standard');
+	if (rawStd !== undefined) fence.standard = normalizeSchematicStandard(rawStd, 'Schematic');
 	return fence;
 }
 
@@ -124,7 +145,7 @@ interface SourceLine {
 	readonly shifted?: boolean;
 }
 
-const HEADER = /^subcircuit\s+([A-Za-z][A-Za-z0-9_-]*)\s*(?:\[(.*)\])?\s*\{$/;
+const HEADER = /^subcircuit\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s*\[(.*)\])?\s*\{$/;
 const INSTANCE = /^([A-Za-z][A-Za-z0-9_-]*):([A-Za-z][A-Za-z0-9_-]*)\s+at\s+\((-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\)\s*(?:\[(.*)\])?$/;
 const EXPOSE = /^expose\s+([A-Za-z][A-Za-z0-9_+-]*)\s*=\s*([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z][A-Za-z0-9_+-]*)$/;
 const PARAMETER = /^([A-Za-z][A-Za-z0-9_-]*)(?:=(?:"([^"]*)"|([^\s"]+)))?$/;
@@ -339,20 +360,15 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 	const uf = unions(connections.length);
 	const terminals = new Map<string, number>();
 	const names = new Map<string, number>();
-	const tie = (m: Map<string, number>, k: string, i: number) => {
-		const o = m.get(k);
-		if (o === undefined) m.set(k, i);
-		else uf.join(i, o);
-	};
 	for (let i = 0; i < connections.length; i += 1) {
 		const c = connections[i]!;
 		if (c.relation !== 'signal') {
 			if (c.net !== undefined) reporter.err('Only signal connections may declare a net.', c.line, undefined, 'topology');
 			continue;
 		}
-		tie(terminals, `${c.from.componentId}.${c.from.port}`, i);
-		tie(terminals, `${c.to.componentId}.${c.to.port}`, i);
-		if (c.net !== undefined) tie(names, c.net, i);
+		uf.tie(terminals, epKey(c.from), i);
+		uf.tie(terminals, epKey(c.to), i);
+		if (c.net !== undefined) uf.tie(names, c.net, i);
 	}
 	const named = new Map<number, string>();
 	const contracts = new Map<number, { signalKind: SchematicSignalKind; width: number }>();
@@ -371,11 +387,10 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 		const signalKind = c.signalKind ?? 'electrical';
 		const width = c.width ?? 1;
 		const ct = contracts.get(root);
-		if (ct !== undefined && (ct.signalKind !== signalKind || ct.width !== width)) {
+		if (ct === undefined) contracts.set(root, { signalKind, width });
+		else if (ct.signalKind !== signalKind || ct.width !== width) {
 			reporter.err(`Net segments must share one signal kind and width; expected ${ct.signalKind} width ${ct.width}.`, c.line, undefined, 'topology');
-			continue;
 		}
-		contracts.set(root, { signalKind, width });
 	}
 	const resolved = new Map<number, string>();
 	let generated = 0;
@@ -467,6 +482,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	const pending: PendingPlacement[] = [];
 	const drafted = new Set<SchematicComponent>();
 	const hasSub = instances.size > 0;
+	let hasTrunk = false;
+	let hasNested = false;
 
 	const total = declarations !== undefined ? declarations.length : rawLines.length;
 	for (let i = 0; i < total; i += 1) {
@@ -481,7 +498,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const raw = rawLines[i]!;
 			const text = raw.trim();
 			if (text === '' || text.startsWith('//')) continue;
-			line = { text, line: i + 1, indent: raw.indexOf(text[0]!) };
+			line = { text, line: i + 1, indent: raw === text ? 0 : raw.indexOf(text[0]!) };
 			syntax = scanDeclaration(text, !reporter.strict);
 		}
 		const lineNum = line.line;
@@ -497,12 +514,13 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			try {
 				const tail = splitDeclarationTail(syntax.tail.text, lineNum);
 				const options = parseConnectionOptions(tail.options, lineNum);
+				const color = parseColor(tail.color, lineNum);
 				const from = hasSub ? terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, instances, exposures) : { id: syntax.fromId.text, port: syntax.fromPort.text };
 				const to = hasSub ? terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, instances, exposures) : { id: syntax.toId.text, port: syntax.toPort.text };
 				const connection: SchematicConnection = {
 					from: { componentId: from.id, port: from.port },
 					to: { componentId: to.id, port: to.port },
-					color: parseSchematicColor(tail.color, lineNum),
+					color,
 					curve: options.curve,
 					markerStart: options.markerStart,
 					markerEnd: options.markerEnd,
@@ -514,7 +532,10 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				if (options.signalKind !== undefined) connection.signalKind = options.signalKind;
 				if (options.net !== undefined) connection.net = options.net;
 				if (options.width !== undefined) connection.width = options.width;
-				if (options.trunk) connection.trunk = 'from';
+				if (options.trunk) {
+					connection.trunk = 'from';
+					hasTrunk = true;
+				}
 				connections.push(connection);
 				connMeta.push({ line, syn: syntax });
 			} catch (error) {
@@ -544,24 +565,26 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const label = syntax.label?.text ?? '';
 			const tailRaw = syntax.tail.text;
 			const uml = isUmlKind(kind);
-			const ck = kind !== 'ic' && !uml ? `${kind}\0${tailRaw}` : '';
+			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
+			const ck = kind !== 'ic' && !uml ? `${kind}\0${useIec ? '1' : ''}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
 			if (hit !== undefined) {
 				component = { ...hit, id, label, x, y, line: lineNum } as SchematicComponent;
 			} else {
 				const tail = splitDeclarationTail(tailRaw, lineNum, kind === 'ic');
-				const color = parseSchematicColor(tail.color === '' ? 'slate' : tail.color, lineNum);
+				const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
 				const attrs = parseAttributes(tail.options, lineNum);
 				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
 					if (!attrs.has(k)) return undefined;
-					const v = enumOption(attrs.get(k), vals[0]!, vals, k, lineNum);
+					const v = enumOption(attrs.get(k), vals, lineNum, k);
 					attrs.delete(k);
 					return v;
 				};
 				const isNonUml = attrs.size > 0 && !uml;
 				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
-				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, attrs, lineNum);
+				const parsedAttrs = useIec && !attrs.has('standard') ? new Map([...attrs, ['standard', 'iec']]) : attrs;
+				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum);
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;
 				if (ck !== '') {
@@ -569,6 +592,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					COMP_CACHE.set(ck, { ...component });
 				}
 			}
+			if (uml || kind === 'ic' || ('fit' in component && component.fit === 'wires')) hasNested = true;
 		} catch (error) {
 			poisoned.add(id);
 			reporter.report(error, 'option', span(line, syntax.tail, (s) => s.tail));
@@ -616,6 +640,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	}
 
 	const waiting: PendingPlacement[] = [];
+	const settled: PendingPlacement[] = [];
 	if (drafted.size > 0) {
 		const late = new Set([...drafted].map((c) => c.id));
 		for (let grew = true; grew; ) {
@@ -626,9 +651,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				grew = true;
 			}
 		}
-		for (const e of pending) if (late.has(e.component.id)) waiting.push(e);
-	}
-	const settled = waiting.length === 0 ? pending : pending.filter((e) => !waiting.includes(e));
+		for (const e of pending) (late.has(e.component.id) ? waiting : settled).push(e);
+	} else settled.push(...pending);
 	const checkPlaced = (entries: readonly PendingPlacement[]): void => {
 		for (const entry of entries) {
 			const off = boundsOffences(entry.component, normalized);
@@ -646,16 +670,18 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		const cn = connections[ci]!;
 		if (poisoned.has(cn.from.componentId) || poisoned.has(cn.to.componentId)) continue;
 		try {
+			const connSpan = (pick: (s: Extract<DeclarationSyntax, { form: 'connection' }>) => Token): Span => {
+				const meta = connMeta[ci]!;
+				return span(meta.line, pick(meta.syn), pick as (s: DeclarationSyntax) => Token);
+			};
 			const checkEnd = (ep: SchematicEndpoint, isTo: boolean): string => {
 				const comp = byId.get(ep.componentId);
 				if (comp === undefined) {
-					const meta = connMeta[ci]!;
-					fail(`Unknown component ${ep.componentId}.`, cn.line, span(meta.line, isTo ? meta.syn.toId : meta.syn.fromId, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toId : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromId)), 'reference');
+					fail(`Unknown component ${ep.componentId}.`, cn.line, connSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');
 				}
 				const canon = canonicalName(comp, ep.port);
 				if (canon === undefined) {
-					const meta = connMeta[ci]!;
-					fail(`Port ${ep.componentId}.${ep.port} is invalid for ${comp.kind}.`, cn.line, span(meta.line, isTo ? meta.syn.toPort : meta.syn.fromPort, (s) => (isTo ? (s as Extract<DeclarationSyntax, { form: 'connection' }>).toPort : (s as Extract<DeclarationSyntax, { form: 'connection' }>).fromPort)), 'reference');
+					fail(`Port ${ep.componentId}.${ep.port} is invalid for ${comp.kind}.`, cn.line, connSpan((s) => (isTo ? s.toPort : s.fromPort)), 'reference');
 				}
 				return canon;
 			};
@@ -681,7 +707,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	if (reporter.failed) return undefined;
 	if (valid.length > 0) {
 		assignNets(valid, reporter);
-		resolveTrunks(valid, reporter);
+		if (hasTrunk) resolveTrunks(valid, reporter);
 		if (reporter.failed) return undefined;
 	}
 	if (drafted.size > 0) {
@@ -696,15 +722,19 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	fitComponents(components, valid, (e) => reporter.report(e, 'geometry'));
 	if (reporter.failed) return undefined;
 
-	const document = { components, connections: valid } satisfies SchematicDocument;
+	const document: SchematicDocument = {
+		components,
+		connections: valid,
+		...(normalized.standard === 'ieee' ? {} : { standard: normalized.standard })
+	};
 	let geometry: ReturnType<typeof validateSchematicGeometry>;
 	try {
-		geometry = validateSchematicGeometry(document, normalized);
+		geometry = validateSchematicGeometry(document, normalized, undefined, byId);
 	} catch (error) {
 		reporter.report(error, 'geometry');
 		return undefined;
 	}
-	const parsed = freezeDocument(document);
+	const parsed = freezeDocument(document, hasNested);
 	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
 	return parsed;
 }

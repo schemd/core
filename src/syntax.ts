@@ -81,6 +81,12 @@ const tok = (m: RegExpExecArray, g: number): Token => {
 const optTok = (m: RegExpExecArray, g: number): Token | undefined => (m[g] === undefined ? undefined : tok(m, g));
 
 export function scanDeclaration(text: string, spans = true): DeclarationSyntax | undefined {
+	const dot = text.indexOf('.');
+	const col = dot > 0 ? text.indexOf(':') : 0;
+	if (dot > 0 && (col < 0 || dot < col)) {
+		const cn = (spans ? CONNECTION : CONN_FAST).exec(text);
+		return cn === null ? undefined : { form: 'connection', fromId: tok(cn, 1), fromPort: tok(cn, 2), toId: tok(cn, 3), toPort: tok(cn, 4), tail: tok(cn, 5) };
+	}
 	const c = (spans ? COMPONENT : COMP_FAST).exec(text);
 	if (c !== null) return { form: 'absolute', kind: tok(c, 1), id: tok(c, 2), label: optTok(c, 3), x: tok(c, 4), y: tok(c, 5), tail: tok(c, 6) };
 	const head = HEAD.exec(text);
@@ -94,30 +100,18 @@ export function scanDeclaration(text: string, spans = true): DeclarationSyntax |
 		};
 		let cur = head.indices![4]![0];
 		for (;;) {
-			DIRECTION.lastIndex = cur;
+			DIRECTION.lastIndex = ALIGNMENT.lastIndex = cur;
 			const d = DIRECTION.exec(text);
-			if (d !== null) {
-				relations.push({
-					kind: d[1] as SchematicPlacementRelation['kind'],
-					ref: d[2]!,
-					...(d[3] === undefined ? {} : { port: d[3] }),
-					...(d[4] === undefined ? {} : { gap: Number(d[4]) })
-				});
-				references.push(refTok(d));
-				cur = DIRECTION.lastIndex;
-				continue;
-			}
-			ALIGNMENT.lastIndex = cur;
-			const a = ALIGNMENT.exec(text);
-			if (a === null) break;
+			const m = d ?? ALIGNMENT.exec(text);
+			if (m === null) break;
 			relations.push({
-				kind: a[1] as SchematicPlacementRelation['kind'],
-				ref: a[2]!,
-				...(a[3] === undefined ? {} : { port: a[3] }),
-				...(a[4] === undefined ? {} : { at: a[4] })
+				kind: m[1] as SchematicPlacementRelation['kind'],
+				ref: m[2]!,
+				...(m[3] === undefined ? {} : { port: m[3] }),
+				...(m[4] === undefined ? {} : d !== null ? { gap: Number(m[4]) } : { at: m[4] })
 			});
-			references.push(refTok(a));
-			cur = ALIGNMENT.lastIndex;
+			references.push(refTok(m));
+			cur = (d !== null ? DIRECTION : ALIGNMENT).lastIndex;
 		}
 		if (relations.length > 0 && cur < text.length) {
 			return {
@@ -134,8 +128,7 @@ export function scanDeclaration(text: string, spans = true): DeclarationSyntax |
 			return { form: 'unplaced', kind: tok(head, 1), id: tok(head, 2), label: optTok(head, 3), tail: tok(head, 4) };
 		}
 	}
-	const cn = (spans ? CONNECTION : CONN_FAST).exec(text);
-	return cn === null ? undefined : { form: 'connection', fromId: tok(cn, 1), fromPort: tok(cn, 2), toId: tok(cn, 3), toPort: tok(cn, 4), tail: tok(cn, 5) };
+	return undefined;
 }
 
 export interface DeclarationTail {
@@ -222,10 +215,9 @@ function functional(name: string, body: string, valid: (ch: readonly string[]) =
 
 export function parseSchematicColor(input: string, line = 1): SchematicColor {
 	const value = input.trim();
-	const raw = value.charCodeAt(0) === 35 ? value.slice(1) : value;
-	const token = SEMANTIC_MAP.get(raw) ?? SEMANTIC_MAP.get(raw.toLowerCase());
+	const cand = (value.charCodeAt(0) === 35 ? value.slice(1) : value).toLowerCase();
+	const token = SEMANTIC_MAP.get(cand);
 	if (token !== undefined) return token;
-	const cand = raw.toLowerCase();
 	if (/^#[A-Fa-f0-9]+$/.test(value)) {
 		if (![4, 5, 7, 9].includes(value.length)) fail('Hex colors require 3, 4, 6, or 8 digits.', line, undefined, 'option');
 		return { kind: 'css', value: value.toLowerCase() };
@@ -239,7 +231,7 @@ export function parseSchematicColor(input: string, line = 1): SchematicColor {
 		if (!norm) fail(`Invalid ${name} color.`, line, undefined, 'option');
 		return { kind: 'css', value: norm };
 	}
-	if (ALIAS.test(raw)) return { kind: 'alias', value: cand };
+	if (ALIAS.test(cand)) return { kind: 'alias', value: cand };
 	fail('Unsafe or unsupported color expression.', line, undefined, 'option');
 }
 
@@ -274,8 +266,8 @@ export function optionTokens(raw: string, line: number): readonly string[] {
 	return tokens;
 }
 
-const OPEN_ENDED = new Set(['dependency', 'message', 'asynchronous', 'return', 'control-flow', 'object-flow', 'transition', 'include', 'extend']);
-const DASHED_REL = new Set(['dependency', 'realization', 'return', 'include', 'extend']);
+const OPEN_ENDED = new Set('dependency message asynchronous return control-flow object-flow transition include extend'.split(' '));
+export const DASHED_REL = new Set('dependency realization return include extend'.split(' '));
 
 export function parseConnectionOptions(raw: string | undefined, line: number): ConnectionOptions {
 	const opts: ConnectionOptions = {
@@ -296,7 +288,7 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 	}
 	const err: (msg: string) => never = (msg) => fail(msg, line, undefined, 'option');
 	const seen = new Set<string>();
-	const once = (key: string, label: string) => {
+	const once = (key: string, label = key) => {
 		if (seen.has(key)) err(`Connection ${label} can only be declared once.`);
 		seen.add(key);
 	};
@@ -310,22 +302,22 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 				once('stroke-style', 'stroke style');
 				opts.dashed = token === 'dashed';
 			} else if (includesValue(UML_RELATION_KINDS, token)) {
-				once('relation', 'relation');
+				once('relation');
 				opts.relation = token;
 			} else if (includesValue(SCHEMATIC_SIGNAL_KINDS, token)) {
 				once('signal', 'signal kind');
 				opts.signalKind = token;
 			} else if (token === 'trunk') {
-				once('trunk', 'trunk');
+				once('trunk');
 				opts.trunk = true;
 			} else if (token === 'arrow' || token === 'dot') {
-				once('marker-end', 'marker-end');
+				once('marker-end');
 				opts.markerEnd = token;
 			} else {
 				const m = /^(marker-start|marker-end|relation|label|signal|net|width)=(.*)$/.exec(token);
 				if (m === null) err('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
 				const opt = m[1]!;
-				once(opt, opt);
+				once(opt);
 				let val = m[2]!;
 				if (val.startsWith('"') || val.endsWith('"')) {
 					if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) err(`Malformed connection ${opt}.`);

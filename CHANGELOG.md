@@ -2,6 +2,140 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.7.0] - 2026-12-13
+
+Adds sheet-level and per-resistor IEC 60617 symbol selection (`standard="iec"`), distinct switch and push-button glyphs (`spst-closed`, `pushbutton`, `pushbutton-nc`), bare `<svg>` output (`standalone`), custom `<desc>` accessibility text (`description`), and CSP-safe self-contained rendering (`palette` with presentation `color` attributes and native `text-anchor` attributes everywhere). Also fixes `@schemd/core/diagnostics` so both parser and layout out-of-bounds errors classify as `component-out-of-bounds`.
+
+### Added
+
+- **Sheet-level and per-resistor drafting standard (`standard=ieee|iec`).**
+  - `SchematicFence`, `parseSchematicFence` (accepting `bounds`, `title`, `labels`, and `standard` in any order while rejecting duplicate attributes), `normalizeSchematicFence`, `SchematicDocument` (serializable `standard?: 'iec'` surviving `structuredClone` / Web Worker boundaries), and `PassiveComponent` (on `resistor`) accept `standard` (`'ieee' | 'iec'`, defaulting to `'ieee'`). `SCHEMATIC_STANDARDS` and `SchematicStandard` are exported from `@schemd/core` and `@schemd/core/types`.
+  - Setting `standard="iec"` on the fence propagates `standard=iec` to every `resistor` and classical logic gate (`and`, `or`, `not`, `nand`, `nor`, `xor`, `xnor`) unless overridden on the component line, while preserving explicit `standard=ieee` overrides through `@schemd/core/format` (`FormatSchematicOptions`, with unary overloads preserving `.map(formatComponentDeclaration)` and `.map(formatSchematicDocument)` callbacks) and isolating the strict parser's component cache across standards.
+  - IEC resistors render a 52×20 rectangular body across `fixed`, `variable`, `rheostat`, `potentiometer`, `thermistor`, and `ldr` variants while preserving identical terminal coordinates (`in`/`out`). `@schemd/core/schema`, `@schemd/core/format`, and `@schemd/core/grammar` (descriptor, EBNF, GBNF, and JSON Schema) all expose `standard`.
+- **Distinct switch and push-button glyphs (`SWITCH_TYPES`).** `switch` adds `spst-closed` (closed lever against a contact stop) and `pushbutton-nc` (normally-closed horizontal plunger below the contact line), and upgrades `pushbutton` to a distinct normally-open T-plunger above the contacts. Terminal coordinates (`in`, `out`, `common`, `normally-open`, `normally-closed`, `coil1`, `coil2`) remain unchanged.
+- **Standalone bare `<svg>` output, custom `<desc>`, and CSP-safe `palette` rendering.**
+  - `standalone?: boolean` on `compileSchematic` / `renderSchematic` omits the outer `<figure class="schematic-frame">` and `<figcaption>` wrapper so the returned string starts with `<svg>` and ends with `</svg>`, with exact single-occurrence UTF-8 title byte accounting.
+  - `description?: string` (up to 2,048 UTF-16 code units before XML escaping) overrides the default `"N components and M connections."` text inside `<desc>`. Default `idPrefix` signatures now hash a JSON tuple of bounds, title, labels, description, and document instead of a colon-delimited string, fixing delimiter ambiguity across fields containing colons, empty descriptions, and omitted options (distinct diagrams still hash to 32 bits and identical diagrams intentionally reuse IDs; pass a distinct `idPrefix` for each repeated inline instance).
+  - `palette?: 'light' | 'dark' | Readonly<Record<string, string>>` (plus exported `SCHEMATIC_PALETTES` and `SchematicPalettePreset`) uses null-prototype dictionaries threaded explicitly through rendering (zero module-global state) to resolve the six semantic tokens (`amber`, `blue`, `cyan`, `emerald`, `purple`, `slate`), the preset-backed `rose` alias, and optional `ink` and `surface` entries into presentation `color="#..."` attributes and an optional background `<rect fill="...">` so `default`-mode SVGs render self-contained with zero inline `style=` attributes and zero `<style>` tags under strict `style-src 'none'` CSP policies. Internal text markings (`gateLabel`) now emit explicit `fill="currentColor" stroke="none"` so meters, muxes, digital blocks, motors, and controlled gates remain visible without a host stylesheet. Full-mode `@schemd/core/decompile` uses forward-cursor, group- and element-scoped tag scanning over compiler-generated SVG markup (zero polynomial regexes) to recover validated presentation colors without neighbor-group or literal-label bleed.
+
+### Changed
+
+- **CSP-clean native `text-anchor` attributes.** Side-anchored component labels (`label-pos=left|right` and junction side labels) now emit native `text-anchor="start"` / `text-anchor="end"` SVG attributes instead of inline `style="text-anchor:..."`. In `embedded-css` and `full` modes, `STATIC_SVG_STYLES` scopes centered alignment to `.schematic-designator:not([text-anchor]),.schematic-label:not([text-anchor]){text-anchor:middle}` so native presentation attributes take precedence cleanly without repeating `text-anchor="middle"` on centered labels. Corpus digests are updated for the new `sigHash` tuple, `gateLabel` fills, native `text-anchor`, and `variant/switch/pushbutton` / `variant/resistor/potentiometer`; all 6 Playwright visual goldens remain pixel-identical.
+- **Browser untrusted-input recipe.** `README.md` documents running `compileSchematic` inside a dedicated Web Worker with a caller timeout alongside `limits` for untrusted or AI-generated browser inputs.
+
+### Fixed
+
+- **Self-crossing orthogonal routes when pin stubs or routed paths intersect (#30).** `src/route.ts` adds `AVOID` to `canShot` and checks assembled wire polylines with `assembleSimple` (using spatial `Buckets` past 32 vertices so long, highly bent serpentine wires validate in linear time) before committing — rejecting stub-interior crossings such as `x=127`/`x=128` in both directions and 180° collinear fold-backs while preserving coinciding-pin loops — and `src/layout.ts` guards the same-net junction pass against self-joining a wire (`run.index === i`).
+- **Passive and diode vertical extent validation.** `passive.extents` and `diode.extents` in `src/symbols/electrical.ts` now reflect exact drawn vertical reaches across all variants (`thermistor` ±19, `variable`/`rheostat`/`capacitor[type=variable]` ±20, `diode[type=scr]` ±22, `inductor[type=coupled|transformer]` ±24, `diode[type=triac]` ±25, `resistor[type=ldr]` ±27, `resistor[type=potentiometer]` ±28, `diode[type=led|photodiode]` ±30) so arrows, stems, coupled windings, and gate leads never clip fixed-sheet bounds or overlap labels.
+- **JavaScriptCore (`bun`) crossing-grid parse/routing regression since `1.5.1` (#31).** `src/layout.ts` replaces per-crossing string keys (`${wire},${seg}` and `${net},${x}`) and O(K) `.includes()` scans in `allCrossings` and `ends` with nested integer `Map`s, O(1) monotonic `run.y === lastY` deduplication, pre-sorted bridge traversal without array `.sort()`, and per-vertical-segment hoisted `roomFor(net, x)` bounds. On a 720-line 120×120 crossing grid (`darwin-arm64`, Bun `1.4.5`), median `parseSchematic` drops from 10.61 ms (`1.5.1`) and 10.14 ms (`1.5.0`) to 7.51 ms (`dist/`).
+- **`component-out-of-bounds` classification in `@schemd/core/diagnostics`.** `classifyDiagnostic` now matches both parser (`<id> is outside the declared WxH bounds: ...`) and layout (`<id> geometry exceeds the declared WxH bounds: ...`) out-of-bounds messages with structured `{ componentId, width, height }` payloads instead of falling through to `unknown`.
+- **Single-pass `&#39;` XML entity decoding in `@schemd/core/decompile`.** `unescapeXml` now decodes `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#39;`, and `&amp;` in one pass so apostrophes emitted by `escapeXml` (e.g., `V'`) recover verbatim without double-unescaping literal entities such as `&amp;lt;`.
+
+### Size
+
+- **Compiler budget rises by 1 KiB gzip / 1 KiB brotli-11 and package budget by 1.5 KiB gzip / 1.5 KiB brotli-11 for IEC/switch symbols, `palette` tables, `standalone`/`description` options, order-independent fence parsing, group- and element-scoped full-mode palette recovery, and spatial self-intersection guards (schema budget unchanged):**
+  - Compiler bundle (`compileSchematic`): 127,229 B minified (+3,454 B vs `1.6.1`), 42,967 B brotli-11 (+1,198 B; 41 B under the 43,008 B budget), 49,110 B gzip (+1,357 B; 42 B under the 49,152 B budget).
+  - Package bundle (all public exports): 135,860 B minified (+3,918 B vs `1.6.1`), 45,842 B brotli-11 (+1,416 B; 238 B under the 46,080 B budget), 52,391 B gzip (+1,525 B; 345 B under the 52,736 B budget).
+  - Schema entry (`@schemd/core/schema`): 9,759 B minified (+66 B vs `1.6.1`), 3,562 B brotli-11 (+44 B; 534 B under the 4,096 B budget), 4,039 B gzip (+23 B; 569 B under the 4,608 B budget).
+
+### Verified
+
+- **All 1,269 tests pass across 40 suites with 100% statement, branch, function and line coverage** (new suite: `tests/v17-features.test.ts`; expanded `tests/diagnostics-subpath.test.ts`). All 187 targeted mutants are killed (23 added for `1.7.0` invariants, 3 existing targets updated), all 8 Playwright browser tests pass (6 pixel-identical visual goldens, Chromium ARIA accessible-name checks for colons/omitted fields, and stylesheet-free standalone text visibility verification), and 20,000 contract-fuzz cases hold.
+- **Zero compile latency regression on `darwin-arm64` (Node `v26.13.1`, official `benchmark.mjs` medians):** `simple-rc` 0.200 ms, `maximum-512-components` 1.004 ms, `dense-16x16-routing` 1.932 ms, `contended-12-wire-bus` 0.603 ms, `serpentine-long-route` (83 segments) 2.808 ms. All 270 corpus documents match the updated `1.7.0` baseline with 0 diagnostic drift.
+
+## [1.6.1] - 2026-12-08
+
+Every document compiles to the same SVG bytes, routing report, source map and schema as under `1.6.0`, while quadratic bottlenecks in non-orthogonal chord checks, label-overlap auditing, draft placement and `fit=wires` are replaced with spatial/indexed lookups (up to 37.5× faster on stress cases), every bundle and opt-in subpath shrinks across minified, gzip-9 and brotli-11, and tiered chunk consolidation trims `dist/` and the published npm tarball.
+
+### Changed
+
+- **Spatial indexing clears quadratic passes in layout, drafting, fitting and auditing.**
+  - `src/layout.ts` replaces `O(F²)` `fixedChords` intersection checks and `sweep()` (body-overlap and stub-contact checks) with 2D `Buckets`, queries non-orthogonal pin-through-wire collisions through `occupied.query(reach, true)` (every port across all 114 component kinds, variants and orientations sits inside `bodyRect(c, 0)`), lazily defers adding uninflated labels to `occupied` until a non-orthogonal route or shifted escape requires them, and reuses `placedPort`, `fromKeys`/`toKeys`, `EMPTY_ROUTING_REPORT` and `includesValue`.
+  - `src/draft.ts` replaces linear `down[]` scans and `spanDown()` with `Buckets`, running `allBox`/`rowBox` bounds and a monotonic `behindAt` cursor for backward wire placement.
+  - `src/fit.ts` pre-indexes connections by endpoint in `fitComponents`.
+  - `src/diagnostics.ts` indexes labels, bodies and wire segments in `Buckets` inside `checkLabelOverlaps` (resolving `suggestedLabelPos` in a post-pass so `suggestSide` never clobbers the outer query buffer), makes `auditSchematic` try `parseSchematic` once before falling back to `diagnoseSchematicStructured`, skips `scanComponentKinds` when `diagnoseSchematic` returns zero diagnostics, compacts `matchDiagnostic` rules and reuses `CONTAINERS` from `src/layout.ts`.
+- **Router and parser hot paths do less work per wire and line.** `src/route.ts` unifies an exact 1-bend L-shot (`end === 3 - dir`, preserving `g`-tiebreak optimality) with the straight-shot fast path via `shoot()`, steps grid indices incrementally (`cell += step`) inside `mark()`, hoists `manDist`/`aimsAt`, skips stub key formatting when `point` equals `escape`, clears `seen` per unit and compacts `fLt` and `ptAt`. `src/parser.ts` skips redundant `contracts.set` calls on matching net contracts in `assignNets`, fast-paths zero-indent lines and aliases `Object.freeze` inside `freezeDocument`. On `darwin-arm64` (Node `v26.13.1`, official `benchmark.mjs` medians vs `1.6.0`), `dense-16x16-routing` drops from 2.908 ms to 2.200 ms (1.32×), `simple-rc` from 0.268 ms to 0.220 ms (1.22×), `maximum-512-components` from 1.160 ms to 1.010 ms (1.15×) and `contended-12-wire-bus` from 0.783 ms to 0.748 ms (1.05×). On warm extended fixtures, `bezier200` drops from 224.958 ms to 5.998 ms (37.5×), `labelOverlaps1000` from 120.939 ms to 3.623 ms (33.4×), `line1000` from 185.116 ms to 10.773 ms (17.2×), `fit100` from 16.184 ms to 3.988 ms (4.06×), `draft300` from 15.044 ms to 5.047 ms (2.98×), `audit-dense16` from 5.578 ms to 2.490 ms (2.24×), `bus12` from 0.734 ms to 0.467 ms (1.57×), `bus32` from 4.480 ms to 3.391 ms (1.32×), `grid10k` from 91.906 ms to 73.611 ms (1.25×) and `mesh16` from 6.287 ms to 5.245 ms (1.20×).
+- **Registry deduplication and tiered chunk consolidation cut `dist/` and subpath sizes.**
+  - `src/types.ts` packs word lists with `/* @__PURE__ */ w(...)` while keeping exact resolved tuple literals in `dist/types.d.ts`.
+  - `src/math-label.ts` shares its frozen `MATH_SYMBOLS` map directly with `src/grammar.ts` (removing the duplicate 96-symbol table), and `src/grammar.ts` factors JSON Schema builders.
+  - `src/format.ts` reuses `types.ts` kind arrays, `DASHED_REL` from `src/syntax.ts` and cached `SCHEMATIC_COMPONENT_SCHEMAS` defaults.
+  - `src/symbols/` and `src/schema.ts` switch internal `only()` to space-separated strings (removing 18 per-parse array allocations), default `enumOption()` and `variant()` to `values[0]` and `'type'`, derive passive and electrical variant tables from `types.ts`, and replace small fixed `Set`s (`OR_FAMILY`, `INVERTING`, `DEPENDENT`, `MULTI_QUANTUM`) with direct checks.
+  - `src/netlist.ts` reuses `unions()`, merges `kindById`/`nodeIdx`, and calls `definition(c).ports(c)` directly so `@schemd/core/netlist` no longer pulls in the layout chunk. `src/route-cache.ts` hosts the shared `EMPTY_ROUTING_REPORT` (re-exported with an explicit annotation in `src/layout.ts` so `route-cache.d.ts` stays pruned), and `src/limits.ts`, `src/placement.ts` and `src/renderer.ts` drop redundant `typeof` / `=== true` guards.
+  - `scripts/build.mjs` adds Windows-safe tiered Rolldown `codeSplitting.groups` merging `route`, `layout`, `draft`, `fit`, `parser`, `route-cache` and `placement` into `_core.js` while keeping standalone subpaths (`types`, `schema`, `decompile`, `math-label`, `grammar`, `format`, `netlist`, `describe`) decoupled.
+
+### Size
+
+- **Every root, schema and opt-in subpath metric beats `1.6.0` across minified, gzip-9 and brotli-11 (all ceilings unchanged):**
+  - Compiler bundle (`compileSchematic`): 123,775 B minified (−1,234 B), 41,769 B brotli-11 (−78 B; 215 B under the 41,984 B budget), 47,753 B gzip (−44 B; 375 B under the 48,128 B budget).
+  - Package bundle (all public exports): 131,942 B minified (−1,578 B), 44,426 B brotli-11 (−101 B; 118 B under the 44,544 B budget), 50,866 B gzip (−40 B; 334 B under the 51,200 B budget).
+  - Schema entry (`@schemd/core/schema`): 9,693 B minified (−571 B / −5.6%), 3,518 B brotli-11 (−127 B / −3.5%; 578 B under the 4,096 B budget), 4,016 B gzip (−48 B; 592 B under the 4,608 B budget).
+- **Opt-in subpath sizes (`dist/`):**
+  - `@schemd/core/grammar`: 8,461 B minified (−21.3%), 3,243 B gzip (−12.9%), 2,857 B brotli-11 (−11.7%).
+  - `@schemd/core/diagnostics`: 10,627 B minified (−9.1%), 4,128 B gzip (−17 B), 3,650 B brotli-11 (−6 B).
+  - `@schemd/core/format`: 6,850 B minified (−14.9%), 2,729 B gzip (−7.0%), 2,441 B brotli-11 (−7.5%).
+  - `@schemd/core/schema`: 8,021 B minified (−5.2%), 3,278 B gzip (−3.5%), 2,886 B brotli-11 (−3.5%).
+- **`dist/` drops from 41 files / 232,291 B to 39 files / 225,231 B (−7,060 B / −3.0%; JS: 21 files / 179,904 B, `.d.ts`: 18 files / 45,327 B)**, and the packed npm tarball (`schemd-core-1.6.1.tgz`) drops from 86,310 B packed / 246,297 B unpacked / 44 files to **84,726 B packed / 239,237 B unpacked / 42 files**.
+
+### Verified
+
+- **All 1,258 tests pass across 39 suites with 100% statement, branch, function and line coverage** (one assertion added in `tests/diagnostics-subpath.test.ts` covering `diagnoseSchematicStructured` on valid input). All 164 targeted mutants are killed (7 refactored target expressions updated in `scripts/mutation.mjs` without altering invariants), and 20,000 contract-fuzz cases hold.
+- **All 270 corpus documents and 380 extended parity hashes remain byte-identical to `1.6.0`.** All 16 public entry points pass isolated consumer checks from `schemd-core-1.6.1.tgz` in Node, Bun and strict TypeScript.
+
+## [1.6.0] - 2026-12-07
+
+Three opt-in subpath entries expose the compiler's complete machine grammar, structured diagnostics with pure-geometry label-collision auditing, and deterministic DSL serialization and patching. None of the three is re-exported from `@schemd/core`, so the minified root compiler, package and schema bundles grow by **0 B**, warm compile latency is untouched and every document compiles to the exact same SVG bytes as under `1.5.1`. Also tightens the `subcircuit` header regex in `src/parser.ts` to eliminate polynomial whitespace backtracking flagged by CodeQL.
+
+### Added
+
+- **`@schemd/core/grammar` (`src/grammar.ts`) — parser-derived language specification and constrained-decoding grammars.** Exports `SCHEMATIC_GRAMMAR_VERSION`, `SCHEMATIC_MATH_COMMANDS` (all 96 built-in TeX-style math symbols, proven against `parseMathLabel`), `SCHEMATIC_MATH_WRAPPERS`, `SCHEMATIC_MATH_ESCAPES`, `SCHEMATIC_CURVE_KINDS`, `SCHEMATIC_FENCE_SCHEMA`, `SCHEMATIC_PLACEMENT_SCHEMA`, `SCHEMATIC_CONNECTION_SCHEMA`, the frozen `SCHEMATIC_LANGUAGE_DESCRIPTOR`, `buildSchemdEbnf()`, `buildSchemdGbnf()` (llama.cpp / constrained-decoding compatible), and `buildSchemdJsonSchema()` (Draft 2020-12 JSON IR schema).
+- **`@schemd/core/diagnostics` (`src/diagnostics.ts`) — structured diagnostics, pure-geometry label-collision checks and single-call auditing.** Exports `SCHEMATIC_DIAGNOSTIC_SUBCODES` (36 fine-grained identifiers such as `overlap`, `wire-no-route`, `wire-against-body`, `invalid-port`, `sheet-too-large` and `placement-cycle`), `classifyDiagnostic(input, components?)` (strips `Line N: ` from `SchematicSyntaxError` and extracts typed `data` and an actionable `hint`), `diagnoseSchematicStructured(source, options?)` (never throws; scans declared kinds and IC pin options so `invalid-port` includes live `validPorts`), `checkLabelOverlaps(document, fence?)` (detects `label-label`, `label-component` and `label-wire` collisions using Arial glyph advances and routed traces, skips enclosing UML containers and computes a clear `suggestedLabelPos` side when one exists), and `auditSchematic(source, options?)` returning diagnostics, `sheet`, `netlist`, `rules`, `labelOverlaps`, `routing` and `placements` in one call.
+- **`@schemd/core/format` (`src/format.ts`) — canonical AST formatting, placement freezing and surgical source edits.** Exports `formatSchematicNumber`, `formatSchematicColor`, `formatComponentDeclaration`, `formatConnectionDeclaration`, `formatSchematicDocument`, `materializePlacements(source, placements, options?)` (rewrites drafted declarations — and optionally relative relations with `includeRelative: true` — to explicit `at (x, y)` while leaving comments, indentation and `subcircuit` definitions intact), and `patchSchematicSource(source, edits)` supporting seven deterministic edit operations (`add-component`, `remove-component`, `move-component`, `set-label`, `set-option`, `add-connection`, `remove-connection`).
+
+### Fixed
+
+- **Linear-time `subcircuit` header matching (`src/parser.ts`):** Moved the optional leading `\s*` inside the optional parameter group (`(?:\s*\[(.*)\])?\s*\{$`) so inputs with repeated trailing spaces after `subcircuit <name>` fail in linear time instead of quadratic backtracking (resolving CodeQL's polynomial-regex alerts; +0 B minified, identical accepted language).
+
+### Size
+
+- **Existing root and schema bundles keep +0 B minified delta (all ceilings unchanged):**
+  - Compiler bundle (`compileSchematic`): 125,009 B minified, 41,847 B brotli-11 (137 B under the 41,984 B budget), 47,797 B gzip (331 B under the 48,128 B budget).
+  - Package bundle (all public exports): 133,520 B minified, 44,527 B brotli-11 (17 B under the 44,544 B budget), 50,906 B gzip (294 B under the 51,200 B budget).
+  - Schema entry (`@schemd/core/schema`): 10,264 B minified, 3,645 B brotli-11, 4,064 B gzip (544 B under the 4,608 B budget).
+- **Opt-in subpath sizes (`dist/`):**
+  - `@schemd/core/grammar`: 10,756 B minified, 3,725 B gzip, 3,235 B brotli-11.
+  - `@schemd/core/diagnostics`: 11,691 B minified, 4,145 B gzip, 3,656 B brotli-11.
+  - `@schemd/core/format`: 8,050 B minified, 2,934 B gzip, 2,640 B brotli-11.
+- **`dist/` moves from 32 files / 192,448 B to 41 files / 232,291 B** (`.d.ts`: 45,184 B), and the packed npm tarball (`schemd-core-1.6.0.tgz`) is **86,310 B packed / 246,297 B unpacked / 44 files** (vs 73,691 B / 205,303 B / 35 files in `1.5.1`; still 20.5% smaller unpacked than `1.5.0`).
+
+### Verified
+
+- **All 1,258 tests pass across 39 suites with 100% statement, branch, function and line coverage** (new suites: `tests/grammar.test.ts`, `tests/diagnostics-subpath.test.ts`, `tests/format.test.ts`). All 164 targeted mutants are killed (8 added across the three new modules), and 20,000 contract-fuzz cases hold.
+- **All 270 corpus documents remain byte-identical to `1.5.1`.** All 16 public entry points pass isolated consumer checks from `schemd-core-1.6.0.tgz` in Node, Bun and strict TypeScript.
+
+## [1.5.1] - 2026-12-07
+
+Every document compiles to the same SVG bytes, routing report, source map and schema as under `1.5.0`, while warm compilation is 1.15× to 1.57× faster and the published npm tarball drops by a third.
+
+### Changed
+
+- **Router and spatial-index overhead is lower.** `src/route.ts` lowers the `Buckets` cell size to 128 units (`128_000` milli-units), reuses `ids` and `out` buffers across queries and skips sorting unless a caller requests deterministic ordering and results arrived out of order. Five per-cell `Uint8Array` grids pack into one `Uint16Array` (`sGrid`) and the `paid` flag packs into the low bit of `sCross`. Single-wire signal nets bypass tree-graph construction in `routeUnit` while preserving endpoint ordering and coinciding-pin semantics. Axis collection (`ensureAxes`) and per-unit obstacle metadata (`own`, `escapes`, `pins`) now initialize lazily, `estimate` is hoisted out of `searchWindow`, `searchWindow` is nested inside `search`, and `mark` locates segment ends via `lowerBound`. On `darwin-arm64` (Node `v26.13.1`, warm medians vs `1.5.0`), `grid10k` dropped from 115.121 ms to 73.382 ms (1.57×), `simple-rc` from 0.141 ms to 0.102 ms (1.38×), `comb512` from 13.451 ms to 9.791 ms (1.37×), `dense-16x16` from 2.233 ms to 1.644 ms (1.36×), `max512` from 0.757 ms to 0.597 ms (1.27×), `mesh16` from 5.250 ms to 4.133 ms (1.27×) and `bus-12` from 0.664 ms to 0.579 ms (1.15×).
+- **Layout, parsing and rendering skip redundant passes and allocations.** `src/layout.ts` merges `solid` and `freePins` into `occupied` (keeping body-before-free-pin error precedence), filters vertical overlap directly inside `sweep`, reuses `preBodies`, `preList` and `byId` from `validateSchematicGeometry` (with fallbacks for partial caller maps), reuses `contactIdentities`'s terminal map and `unions().tie()`, defers horizontal/vertical sorting and flat `ends`/`allCrossings` maps until crossings exist, and hoists `room`. `src/syntax.ts` checks connection syntax first when `.` precedes `:` and merges direction and alignment loops. `src/parser.ts` skips nested-field freezing and trunk resolution when no declaration needs them. `src/renderer.ts` drops the redundant `BoundedSvgWriter` inside `renderSchematicSized`, encodes `MARKERS` as numeric tuples, adds single-slot `color` and `label` render caches, and removes the redundant `typeof` guard before `indexOf`. `src/draft.ts` replaces per-candidate crowding arrays with an early-exit integer `crowd()` helper, and `src/decompile.ts` caches per-attribute `RegExp` instances.
+- **Registry derivation and explicit return annotations shrink `dist/`.** `src/schema.ts` derives zero-option UML pseudostate schemas from `UML_COMPONENT_KINDS`, `src/netlist.ts` derives `SCHEMATIC_RULE_CODES` from `SCHEMATIC_RULES`, `src/limits.ts` shares `normalizeSchematicFence`, and `scripts/build.mjs` tightens `.d.ts` whitespace compaction. Explicit public signatures on `classicalGateHeight`, `quantumGateDimensions`, `parseSchematicColor`, `bodyRect`, `labelRects` and `componentExtent` let the build prune 5 more internal `.d.ts` files (`dist/` goes from 37 files / 202,278 B to 32 files / 192,448 B, −9,830 B / −4.9%; `.d.ts` alone drops from 43,846 B to 36,500 B, −16.8%).
+- **`CHANGELOG.md` is no longer packed into the npm tarball.** It remains at the repository root as the source of record for GitHub Releases and the website, and both links in `README.md` now point to its GitHub URL so offline readers inside `node_modules` still have a working reference. Removing the 94,795 B file stops install size from growing on every release and accounts for most of the unpacked footprint drop below.
+
+### Size
+
+- **All bundle budgets remain unchanged and green.** Minified bundles shrink while the router fast paths add a few dozen bytes of Brotli-11 entropy inside the existing ceilings:
+  - Compiler bundle (`compileSchematic`): 125,009 B minified (−1,823 B vs `1.5.0`), 41,822 B brotli-11 (+49 B; 162 B under the 41,984 B budget), 47,795 B gzip (unchanged; 333 B under the 48,128 B budget).
+  - Package bundle (all public exports): 133,520 B minified (−2,084 B vs `1.5.0`), 44,504 B brotli-11 (+21 B; 40 B under the 44,544 B budget), 50,903 B gzip (−89 B; 297 B under the 51,200 B budget).
+  - Schema entry (`@schemd/core/schema`): 10,264 B minified (−650 B vs `1.5.0`), 3,645 B brotli-11 (−46 B), 4,064 B gzip (−63 B; 544 B under the 4,608 B budget).
+- **Published npm tarball drops from 309,870 B to 205,303 B unpacked (−104,567 B, −33.7%; 41 to 35 files)** and from 109.9 kB to 73,691 B packed (−33.0%): −94,795 B from omitting `CHANGELOG.md` and −9,830 B from `dist/` compaction (+58 B net in `README.md` / `package.json`).
+
+### Verified
+
+- **All 1,245 tests pass across 36 suites with 100% statement, branch, function and line coverage** (one test added in `tests/route.test.ts` for coinciding pins on a single-wire signal net). All 156 targeted mutants are killed (20 refactored target expressions updated in `scripts/mutation.mjs` without altering invariants), and 20,000 contract-fuzz cases hold.
+- **All 270 corpus documents, 7 benchmark fixtures and 300 seeded random circuits remain byte-identical to `1.5.0`.** All 13 public entry points pass isolated consumer checks from `schemd-core-1.5.1.tgz` in Node, Bun and strict TypeScript.
+
 ## [1.5.0] - 2026-12-06
 
 Authors can now choose which component labels are drawn and which side they sit on, and math labels accept the full Greek alphabet, 35 more engineering and physics symbols, upright text wrappers and math spacing escapes. The compiler also clears quadratic and cubic bottlenecks in single-net tree routing, loop-wire search and T-junction detection while shipping a smaller `dist/` tree. Every document that leaves the new label options out compiles to the same bytes as under `1.4.0`.

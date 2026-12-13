@@ -16,9 +16,10 @@
  * re-exported from the package entry: hosts that only compile should not carry
  * prose generation in their bundle.
  */
+import { append, epKey } from './geom.js';
 import { mathLabelText } from './math-label.js';
 import { buildNetlist } from './netlist.js';
-import type { NetlistNode, SchematicNetlist, NetlistTerminal } from './netlist.js';
+import type { NetlistNode, SchematicNetlist } from './netlist.js';
 import type { SchematicDocument, SchematicSignalKind } from './types.js';
 
 /** A derived, deterministic account of one diagram. */
@@ -41,41 +42,20 @@ export interface SchematicDescription {
 }
 
 /** Kinds whose identifier does not read as an English noun. */
-const KIND_NOUNS: Readonly<Record<string, string>> = {
+const KIND_NOUNS: Record<string, string> = {
 	ic: 'integrated circuit',
 	qgate: 'quantum gate',
 	cnot: 'CNOT gate',
 	hadamard: 'Hadamard gate',
 	prepare: 'state preparation',
 	measure: 'measurement',
-	xor: 'XOR gate',
-	and: 'AND gate',
-	or: 'OR gate',
-	nand: 'NAND gate',
-	nor: 'NOR gate',
-	not: 'NOT gate',
-	xnor: 'XNOR gate',
 	mux: 'multiplexer',
-	demux: 'demultiplexer',
-	dff: 'D flip-flop',
-	jkff: 'JK flip-flop',
-	srff: 'SR flip-flop',
-	tff: 'T flip-flop'
+	demux: 'demultiplexer'
 };
+for (const g of 'xor and or nand nor not xnor'.split(' ')) KIND_NOUNS[g] = `${g.toUpperCase()} gate`;
+for (const f of 'd jk sr t'.split(' ')) KIND_NOUNS[`${f}ff`] = `${f.toUpperCase()} flip-flop`;
 
-const NUMBER_WORDS = [
-	'no',
-	'one',
-	'two',
-	'three',
-	'four',
-	'five',
-	'six',
-	'seven',
-	'eight',
-	'nine',
-	'ten'
-];
+const NUMBER_WORDS = 'no one two three four five six seven eight nine ten'.split(' ');
 
 /** Small counts read better as words; large ones as digits. */
 function count(value: number): string {
@@ -122,11 +102,6 @@ function nameOf(node: NetlistNode): string {
 	return `${node.id} (${label})`;
 }
 
-/** `R1.out` — terminals read as the component's id and its port. */
-function terminalPhrase(terminal: NetlistTerminal): string {
-	return `${terminal.componentId}.${terminal.port}`;
-}
-
 /**
  * Describe a netlist.
  *
@@ -150,11 +125,7 @@ export function describeNetlist(netlist: SchematicNetlist): SchematicDescription
 
 	/* Group by kind, preserving the order kinds first appear in the source. */
 	const byKind = new Map<string, NetlistNode[]>();
-	for (const node of nodes) {
-		const bucket = byKind.get(node.kind);
-		if (bucket) bucket.push(node);
-		else byKind.set(node.kind, [node]);
-	}
+	for (const node of nodes) append(byKind, node.kind, node);
 	const inventoryParts = [...byKind.entries()].map(([kind, group]) => {
 		/* One of a kind reads as "one resistor R1 (1 kΩ)"; several read as
 		   "three resistors (R1, R2, R3)", which keeps the parentheses from
@@ -171,7 +142,7 @@ export function describeNetlist(netlist: SchematicNetlist): SchematicDescription
 		.filter((net) => net.terminals.length > 0)
 		.map((net) => {
 			const label = net.name === undefined ? 'An unnamed net' : `Net ${net.name}`;
-			const terminals = net.terminals.map(terminalPhrase);
+			const terminals = net.terminals.map(epKey);
 			return terminals.length === 1
 				? `${label} reaches only ${terminals[0]}.`
 				: `${label} ties ${joinPhrases(terminals)}.`;

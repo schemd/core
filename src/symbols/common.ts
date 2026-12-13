@@ -35,7 +35,7 @@ export interface KindDef<C extends SchematicComponent = SchematicComponent> {
 	readonly ports: (component: C) => readonly LocalPort[];
 	readonly resolve: (component: C, name: string) => LocalPort | undefined;
 	readonly draw: (component: C, paint: string, nodePaint: string) => string;
-	readonly inner?: (component: C) => string;
+	readonly inner?: (component: C, palette?: Readonly<Record<string, string>>) => string;
 	readonly symbol?: (component: C) => string | undefined;
 }
 
@@ -59,31 +59,40 @@ export function fitText(value: string, maximum: number, fontSize: number): strin
 	return mathLabelTextWidthAt(value, fontSize) <= maximum ? '' : ` textLength="${Math.max(1, Math.floor(maximum))}" ${LENGTH_FIT}`;
 }
 
-export function colorAttributes(color: SchematicColor, extraClass = ''): string {
+export function colorAttributes(color: SchematicColor, extraClass = '', palette?: Readonly<Record<string, string>>): string {
 	const suffix = extraClass === '' ? '' : ` ${extraClass}`;
 	const fill = extraClass.includes('schematic-node-fill') ? ' fill="currentColor"' : '';
-	if (color.kind === 'token') return `class="schematic-token schematic-token--${color.value}${suffix}"${fill}`;
-	if (color.kind === 'css') {
-		const v = escapeXml(color.value);
-		return `class="schematic-token schematic-token--custom${suffix}"${fill} style="color:${v};--schematic-vector:${v}"`;
+	const safe = color.kind === 'alias' ? color.value.replace(/[^a-z0-9-]/gi, '-') : '';
+	const cls =
+		color.kind === 'token'
+			? `schematic-token--${color.value}`
+			: color.kind === 'css'
+				? 'schematic-token--custom'
+				: `schematic-token--alias schematic-color--${safe}`;
+	const head = `class="schematic-token ${cls}${suffix}"${fill}`;
+	if (palette !== undefined) {
+		const own = (k: string) => (Object.hasOwn(palette, k) ? palette[k] : undefined);
+		const hex = color.kind === 'css' ? color.value : (own(color.value) ?? own('ink'));
+		return `${head}${hex === undefined ? '' : ` color="${escapeXml(hex)}"`}`;
 	}
-	const safe = color.value.replace(/[^a-z0-9-]/gi, '-');
-	const v = `var(--schematic-color-${safe},var(--schematic-vector-fallback,currentColor))`;
-	return `class="schematic-token schematic-token--alias schematic-color--${safe}${suffix}"${fill} style="color:${v};--schematic-vector:${v}"`;
+	if (color.kind === 'token') return head;
+	const v = color.kind === 'css' ? escapeXml(color.value) : `var(--schematic-color-${safe},var(--schematic-vector-fallback,currentColor))`;
+	return `${head} style="color:${v};--schematic-vector:${v}"`;
 }
 
 export function includesValue<const T extends readonly string[]>(values: T, value: string): value is T[number] {
 	return values.includes(value);
 }
 
-export function only(options: ReadonlyMap<string, string>, allowed: readonly string[], line: number): void {
+export function only(options: ReadonlyMap<string, string>, allowed: string, line: number): void {
 	if (options.size === 0) return;
+	const ok = ` ${allowed} `;
 	for (const key of options.keys()) {
-		if (!allowed.includes(key)) fail(`Option ${key} is not supported.`, line);
+		if (!ok.includes(` ${key} `)) fail(`Option ${key} is not supported.`, line);
 	}
 }
 
-export function enumOption<const T extends readonly string[]>(value: string | undefined, fallback: T[number], values: T, name: string, line: number): T[number] {
+export function enumOption<const T extends readonly string[]>(value: string | undefined, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
 	if (value === undefined) return fallback;
 	if (!includesValue(values, value)) fail(`Option ${name} must be one of: ${values.join(', ')}.`, line);
 	return value;
@@ -101,13 +110,13 @@ export const width = (value: string | undefined, fallback: number, line: number)
 
 export function orientation(options: ReadonlyMap<string, string>, line: number): { orientation?: SchematicOrientation } {
 	const value = options.get('orientation');
-	return value === undefined ? {} : { orientation: enumOption(value, 'right', SCHEMATIC_ORIENTATIONS, 'orientation', line) };
+	return value === undefined ? {} : { orientation: enumOption(value, SCHEMATIC_ORIENTATIONS, line, 'orientation') };
 }
 
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
 	const value = options.get('fit');
 	if (value === undefined) return {};
-	const chosen = enumOption(value, 'wires', SCHEMATIC_FITS, 'fit', line);
+	const chosen = enumOption(value, SCHEMATIC_FITS, line, 'fit');
 	if (options.has('orientation')) {
 		fail('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', line, undefined, 'option');
 	}
@@ -126,8 +135,8 @@ export function indexed(name: string, inputs: number, outputs: number): { output
 
 export const byName = (ports: readonly LocalPort[], name: string): LocalPort | undefined => ports.find((e) => e.id === name);
 
-export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4): string =>
-	`<text ${colorAttributes(color, 'schematic-gate-symbol')} stroke="none" x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
+export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4, palette?: Readonly<Record<string, string>>): string =>
+	`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
 
 export const mapKinds = (keys: readonly string[], def: KindDef<never>): Record<string, KindDef<never>> =>
 	Object.fromEntries(keys.map((k) => [k, def]));
