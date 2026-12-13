@@ -210,6 +210,13 @@ const mutants = [
 		tests: ["tests/layout.test.ts"]
 	},
 	{
+		name: "overlap diagnostics follow geometry order across spatial buckets",
+		file: "src/layout.ts",
+		from: "seenBodies.query(cur.rect, true)",
+		to: "seenBodies.query(cur.rect, false)",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
 		name: "a family set is derived from the registry it classifies",
 		file: "src/layout.ts",
 		from: "const UML = new Set<string>(UML_COMPONENT_KINDS);",

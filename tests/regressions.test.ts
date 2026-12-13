@@ -1100,11 +1100,13 @@ A10.out -> A11.in #blue [ortho]`;
 		]);
 	});
 
-	test('preserves the first overlapping pair reported in geometry order on a vertical stack', () => {
-		/* R1 and R2 sit in one x-column across a spatial bucket boundary (y=128)
-		   without overlapping each other; N1 sorts after both by minX and overlaps
-		   both across two y-cells, so it must report the earliest body R1 first. */
-		const source = `resistor:R2 "b" at (200,150) #blue
+	test('reports the first overlap in geometry order even when bucket traversal finds it last', () => {
+		/* Seven unrelated bodies keep the query above the full-scan threshold.
+		   N1 spans the y=128 boundary and encounters R1 in the upper cell first.
+		   R2 has the smaller minX, so geometry order must report R2. */
+		const padding = Array.from({ length: 7 }, (_, i) => `junction:J${i} "j" at (32,${32 + 32 * i}) #blue`).join('\n');
+		const source = `${padding}
+resistor:R2 "b" at (190,150) #blue
 resistor:R1 "a" at (200,110) #blue
 note:N1 "c" at (220,130) #blue [width=40 height=60]`;
 		expect(() =>
@@ -1113,6 +1115,6 @@ note:N1 "c" at (220,130) #blue [width=40 height=60]`;
 				labels: 'none',
 				bounds: { width: 400, height: 400 }
 			})
-		).toThrow(/^Line 3: N1 overlaps R1 /);
+		).toThrow(/^Line 10: N1 overlaps R2 /);
 	});
 });
