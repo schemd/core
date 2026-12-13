@@ -1225,17 +1225,24 @@ const mutants = [
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
-		name: "formatting under an IEC fence preserves explicit standard=ieee overrides",
+		name: "formatting under an IEC fence preserves explicit standard=ieee overrides across structuredClone",
 		file: "src/format.ts",
-		from: "const fmtOpts: FormatSchematicOptions = options?.standard !== undefined ? options : { standard: documentStandard(document) };",
+		from: "const fmtOpts: FormatSchematicOptions = { standard: optStandard(options) ?? document.standard ?? 'ieee' };",
 		to: "const fmtOpts: FormatSchematicOptions = {};",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
 		name: "full-mode SVG recovery reads presentation color for custom palette tokens",
 		file: "src/decompile.ts",
-		from: "if (token === 'custom') {",
-		to: "if (false) {",
+		from: "if (token === 'custom') return parseCssColor(attribute(tag, 'color')) ?? { kind: 'token', value: 'slate' };",
+		to: "",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "full-mode SVG recovery scopes color extraction to each component's own group body",
+		file: "src/decompile.ts",
+		from: "color: recoverColor(groupBody(svg, openEnd + 1))",
+		to: "color: recoverColor(svg.slice(openEnd + 1))",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
@@ -1246,10 +1253,24 @@ const mutants = [
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
-		name: "default signature hashes custom description to avoid duplicate ARIA IDs",
+		name: "default signature hashes custom description in an unambiguous tuple",
 		file: "src/renderer.ts",
-		from: "${norm.description === undefined ? '' : `${norm.description}:`}",
-		to: "",
+		from: "\t\t\t\tnorm.description ?? null,",
+		to: "\t\t\t\tnull,",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "gateLabel sets fill=currentColor so standalone internal markings remain visible without stylesheets",
+		file: "src/symbols/common.ts",
+		from: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		to: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} stroke=\"none\" x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "long-route spatial validation rejects self-intersections past 32 vertices",
+		file: "src/route.ts",
+		from: "if (!okPair(j, i) && segmentContact(pts[j - 1]!, pts[j]!, a, b) !== undefined) return undefined;",
+		to: "void j;",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{

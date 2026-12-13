@@ -21,7 +21,6 @@ import {
 	parseAttributes,
 	parseConnectionOptions,
 	parseSchematicColor as parseColor,
-	recordDocumentStandard,
 	scanDeclaration,
 	splitDeclarationTail,
 	type DeclarationSyntax,
@@ -723,7 +722,11 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	fitComponents(components, valid, (e) => reporter.report(e, 'geometry'));
 	if (reporter.failed) return undefined;
 
-	const document = { components, connections: valid } satisfies SchematicDocument;
+	const document: SchematicDocument = {
+		components,
+		connections: valid,
+		...(normalized.standard === 'ieee' ? {} : { standard: normalized.standard })
+	};
 	let geometry: ReturnType<typeof validateSchematicGeometry>;
 	try {
 		geometry = validateSchematicGeometry(document, normalized, undefined, byId);
@@ -732,7 +735,6 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		return undefined;
 	}
 	const parsed = freezeDocument(document, hasNested);
-	recordDocumentStandard(parsed, normalized.standard);
 	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
 	return parsed;
 }

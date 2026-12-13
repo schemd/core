@@ -649,6 +649,8 @@ export interface SchematicDocument {
 	readonly components: readonly SchematicComponent[];
 	/** Connections in deterministic source order. */
 	readonly connections: readonly SchematicConnection[];
+	/** Non-default sheet drafting standard (`'iec'`); absence means `'ieee'`. */
+	readonly standard?: SchematicStandard;
 }
 
 /** Supported SVG output budgets, ordered from smallest to most interactive. */

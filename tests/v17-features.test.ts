@@ -13,7 +13,7 @@ import {
 import { parseSchematicSvg } from '../src/decompile.js';
 import { formatComponentDeclaration, formatSchematicDocument } from '../src/format.js';
 import { buildSchemdEbnf, buildSchemdJsonSchema, SCHEMATIC_FENCE_SCHEMA } from '../src/grammar.js';
-import { routeWires } from '../src/route.js';
+import { assembleSimple, routeWires } from '../src/route.js';
 import { describeComponentPorts, SCHEMATIC_COMPONENT_SCHEMAS } from '../src/schema.js';
 import { colorAttributes } from '../src/symbols/common.js';
 
@@ -263,14 +263,29 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 		// Explicit options override document metadata in formatSchematicDocument and formatComponentDeclaration.
 		expect(formatSchematicDocument(before.document, { standard: 'ieee' })).toContain('resistor:R2 "20k" at (320, 120) #amber [standard=iec]');
 		expect(formatComponentDeclaration(before.document.components[0]!, { standard: 'iec' })).toContain('standard=ieee');
+
+		// Web Worker structuredClone and JSON round-trips preserve sheet standard on the document.
+		const cloned = structuredClone(before);
+		const clonedFormatted = formatSchematicDocument(cloned.document);
+		expect(compileSchematic(clonedFormatted, opts).svg).toBe(before.svg);
+		const jsonCloned = JSON.parse(JSON.stringify(before)) as typeof before;
+		expect(compileSchematic(formatSchematicDocument(jsonCloned.document), opts).svg).toBe(before.svg);
+
+		// Unary callback signatures remain valid with Array.prototype.map at both type and runtime level.
+		const mappedComps: string[] = before.document.components.map(formatComponentDeclaration);
+		expect(mappedComps).toHaveLength(5);
+		expect(mappedComps[1]).toContain('standard=iec');
+		const mappedDocs: string[] = [before.document].map(formatSchematicDocument);
+		expect(mappedDocs[0]).toBe(formatted);
 	});
 
-	test('recovers literal, semantic, and alias colors from full-mode SVGs rendered with a palette', () => {
+	test('recovers literal, semantic, and alias colors from full-mode SVGs without neighbor or label bleed', () => {
 		const src = [
 			'resistor:R1 "10k" at (120, 120) #ff3366',
 			'resistor:R2 at (320, 120) #blue',
 			'resistor:R3 at (520, 120) #brand',
-			'R1.out -> R2.in #123456 [ortho]',
+			'and:G1 "schematic-color--brand" at (120, 280) #00aa55',
+			'R1.out -> R2.in #123456 [ortho label="schematic-color--brand"]',
 			'R2.out -> R3.in #amber [ortho]'
 		].join('\n');
 		const compiled = compileSchematic(src, { title: 'T', mode: 'full', palette: 'dark' });
@@ -278,22 +293,72 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 		expect(recovered.components.map((c) => c.color)).toEqual([
 			{ kind: 'css', value: '#ff3366' },
 			{ kind: 'token', value: 'blue' },
-			{ kind: 'alias', value: 'brand' }
+			{ kind: 'alias', value: 'brand' },
+			{ kind: 'css', value: '#00aa55' }
 		]);
 		expect(recovered.connections.map((c) => c.color)).toEqual([
 			{ kind: 'css', value: '#123456' },
 			{ kind: 'token', value: 'amber' }
 		]);
-		// Tampered/missing/non-CSS presentation colors on custom tokens fall back safely to slate.
+
+		// Selective semanticHooks: ['nodes'] with neighboring #ff3366 and #brand must not bleed across groups.
+		const two = 'resistor:R1 at (120, 120) #ff3366\nresistor:R2 at (320, 120) #brand';
+		for (const semanticHooks of [['nodes'], ['nodes', 'ports'], ['nodes', 'wires'], ['nodes', 'ports', 'wires']] as const) {
+			const out = compileSchematic(two, { title: 'T', mode: 'full', palette: 'dark', semanticHooks });
+			expect(parseSchematicSvg(out.svg).components.map((c) => c.color.value)).toEqual(['#ff3366', 'brand']);
+		}
+
+		// A literal label containing class-like tokens must not shadow the component's own color.
+		for (const palette of [undefined, 'dark'] as const) {
+			const spoof = compileSchematic('resistor:R1 "schematic-color--brand" at (120, 120) #ff3366', {
+				title: 'T',
+				mode: 'full',
+				...(palette === undefined ? {} : { palette })
+			});
+			expect(parseSchematicSvg(spoof.svg).components[0]?.color).toEqual({ kind: 'css', value: '#ff3366' });
+		}
+
+		// Tampered, missing, non-CSS, and malformed SVG markup degrade safely to slate in linear time.
 		const tamperedUnsafe = compiled.svg.replaceAll('color="#ff3366"', 'color="url(javascript:alert(1))"');
 		expect(parseSchematicSvg(tamperedUnsafe).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
 		const tamperedToken = compiled.svg.replaceAll('color="#ff3366"', 'color="blue"');
 		expect(parseSchematicSvg(tamperedToken).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
 		const tamperedMissing = compiled.svg.replaceAll(' color="#ff3366"', '');
 		expect(parseSchematicSvg(tamperedMissing).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+
+		// Malformed markup edge cases: missing '>', unclosed '</g>', non-group '<glow/>', unclosed inner tag, empty/bad styles, invalid alias, no token tag.
+		const malformed = [
+			'<g class="schematic-component" data-node-id="A" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 20)">',
+			'<glyph /><path class="schematic-token schematic-color--bad! schematic-token--custom" style="color:red" /></g>',
+			'<g class="schematic-component" data-node-id="B" data-node-kind="resistor" data-node-label="" data-source-line="2" transform="translate(20 20)">',
+			'<path class="schematic-token schematic-token--custom" style="--schematic-vector: ; color:red" /></g>',
+			'<g class="schematic-component" data-node-id="D" data-node-kind="resistor" data-node-label="" data-source-line="3" transform="translate(40 20)">plain text</g>',
+			'<g class="schematic-component" data-node-id="C" data-node-kind="resistor" data-node-label="" data-source-line="4" transform="translate(30 20)">',
+			'<path class="schematic-token schematic-token--custom" style="--schematic-vector: #123456; color:red" /></g>',
+			'<g class="schematic-component" data-node-id="E" data-node-kind="resistor" data-node-label="" data-source-line="5" transform="translate(50 20)"><path unclosed',
+			'<g class="schematic-component" data-node-id="F" data-node-kind="resistor" data-node-label="" data-source-line="6" transform="translate(60 20)"'
+		].join('');
+		const parsedMalformed = parseSchematicSvg(malformed);
+		expect(parsedMalformed.components.map((c) => [c.id, c.color])).toEqual([
+			['A', { kind: 'token', value: 'slate' }],
+			['B', { kind: 'token', value: 'slate' }],
+			['D', { kind: 'token', value: 'slate' }],
+			['C', { kind: 'css', value: '#123456' }],
+			['E', { kind: 'token', value: 'slate' }]
+		]);
+
+		// Adversarial CodeQL witness input must scan in linear time.
+		const hostile =
+			'<g class="schematic-component" data-node-id="X" data-node-kind="resistor" data-node-label="" data-source-line="1" transform="translate(10 10)">' +
+			'<use class="' +
+			'schematic-token--custom '.repeat(2000) +
+			'" /></g>';
+		const t0 = performance.now();
+		expect(parseSchematicSvg(hostile).components[0]?.color).toEqual({ kind: 'token', value: 'slate' });
+		expect(performance.now() - t0).toBeLessThan(100);
 	});
 
-	test('counts standalone UTF-8 title bytes accurately and hashes custom descriptions into default IDs', () => {
+	test('counts standalone UTF-8 title bytes accurately, paints internal text fills, and avoids sigHash collisions', () => {
 		const src = 'resistor:R1 "10k" at (120, 120) #amber';
 		for (const title of ['電源', '⚡\u{1F50B}']) {
 			for (const standalone of [true, false]) {
@@ -307,16 +372,28 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			}
 		}
 
-		const first = compileSchematic(src, { title: 'T', standalone: true, description: 'First' });
-		const second = compileSchematic(src, { title: 'T', standalone: true, description: 'Second' });
-		const plain = compileSchematic(src, { title: 'T', standalone: true });
-		const firstDescId = first.svg.match(/<desc id="([^"]+)"/)?.[1];
-		const secondDescId = second.svg.match(/<desc id="([^"]+)"/)?.[1];
-		const plainDescId = plain.svg.match(/<desc id="([^"]+)"/)?.[1];
-		expect(firstDescId).toBeDefined();
-		expect(secondDescId).toBeDefined();
-		expect(firstDescId).not.toBe(secondDescId);
-		expect(firstDescId).not.toBe(plainDescId);
+		// Standalone internal markings (meters, mux, motor, controlled) must set fill="currentColor" stroke="none".
+		const markings = compileSchematic(
+			'meter:M1 at (100, 120) #blue [type=ammeter]\nmeter:M2 at (300, 120) #amber [type=voltmeter]\nmux:X1 at (500, 120) #cyan',
+			{ title: 'T', standalone: true, palette: 'dark' }
+		);
+		expect(markings.svg).toContain('schematic-gate-symbol" color="#7aa8ff" fill="currentColor" stroke="none"');
+		expect(markings.svg).toContain('schematic-gate-symbol" color="#f2b558" fill="currentColor" stroke="none"');
+		expect(markings.svg).toContain('schematic-gate-symbol" color="#57d7c4" fill="currentColor" stroke="none"');
+
+		// Delimiter-bearing titles/descriptions and omitted fields must never collide on default IDs.
+		const descId = (svg: string) => svg.match(/<desc id="([^"]+)"/)?.[1];
+		const idFirst = descId(compileSchematic(src, { title: 'T', standalone: true, description: 'First' }).svg);
+		const idSecond = descId(compileSchematic(src, { title: 'T', standalone: true, description: 'Second' }).svg);
+		const idPlain = descId(compileSchematic(src, { title: 'T', standalone: true }).svg);
+		const idEmptyDesc = descId(compileSchematic(src, { title: 'T', standalone: true, description: '' }).svg);
+		const idColonA = descId(compileSchematic(src, { title: 'T', standalone: true, description: 'AC:in' }).svg);
+		const idColonB = descId(compileSchematic(src, { title: 'T:AC', standalone: true, description: 'in' }).svg);
+		const fixed = { bounds: { width: 400, height: 300 }, title: 'T', standalone: true } as const;
+		const idDescNone = descId(compileSchematic(src, { ...fixed, description: 'none' }).svg);
+		const idLabelsNone = descId(compileSchematic(src, { ...fixed, labels: 'none' }).svg);
+		expect(new Set([idFirst, idSecond, idPlain, idEmptyDesc, idColonA, idColonB]).size).toBe(6);
+		expect(idDescNone).not.toBe(idLabelsNone);
 	});
 
 	test('enforces full potentiometer extents in all orientations and ignores Object.prototype keys in palettes', () => {
@@ -407,5 +484,35 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			attempts: 1
 		});
 		expect(foldBack.failed).toBe(0);
+
+		// Long, highly bent routes (>32 points) validate via spatial Buckets without false positives or misses.
+		const serpentine: { x: number; y: number }[] = [{ x: 0, y: 0 }];
+		for (let i = 0; i < 20; i += 1) {
+			const y = i % 2 === 0 ? 200 * U : 0;
+			serpentine.push({ x: i * 40 * U, y }, { x: (i + 1) * 40 * U, y });
+		}
+		expect(assembleSimple(serpentine)?.length).toBeGreaterThan(32);
+		// Closing back to origin perpendicularly is allowed.
+		const longLoop = [...serpentine, { x: 20 * 40 * U, y: -40 * U }, { x: 0, y: -40 * U }, { x: 0, y: 0 }];
+		expect(assembleSimple(longLoop)?.length).toBeGreaterThan(32);
+		// Crossing back across the serpentine interior must be rejected.
+		const longCross = [...serpentine, { x: 20 * 40 * U, y: 100 * U }, { x: 0, y: 100 * U }];
+		expect(assembleSimple(longCross)).toBeUndefined();
+
+		// Real end-to-end 20-baffle serpentine schematic routes cleanly through the >32-segment path.
+		const cols = 20;
+		const mazeW = 220 + cols * 130 + 160;
+		const mazeLines = ['port:A "A" at (80, 120) #blue'];
+		for (let c = 0; c < cols; c += 1) {
+			const x = 220 + c * 130;
+			const gapBottom = c % 2 === 0;
+			const yStart = gapBottom ? 4 : 80;
+			const yEnd = gapBottom ? 320 : 396;
+			mazeLines.push(`note:W${c} "W" at (${x}, ${Math.round((yStart + yEnd) / 2)}) #slate [width=96 height=${yEnd - yStart}]`);
+		}
+		mazeLines.push(`port:B "B" at (${mazeW - 80}, 120) #emerald [orientation=left]`, 'A.out -> B.in #blue [ortho]');
+		const maze = compileSchematic(mazeLines.join('\n'), { bounds: { width: mazeW, height: 400 }, title: 'Maze' });
+		const segs = maze.svg.match(/schematic-trace[^>]*d="([^"]+)"/)?.[1]?.match(/[HV]/g)?.length ?? 0;
+		expect(segs).toBeGreaterThan(32);
 	});
 });

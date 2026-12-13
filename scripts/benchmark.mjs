@@ -13,7 +13,8 @@ const MAX_MEDIAN_MS = new Map([
 	 * routes in the first pass, so this ceiling now guards the net router's
 	 * search on a crowded channel rather than a retry loop.
 	 */
-	['contended-12-wire-bus', 120]
+	['contended-12-wire-bus', 120],
+	['serpentine-long-route', 40]
 ]);
 
 const simpleSource = `source:VIN "AC" at (90,150) #blue [type=voltage-ac]
@@ -61,6 +62,26 @@ for (let index = 0; index < 12; index += 1) {
 	contendedBusLines.push(`L${index}.out -> R${index}.in #blue [ortho]`);
 }
 const contendedBusSource = contendedBusLines.join('\n');
+
+/*
+ * A 40-baffle sealed serpentine corridor: forces a single orthogonal wire to
+ * make 80+ bends around staggered walls, pricing long-route assembly and
+ * self-intersection validation independently of multi-wire crossing grids.
+ */
+const serpentineCols = 40;
+const serpentineW = 220 + serpentineCols * 130 + 160;
+const serpentineH = 400;
+const serpentineLines = ['port:A "A" at (80, 120) #blue'];
+for (let c = 0; c < serpentineCols; c += 1) {
+	const x = 220 + c * 130;
+	const gapBottom = c % 2 === 0;
+	const yStart = gapBottom ? 4 : 80;
+	const yEnd = gapBottom ? serpentineH - 80 : serpentineH - 4;
+	serpentineLines.push(`note:W${c} "W" at (${x}, ${Math.round((yStart + yEnd) / 2)}) #slate [width=96 height=${yEnd - yStart}]`);
+}
+serpentineLines.push(`port:B "B" at (${serpentineW - 80}, 120) #emerald [orientation=left]`);
+serpentineLines.push('A.out -> B.in #blue [ortho]');
+const serpentineSource = serpentineLines.join('\n');
 
 const repeatedSource = (count) =>
 	Array.from(
@@ -129,6 +150,12 @@ const report = {
 			contendedBusSource,
 			{ bounds: { width: 1400, height: 2000 }, title: 'Contended routing benchmark', idPrefix: 'bus' },
 			5
+		),
+		measure(
+			'serpentine-long-route',
+			serpentineSource,
+			{ bounds: { width: serpentineW, height: serpentineH }, title: 'Long serpentine route benchmark', idPrefix: 'serpentine' },
+			9
 		)
 	],
 	repeatedSymbols: {

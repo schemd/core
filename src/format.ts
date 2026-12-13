@@ -10,7 +10,7 @@
 import { epKey } from './geom.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
-import { DASHED_REL, documentStandard, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
+import { DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
 import {
 	CLASSICAL_GATE_KINDS,
 	DIGITAL_COMPONENT_KINDS,
@@ -76,10 +76,15 @@ export interface FormatSchematicOptions {
 	readonly standard?: SchematicStandard;
 }
 
+const optStandard = (options: FormatSchematicOptions | undefined): SchematicStandard | undefined =>
+	typeof options === 'object' && options !== null ? options.standard : undefined;
+
 /** Format one parsed component into a canonical `schemd` declaration line. */
+export function formatComponentDeclaration(component: SchematicComponent): string;
+export function formatComponentDeclaration(component: SchematicComponent, options?: FormatSchematicOptions): string;
 export function formatComponentDeclaration(component: SchematicComponent, options?: FormatSchematicOptions): string {
 	const defaults = schemaDefaults(component.kind);
-	const sheetStd: SchematicStandard = options?.standard ?? 'ieee';
+	const sheetStd: SchematicStandard = optStandard(options) ?? 'ieee';
 	const attrs: string[] = [];
 	const push = (key: string, value: string | number | undefined): void => {
 		if (value === undefined || defaults.get(key) === value) return;
@@ -195,8 +200,10 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 }
 
 /** Serialize a validated {@link SchematicDocument} to canonical, newline-terminated `schemd` DSL. */
+export function formatSchematicDocument(document: SchematicDocument): string;
+export function formatSchematicDocument(document: SchematicDocument, options?: FormatSchematicOptions): string;
 export function formatSchematicDocument(document: SchematicDocument, options?: FormatSchematicOptions): string {
-	const fmtOpts: FormatSchematicOptions = options?.standard !== undefined ? options : { standard: documentStandard(document) };
+	const fmtOpts: FormatSchematicOptions = { standard: optStandard(options) ?? document.standard ?? 'ieee' };
 	const comps = document.components.map((c) => formatComponentDeclaration(c, fmtOpts));
 	const conns = document.connections.map(formatConnectionDeclaration);
 	const blocks = [comps.join('\n'), conns.join('\n')].filter((b) => b.length > 0);

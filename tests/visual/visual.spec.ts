@@ -155,13 +155,65 @@ cnot:LEFT "CX" at (320,90) #emerald [orientation=left]`,
 	await expect(page.locator('figure')).toHaveScreenshot('two-track-cnot.png');
 });
 
-test('inline standalone SVGs with distinct descriptions expose distinct accessible names', async ({ page }) => {
+test('inline standalone SVGs with distinct titles, descriptions, colons, and omitted fields expose distinct accessible names', async ({ page }) => {
 	const src = 'resistor:R1 "10k" at (120, 120) #amber';
-	const first = compileSchematic(src, { title: 'T', standalone: true, description: 'First' });
-	const second = compileSchematic(src, { title: 'T', standalone: true, description: 'Second' });
-	await page.setContent(`<!doctype html><body>${first.svg}${second.svg}</body>`);
+	const fixed = { bounds: { width: 400, height: 300 }, standalone: true } as const;
+	const svgs = [
+		compileSchematic(src, { title: 'T', standalone: true, description: 'First' }).svg,
+		compileSchematic(src, { title: 'T', standalone: true, description: 'Second' }).svg,
+		compileSchematic(src, { title: 'T', standalone: true, description: 'AC:in' }).svg,
+		compileSchematic(src, { title: 'T:AC', standalone: true, description: 'in' }).svg,
+		compileSchematic(src, { ...fixed, title: 'T', description: 'none' }).svg,
+		compileSchematic(src, { ...fixed, title: 'T', labels: 'none' }).svg
+	];
+	await page.setContent(`<!doctype html><body>${svgs.join('')}</body>`);
 	const images = page.getByRole('img');
-	await expect(images).toHaveCount(2);
+	await expect(images).toHaveCount(6);
 	await expect(images.nth(0)).toHaveAccessibleName('T First');
 	await expect(images.nth(1)).toHaveAccessibleName('T Second');
+	await expect(images.nth(2)).toHaveAccessibleName('T AC:in');
+	await expect(images.nth(3)).toHaveAccessibleName('T:AC in');
+	await expect(images.nth(4)).toHaveAccessibleName('T none');
+	await expect(images.nth(5)).toHaveAccessibleName('T 1 component and 0 connections.');
+});
+
+test('standalone default-mode palette export paints every internal text marking visibly without a host stylesheet', async ({ page }) => {
+	const src = [
+		'meter:M1 at (100, 120) #blue [type=ammeter]',
+		'meter:M2 at (300, 120) #amber [type=voltmeter]',
+		'mux:X1 at (500, 120) #cyan',
+		'load:L1 at (700, 120) #emerald [type=motor]',
+		'controlled:CU1 at (100, 300) #purple [operator="Z"]',
+		'qgate:Q1 "U" at (300, 300) #purple [parameter="\\theta"]',
+		'and:G1 at (500, 300) #blue [standard=iec]',
+		'ic:U1 "CPU" at (700, 300) #slate [left="a" right="y"]',
+		'class:C1 "User" at (920, 300) #blue [attributes="id: int"]',
+		'M1.out -> M2.in #blue [ortho label="I_1"]'
+	].join('\n');
+	const { svg } = compileSchematic(src, { title: 'Standalone markings', standalone: true, palette: 'dark' });
+	expect(svg).not.toContain('<style');
+	await page.setContent(`<!doctype html><body>${svg}</body>`);
+	const textStyles = await page.locator('svg text').evaluateAll((els) =>
+		els.map((el) => {
+			const cs = getComputedStyle(el);
+			const box = (el as SVGTextElement).getBBox();
+			return {
+				text: (el.textContent ?? '').trim(),
+				fill: cs.fill,
+				stroke: cs.stroke,
+				w: box.width,
+				h: box.height
+			};
+		})
+	);
+	expect(textStyles.length).toBeGreaterThanOrEqual(10);
+	for (const item of textStyles) {
+		expect(item.fill, `text "${item.text}" must have visible fill`).not.toBe('none');
+		expect(item.fill, `text "${item.text}" must not be transparent`).not.toBe('rgba(0, 0, 0, 0)');
+		expect(item.w, `text "${item.text}" must have non-zero width`).toBeGreaterThan(0);
+		expect(item.h, `text "${item.text}" must have non-zero height`).toBeGreaterThan(0);
+	}
+	expect(textStyles.find((t) => t.text === 'A')?.fill).toBe('rgb(122, 168, 255)');
+	expect(textStyles.find((t) => t.text === 'V')?.fill).toBe('rgb(242, 181, 88)');
+	expect(textStyles.find((t) => t.text === 'MUX')?.fill).toBe('rgb(87, 215, 196)');
 });

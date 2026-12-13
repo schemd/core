@@ -8,8 +8,7 @@ import {
 	type SchematicPlacementRelation,
 	type SchematicRelationKind,
 	type SchematicSignalKind,
-	type SchematicSignalMarker,
-	type SchematicStandard
+	type SchematicSignalMarker
 } from './types.js';
 import { includesValue } from './symbols/common.js';
 
@@ -360,11 +359,3 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 	if (opts.label === undefined && (opts.relation === 'include' || opts.relation === 'extend')) opts.label = `«${opts.relation}»`;
 	return opts;
 }
-
-const DOC_STANDARDS = new WeakMap<object, SchematicStandard>();
-
-export const recordDocumentStandard = (doc: object, standard: SchematicStandard): void => {
-	if (standard !== 'ieee') DOC_STANDARDS.set(doc, standard);
-};
-
-export const documentStandard = (doc: object): SchematicStandard => DOC_STANDARDS.get(doc) ?? 'ieee';

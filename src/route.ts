@@ -371,22 +371,34 @@ function collapse(points: readonly IPoint[], strict: boolean): IPoint[] | undefi
 
 export const compact = (points: readonly IPoint[]): IPoint[] => collapse(points, false)!;
 
-function assembleSimple(raw: readonly IPoint[]): IPoint[] | undefined {
+export function assembleSimple(raw: readonly IPoint[]): IPoint[] | undefined {
 	const pts = collapse(raw, true);
 	if (pts === undefined) return undefined;
-	const closed = pts.length > 2 && sameAs(pts[0]!, pts[pts.length - 1]!);
-	for (let i = 1; i < pts.length; i += 1) {
-		for (let j = i + 2; j < pts.length; j += 1) {
-			if (
-				closed &&
-				i === 1 &&
-				j === pts.length - 1 &&
-				(pts[1]!.x - pts[0]!.x) * (pts[j - 1]!.x - pts[0]!.x) + (pts[1]!.y - pts[0]!.y) * (pts[j - 1]!.y - pts[0]!.y) <= 0
-			) {
-				continue;
+	const n = pts.length;
+	const closed = n > 2 && sameAs(pts[0]!, pts[n - 1]!);
+	const okPair = (lo: number, hi: number): boolean =>
+		hi <= lo + 1 ||
+		(closed &&
+			lo === 1 &&
+			hi === n - 1 &&
+			(pts[1]!.x - pts[0]!.x) * (pts[hi - 1]!.x - pts[0]!.x) + (pts[1]!.y - pts[0]!.y) * (pts[hi - 1]!.y - pts[0]!.y) <= 0);
+	if (n <= 32) {
+		for (let i = 1; i < n; i += 1) {
+			for (let j = i + 2; j < n; j += 1) {
+				if (!okPair(i, j) && segmentContact(pts[i - 1]!, pts[i]!, pts[j - 1]!, pts[j]!) !== undefined) return undefined;
 			}
-			if (segmentContact(pts[i - 1]!, pts[i]!, pts[j - 1]!, pts[j]!) !== undefined) return undefined;
 		}
+		return pts;
+	}
+	const segs = new Buckets<number>();
+	for (let i = 1; i < n; i += 1) {
+		const a = pts[i - 1]!;
+		const b = pts[i]!;
+		const box = spanOf(a, b);
+		for (const j of segs.query(box)) {
+			if (!okPair(j, i) && segmentContact(pts[j - 1]!, pts[j]!, a, b) !== undefined) return undefined;
+		}
+		segs.add(i, box);
 	}
 	return pts;
 }

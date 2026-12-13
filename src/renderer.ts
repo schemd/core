@@ -383,7 +383,17 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	const sheet = geometry.sheet;
 	const origin = sheet.x === 0 && sheet.y === 0 ? '' : ` x="${sheet.x}" y="${sheet.y}"`;
 	const sigHash = () =>
-		stableHash(`${canvas === 'auto' ? `${sheet.x},${sheet.y},` : ''}${sheet.width}x${sheet.height}:${norm.title}:${norm.labels === 'both' ? '' : `${norm.labels}:`}${norm.description === undefined ? '' : `${norm.description}:`}${JSON.stringify(document)}`);
+		stableHash(
+			JSON.stringify([
+				canvas === 'auto' ? [sheet.x, sheet.y] : null,
+				sheet.width,
+				sheet.height,
+				norm.title,
+				norm.labels,
+				norm.description ?? null,
+				document
+			])
+		);
 	const cand = (norm.idPrefix ?? `schematic-${sigHash()}`).replace(/[^A-Za-z0-9_-]/g, '-');
 	const safePrefix = /[A-Za-z0-9]/.test(cand) ? cand : `schematic-${sigHash()}`;
 	const titleId = `${safePrefix}-title`;
