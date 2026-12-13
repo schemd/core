@@ -973,12 +973,9 @@ export function validateSchematicGeometry(
 		ordered[i] = { component, rect };
 	}
 	ordered.sort((l, r) => l.rect.minX - r.rect.minX || l.rect.minY - r.rect.minY || l.component.line - r.component.line);
-	const active: typeof ordered = [];
+	const seenBodies = new Buckets<{ component: SchematicComponent; rect: IRect }>();
 	for (const cur of ordered) {
-		let w = 0;
-		for (const prev of active) {
-			if (prev.rect.maxX <= cur.rect.minX) continue;
-			active[w++] = prev;
+		for (const prev of seenBodies.query(cur.rect, true)) {
 			if (overlaps(prev.rect, cur.rect) && !overlapAllowed(prev, cur)) {
 				fail(
 					`${cur.component.id} overlaps ${prev.component.id} ${separationAdvice(cur.rect, prev.rect, cur.component)}, or use a UML container.`,
@@ -988,8 +985,7 @@ export function validateSchematicGeometry(
 				);
 			}
 		}
-		active.length = w;
-		active.push(cur);
+		seenBodies.add(cur, cur.rect);
 	}
 	const bounds = fence.bounds ?? 'auto';
 	const defaultLabels = fence.labels ?? 'both';

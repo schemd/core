@@ -78,7 +78,7 @@ function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, ca
 	return out;
 }
 
-const CELL_SHIFT = 17;
+const CELL = 128_000;
 const CELL_OFFSET = 16_384;
 
 export class Buckets<T> {
@@ -92,10 +92,10 @@ export class Buckets<T> {
 	add(item: T, rect: IRect): void {
 		const id = this.items.push(item) - 1;
 		if (id >= this.stamps.length) this.stamps = growTyped(this.stamps, this.stamps.length * 2);
-		const x1 = rect.maxX >> CELL_SHIFT;
-		const y0 = rect.minY >> CELL_SHIFT;
-		const y1 = rect.maxY >> CELL_SHIFT;
-		for (let x = rect.minX >> CELL_SHIFT; x <= x1; x += 1) {
+		const x1 = Math.floor(rect.maxX / CELL);
+		const y0 = Math.floor(rect.minY / CELL);
+		const y1 = Math.floor(rect.maxY / CELL);
+		for (let x = Math.floor(rect.minX / CELL); x <= x1; x += 1) {
 			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
 			for (let y = y0; y <= y1; y += 1) append(this.cells, base + y, id);
 		}
@@ -105,10 +105,10 @@ export class Buckets<T> {
 		const items = this.items;
 		const len = items.length;
 		if (len === 0) return items;
-		const x0 = rect.minX >> CELL_SHIFT;
-		const x1 = rect.maxX >> CELL_SHIFT;
-		const y0 = rect.minY >> CELL_SHIFT;
-		const y1 = rect.maxY >> CELL_SHIFT;
+		const x0 = Math.floor(rect.minX / CELL);
+		const x1 = Math.floor(rect.maxX / CELL);
+		const y0 = Math.floor(rect.minY / CELL);
+		const y1 = Math.floor(rect.maxY / CELL);
 		if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 >= len) return items;
 		const ep = ++this.epoch;
 		const stamps = this.stamps;
@@ -866,8 +866,6 @@ export function routeWires(input: RouterInput): RouterResult {
 				const cp = crossArr[st]!;
 				const baseCross = cp >>> 1;
 				const basePaid = cp & 1;
-				const pst = st ^ 3;
-				if (dir !== 0 && (flags & OTHER_ANY) === 0 && stampArr[pst] === ep && g >= gArr[pst]! + BEND && (crossArr[pst]! & 1) <= basePaid && crossArr[pst]! <= cp) continue;
 
 				if (canShot && dir !== 0 && (prevSt < 0 || (prevSt & 3) !== dir)) {
 					const h = dir === 1;
@@ -927,20 +925,14 @@ export function routeWires(input: RouterInput): RouterResult {
 						cost += pen;
 					}
 					const nst = (next << 2) | ndir;
-					const newCp = (crossed << 1) | (pen > 0 || hist > 0 ? 1 : basePaid);
 					if (stampArr[nst] === ep) {
 						const known = gArr[nst]!;
 						if (cost > known || (cost === known && crossed >= crossArr[nst]! >>> 1)) continue;
 					}
-					const ost = nst ^ 3;
-					if (next !== targetCell && (nf & OTHER_ANY) === 0 && stampArr[ost] === ep && cost >= gArr[ost]! + BEND) {
-						const ocp = crossArr[ost]!;
-						if ((ocp & 1) <= (newCp & 1) && ocp <= newCp) continue;
-					}
 					const fNext = cost + estimate(nx - targetX, ny - targetY, ndir, end, face);
 					if (fNext > maxF) continue;
 					gArr[nst] = cost;
-					crossArr[nst] = newCp;
+					crossArr[nst] = (crossed << 1) | (pen > 0 || hist > 0 ? 1 : basePaid);
 					prevArr[nst] = st;
 					stampArr[nst] = ep;
 					if ((fNext < f || (fNext === f && cost > g) || hSize === 0 || fNext < hF[0]!) && (hotSt < 0 || heapLt(fNext, cost, nst, hotF, hotG, hotSt))) {
