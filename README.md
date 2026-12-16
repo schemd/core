@@ -6,11 +6,11 @@
 
 `schemd` — pronounced like “skemd” (`/skɛmd/`) — is a strict, deterministic text-to-SVG compiler for electrical, digital, quantum, and UML diagrams. It has no runtime dependencies and never touches a DOM, Canvas, browser layout, external font, raster asset, or `getBBox()`.
 
-**The [documentation site](https://schemd.johnowolabiidogun.dev/docs/1.0/overview) is the reference.** Every page there is versioned per release line and every example is compiled by the real engine. This file is the short tour.
+**The [documentation site](https://schemd.johnowolabiidogun.dev/docs/1.8/overview) is the reference.** Every page there is versioned per release line and every example is compiled by the real engine. This file is the short tour.
 
 Requires Node.js 24 or newer.
 
-[Docs](https://schemd.johnowolabiidogun.dev/docs/1.0/overview) · [Playground](https://schemd.johnowolabiidogun.dev/playground) · [Inspector](https://schemd.johnowolabiidogun.dev/inspector/1.0.2) · [Changelog](https://github.com/schemd/core/blob/main/CHANGELOG.md) · [Roadmap](./ROADMAP.md)
+[Docs](https://schemd.johnowolabiidogun.dev/docs/1.8/overview) · [Playground](https://schemd.johnowolabiidogun.dev/playground) · [Inspector](https://schemd.johnowolabiidogun.dev/inspector/1.8) · [Changelog](https://github.com/schemd/core/blob/main/CHANGELOG.md) · [Roadmap](./ROADMAP.md)
 
 ## Install
 
@@ -92,7 +92,7 @@ Bad variants, duplicate options, unknown ports, mismatched bus widths, unsafe co
 
 ## What it compiles
 
-Electrical, digital, quantum, and UML families — the full vocabulary is in the [component reference](https://schemd.johnowolabiidogun.dev/docs/1.0/component-reference).
+Electrical, digital, quantum, and UML families — the full vocabulary is in the [component reference](https://schemd.johnowolabiidogun.dev/docs/1.8/component-reference).
 
 A compiled diagram is also a model. `buildNetlist` gives you nodes, nets, and edges; `verifyNetlist` runs seven design rules over them; `describeSchematic` turns the same connectivity into prose for a screen reader. The compilation also hands back its own working: `sourceMap` (every vector's declaration line), `placements` (what each relation resolved to), and `routing` (negotiation rounds, torn-up wires, per-cell congestion).
 
@@ -106,13 +106,13 @@ And the output is readable back. `snapshotSchematic` writes a text digest of the
 
 ## Before you rely on it
 
-Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.0/overview#limitations) before treating a clean compile as an engineering result. The short version:
+Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.8/overview#limitations) before treating a clean compile as an engineering result. The short version:
 
 - **`verifyNetlist` is structural linting, not verification.** It cannot tell you anything about analog correctness, timing, impedance, drive strength, metastability, or quantum validity. A clean result means no rule fired.
 - **Routing is heuristic and bounded.** Each net is routed once on a channel lattice in an order taken from the geometry, and any contention left over is negotiated away for a bounded number of rounds. Wires are placed where a draughtsman would put them in the common cases, not provably optimally, and a document crowded beyond what the lattice can separate is rejected with the wire that could not be placed.
 - **The model is flat underneath.** Sub-circuits are expanded into ordinary parts before anything else reads the document, so the netlist, the SVG and the decompiler all see the flattened drawing — there are no sub-sheets, no ports between pages, no simulation, no timing analysis, and no certification. It suits documentation, teaching, and schematics rather than large engineering designs.
 - **Text is measured for Arial and placed without regard to its neighbours.** Label widths match Arial, Helvetica, Liberation Sans and Arimo, which the SVG names as its font; on a crowded sheet a label can overlap another part or a wire. Space parts by at least a label's width.
-- **Compiling source you did not write?** Pass [`limits`](https://schemd.johnowolabiidogun.dev/docs/1.0/limits) and a timeout of your own. In a browser or editor plugin (where untrusted or AI-generated source should never block the UI thread), run `compileSchematic` inside a dedicated Web Worker and `worker.terminate()` on timeout:
+- **Compiling source you did not write?** Pass [`limits`](https://schemd.johnowolabiidogun.dev/docs/1.8/limits) and a timeout of your own. In a browser or editor plugin (where untrusted or AI-generated source should never block the UI thread), run `compileSchematic` inside a dedicated Web Worker and `worker.terminate()` on timeout:
 
   ```ts
   // schemd.worker.ts
@@ -131,9 +131,13 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.0/over
 
 ## Compatibility
 
+Version 1.8.1 preserves the 1.8.0 API and all 16 public entry points.
+
+### Migrating from 0.8 to 1.0
+
 1.0 reads the same language and keeps every entry point's signature; its API additions are `diagnoseSchematic`, `SCHEMATIC_DIAGNOSTIC_CODES` and the `column`, `endColumn` and `code` fields on `SchematicSyntaxError`. Drawings change, because the router is new: multi-terminal nets are trees, wires written to a junction part meet at it, a wire crossing its own net is dotted, bridges sit on vertical runs, text is measured rather than squeezed, every terminal of a digital block has its own slot, and geometry is exact to three decimals. A document 0.8 rejected is rejected with the same message, except that a crossing the new router can route around now compiles. There are two new rejections: a line or Bézier wire drawn through another component's pin, which reads as a connection it is not, and a flip-flop terminal named with another variant's letter, which 0.8 drew on the first input. The [changelog](https://github.com/schemd/core/blob/main/CHANGELOG.md) lists every change.
 
-Upgrading across 0.4 as well? See [migration](https://schemd.johnowolabiidogun.dev/docs/1.0/overview#migrate) — port aliases now report their canonical terminal, and the component and connection ceilings are gone.
+Upgrading across 0.4 as well? See [migration](https://schemd.johnowolabiidogun.dev/docs/1.8/overview#migrate) — port aliases now report their canonical terminal, and the component and connection ceilings are gone.
 
 ## Contributing
 

@@ -232,7 +232,7 @@ resistor:R1 "1 k\Omega" at (280, 150) #amber
 
 Include the compiler version, what you expected, and what happened. If it involves routing, say
 whether reordering the declarations changes the outcome — with a greedy router that is frequently the
-diagnosis. An [inspector](https://schemd.johnowolabiidogun.dev/inspector/0.5.0) link is even better,
+diagnosis. An [inspector](https://schemd.johnowolabiidogun.dev/inspector/1.8) link is even better,
 since it carries the document in the URL.
 
 [Issues](https://github.com/schemd/core/issues) · [Roadmap](./ROADMAP.md) ·

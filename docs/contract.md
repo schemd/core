@@ -2,7 +2,7 @@
 
 A compiler port can check the language and connectivity without installing npm packages or running JavaScript.
 Download `schemd-contract.json` and `schemd-contract.json.sha256` from the **same**
-[core release](https://github.com/schemd/core/releases). Availability starts with the first tag containing this change.
+[core release](https://github.com/schemd/core/releases). The first release with these assets is `v1.8.1`.
 For a pinned tag, the base URL is `https://github.com/schemd/core/releases/download/vX.Y.Z/`.
 Cache the pair. Verify the checksum before parsing. Pin the expected digest from a trusted release in CI.
 
@@ -81,7 +81,7 @@ untested. A mismatched result is a failure even when the diagram renders correct
 {
   "implementation": "example-port@0.1.0",
   "format": 1,
-  "core": "1.8.0",
+  "core": "1.8.1",
   "contractSha256": "<64 lowercase hex digits>",
   "results": {
     "battery-mixed-standards": "pass",

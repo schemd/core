@@ -2,17 +2,26 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
-## [Unreleased]
+## [1.8.1] - 2026-12-16
 
 ### Added
 
-- GitHub releases include a [portable contract](docs/contract.md) and SHA-256 checksum for
-  offline schema lookup and semantic conformance tests. The npm runtime is unchanged.
+- Each [GitHub release](https://github.com/schemd/core/releases/tag/v1.8.1) now includes
+  `schemd-contract.json` and its SHA-256 checksum. Offline tools can inspect 114 component kinds,
+  resolve the aliases covered by 277 terminal examples, and run 14 conformance cases covering
+  connectivity and all eight diagnostic categories. The [contract guide](https://github.com/schemd/core/blob/v1.8.1/docs/contract.md)
+  explains the coverage gaps and how to verify the files. Both assets stay outside the npm package.
 
 ### Fixed
 
-- The Markdown grammar now reports the same 512-character title limit enforced by the parser.
+- The Markdown grammar now reports the 512-character title limit the parser already enforces.
   The separate JSON IR title limit remains 256 characters.
+
+### Performance
+
+- The compiler reuses connection data when assigning nets and avoids unnecessary work when
+  escaping Unicode labels. Shared exports and more compact TypeScript declarations reduce
+  the unpacked package by about 8 KiB while preserving all 16 public entry points.
 
 ## [1.8.0] - 2026-12-15
 
