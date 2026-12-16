@@ -1,0 +1,45 @@
+[
+  {
+    "id": "battery-mixed-standards",
+    "fence": { "title": "Explicit IEEE override", "bounds": "auto", "standard": "iec" },
+    "source": "source:B1 at (120,150) #blue [type=battery]\nresistor:R1 at (360,150) #amber [standard=ieee]\nresistor:R2 at (600,150) #amber\nB1.out -> R1.in #blue [ortho]\nR1.out -> R2.in #amber [ortho]",
+    "expect": {
+      "nodes": {
+        "B1": { "kind": "source", "type": "battery", "ports": ["negative", "positive"] },
+        "R1": { "kind": "resistor", "type": "fixed", "standard": "ieee", "ports": ["in", "out"] },
+        "R2": { "kind": "resistor", "type": "fixed", "standard": "iec", "ports": ["in", "out"] }
+      },
+      "nets": [["B1.negative"], ["B1.positive", "R1.in"], ["R1.out", "R2.in"], ["R2.out"]]
+    }
+  },
+  {
+    "id": "ic-drives-npn",
+    "fence": { "title": "Named pins", "bounds": "auto" },
+    "source": "ic:U1 at (180,180) #blue [left=\"CLK,EN\" right=\"Q\"]\ntransistor:Q1 at (440,180) #blue [type=npn]\nU1.Q -> Q1.base #cyan [ortho]",
+    "expect": {
+      "nodes": {
+        "U1": { "kind": "ic", "ports": ["CLK", "EN", "Q"] },
+        "Q1": { "kind": "transistor", "type": "npn", "ports": ["base", "collector", "emitter"] }
+      },
+      "nets": [["Q1.base", "U1.Q"], ["Q1.collector"], ["Q1.emitter"], ["U1.CLK"], ["U1.EN"]]
+    }
+  },
+  {
+    "id": "repeated-ic-pin",
+    "fence": { "title": "Duplicate pin", "bounds": "auto" },
+    "source": "ic:U1 at (180,180) #blue [left=\"CLK,EN\" right=\"CLK\"]",
+    "expect": { "error": { "code": "option", "line": 1 } }
+  },
+  {
+    "id": "unknown-terminal",
+    "fence": { "title": "Unknown terminal", "bounds": "auto" },
+    "source": "transistor:Q1 at (440,180) #blue [type=npn]\nresistor:R1 at (180,180) #amber\nR1.out -> Q1.bogus #cyan [ortho]",
+    "expect": { "error": { "code": "reference", "line": 3 } }
+  },
+  {
+    "id": "unsupported-standard",
+    "fence": { "title": "Invalid option", "bounds": "auto" },
+    "source": "capacitor:C1 at (130,130) #cyan [standard=iec]",
+    "expect": { "error": { "code": "option", "line": 1 } }
+  }
+]

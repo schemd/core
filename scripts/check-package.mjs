@@ -19,6 +19,10 @@ function npm(args, cwd) {
 try {
   assert.ok(existsSync(join(root, 'dist/index.js')), 'Build the package before checking its tarball.');
   const [packed] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root));
+  const limit = 300 * 1024;
+  assert.ok(packed.unpackedSize < limit, `npm package must be below ${limit} B unpacked, got ${packed.unpackedSize} B`);
+  assert.ok(!packed.files.some(({ path }) => path.includes('schemd-contract.json')), 'Publish the contract separately.');
+  console.log(`npm package: ${packed.unpackedSize} B unpacked (${limit - packed.unpackedSize} B below limit).`);
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false',
     join(scratch, packed.filename)], scratch);

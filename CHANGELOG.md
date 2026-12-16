@@ -2,6 +2,13 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [Unreleased]
+
+### Added
+
+- GitHub releases include a [portable contract](docs/contract.md) and SHA-256 checksum for
+  offline schema lookup and semantic conformance tests. The npm runtime is unchanged.
+
 ## [1.8.0] - 2026-12-15
 
 ### Added

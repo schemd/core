@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { generate, verify } from './contract.mjs';
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const serialize = () => JSON.stringify(generate()) + '\n';
+
+// Verify what a foreign reader actually receives, including JSON round-tripping.
+const bytes = serialize();
+const contract = JSON.parse(bytes);
+verify(contract);
+assert.equal(serialize(), bytes, 'Non-deterministic contract');
+
+// A change shared by both the schema and parser must also be reviewed. Ignore
+// only the release number here. The published checksum covers every byte.
+const { core, ...content } = contract;
+const fingerprint = sha256(JSON.stringify(content));
+const baseline = new URL('../tests/fixtures/contract-v1.sha256', import.meta.url);
+
+// Negative controls exercise verification independently of the fingerprint.
+function rejects(change) {
+	const altered = structuredClone(contract);
+	change(altered);
+	assert.throws(() => verify(altered), assert.AssertionError);
+}
+rejects((c) => { c.language.components.resistor.options.pop(); });
+rejects((c) => { c.terminals.byKind.source[0].ports.reverse(); });
+rejects((c) => {
+	const battery = c.vectors.find((v) => v.id === 'battery-mixed-standards');
+	battery.source = battery.source.replace('B1.out', 'B1.in');
+});
+rejects((c) => { c.vectors.find((v) => v.expect.error).expect.error.code = 'syntax'; });
+
+if (process.argv[2] === '--update') writeFileSync(baseline, fingerprint + '\n');
+assert.equal(fingerprint, readFileSync(baseline, 'utf8').trim(),
+	'Review contract changes, then run node scripts/check-contract.mjs --update');
+
+const filename = 'schemd-contract.json';
+const digest = sha256(bytes);
+mkdirSync('artifacts', { recursive: true });
+writeFileSync('artifacts/' + filename, bytes);
+writeFileSync('artifacts/' + filename + '.sha256', digest + '  ' + filename + '\n');
+console.log(core, Object.keys(content.language.components).length, 'kinds,', content.vectors.length, 'vectors,', digest);
