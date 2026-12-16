@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
-## [1.8.0] - Unreleased
+## [1.8.0] - 2026-12-15
 
 ### Added
 
