@@ -18,6 +18,64 @@ describe('compileSchematic', () => {
 			svgBytes: new TextEncoder().encode(result.svg).byteLength
 		});
 	});
+
+	test('render: false skips SVG serialization while preserving document, sheet, sourceMap, placements, and routing', () => {
+		const source = [
+			'source:V1 "5 V" at (80, 120) #blue [type=battery]',
+			'resistor:R1 "1 k\\Omega" right-of V1 by 60 #amber',
+			'V1.positive -> R1.in #blue [ortho]'
+		].join('\n');
+		for (const options of [
+			{ bounds: 'auto' as const, title: 'Auto non-SVG', labels: 'value' as const, standard: 'iec' as const },
+			{ bounds: { width: 420, height: 240 }, title: 'Fixed non-SVG' }
+		]) {
+			const full = compileSchematic(source, options);
+			const fast = compileSchematic(source, { ...options, render: false });
+			expect(fast.svg).toBe('');
+			expect(fast.metrics).toEqual({
+				sourceCharacters: source.length,
+				components: full.metrics.components,
+				connections: full.metrics.connections,
+				svgBytes: 0
+			});
+			expect(fast.document).toEqual(full.document);
+			expect(fast.sheet).toEqual(full.sheet);
+			expect(fast.sourceMap).toEqual(full.sourceMap);
+			expect(fast.placements).toEqual(full.placements);
+			expect(fast.routing).toEqual(full.routing);
+		}
+	});
+
+	test('render: false still enforces syntax, overlap, bounds, and routing diagnostics', () => {
+		expect(() =>
+			compileSchematic('resistor:R1 "1k" at (100, 100) #amber\nresistor:R2 "1k" at (110, 100) #amber', {
+				bounds: 'auto',
+				title: 'Overlap',
+				render: false
+			})
+		).toThrow(/overlaps/);
+		expect(() =>
+			compileSchematic('resistor:R1 "1k" at (500, 100) #amber', {
+				bounds: { width: 200, height: 200 },
+				title: 'Bounds',
+				render: false
+			})
+		).toThrow(/outside the declared/);
+		expect(() =>
+			compileSchematic('resistor:R1 "1k" at (100, 100) #amber', {
+				bounds: 'auto',
+				title: 'Bad render flag',
+				render: 'false' as unknown as boolean
+			})
+		).toThrow(/Compile render must be a boolean/);
+	});
+
+	test('render: true matches omitting render', () => {
+		const source = 'resistor:R1 "10 k\\Omega" at (80, 80) #amber';
+		const a = compileSchematic(source, { bounds: 'auto', title: 'Explicit' });
+		const b = compileSchematic(source, { bounds: 'auto', title: 'Explicit', render: true });
+		expect(b).toEqual(a);
+	});
 });
 
 const SOURCE_MAP_PROGRAM = `// header comment

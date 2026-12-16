@@ -35,6 +35,20 @@ const mutants = [
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
+		name: "render: false skips SVG serialization in compileSchematic",
+		file: "src/compiler.ts",
+		from: "\t\tsettled.render === false",
+		to: "\t\tfalse",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
+		name: "non-boolean compile render option is rejected",
+		file: "src/compiler.ts",
+		from: "\tif (settled.render !== undefined && typeof settled.render !== 'boolean') {",
+		to: "\tif (false) {",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
 		name: "open triangle interiors stay transparent",
 		file: "src/renderer.ts",
 		from: "d=\"M0 1 11 6 0 11Z\" fill=\"none\"",

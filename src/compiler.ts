@@ -6,7 +6,7 @@ import { assertParsedSchematicDocument, parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
 import { renderSchematicSized } from './renderer.js';
 import { parsedSchematicEvidence } from './route-cache.js';
-import type { CompileSchematicOptions, SchematicDocument, SchematicSheet } from './types.js';
+import { SchematicSyntaxError, type CompileSchematicOptions, type SchematicDocument, type SchematicSheet } from './types.js';
 
 /** Small, allocation-bounded compilation counters. */
 export interface SchematicCompilationMetrics {
@@ -107,9 +107,15 @@ export function compileSchematic(source: string, options: CompileSchematicOption
 		bounds: options.bounds === undefined || options.bounds === 'auto' ? 'auto' : { ...options.bounds },
 		limits: resolveSchematicLimits(options.limits)
 	};
+	if (settled.render !== undefined && typeof settled.render !== 'boolean') {
+		throw new SchematicSyntaxError('Compile render must be a boolean.', undefined, undefined, 'option');
+	}
 	const document = parseSchematic(source, settled);
-	const { svg, byteLength, sheet } = renderSchematicSized(document, settled);
 	const evidence = parsedSchematicEvidence(document);
+	const { svg, byteLength, sheet } =
+		settled.render === false
+			? { svg: '', byteLength: 0, sheet: evidence.sheet! }
+			: renderSchematicSized(document, settled);
 	return {
 		document,
 		svg,

@@ -43,11 +43,19 @@ export const EMPTY_ROUTING_REPORT: SchematicRoutingReport = Object.freeze({
 	nudged: false
 });
 
-const NO_EVIDENCE: { readonly placements: readonly SchematicPlacement[]; readonly routing: SchematicRoutingReport } = Object.freeze({
+const NO_EVIDENCE: {
+	readonly placements: readonly SchematicPlacement[];
+	readonly routing: SchematicRoutingReport;
+	readonly sheet?: SchematicSheet;
+} = Object.freeze({
 	placements: Object.freeze([]),
 	routing: EMPTY_ROUTING_REPORT
 });
 
-export function parsedSchematicEvidence(document: SchematicDocument): { readonly placements: readonly SchematicPlacement[]; readonly routing: SchematicRoutingReport } {
+export function parsedSchematicEvidence(document: SchematicDocument): {
+	readonly placements: readonly SchematicPlacement[];
+	readonly routing: SchematicRoutingReport;
+	readonly sheet?: SchematicSheet;
+} {
 	return cache.get(document) ?? NO_EVIDENCE;
 }
