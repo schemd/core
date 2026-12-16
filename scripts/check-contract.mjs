@@ -30,7 +30,11 @@ rejects((c) => {
 	const battery = c.vectors.find((v) => v.id === 'battery-mixed-standards');
 	battery.source = battery.source.replace('B1.out', 'B1.in');
 });
-rejects((c) => { c.vectors.find((v) => v.expect.error).expect.error.code = 'syntax'; });
+rejects((c) => { c.vectors.find((v) => v.id === 'repeated-ic-pin').expect.error.code = 'reference'; });
+rejects((c) => { c.terminals.byKind.source.find((e) => e.options.type === 'battery').aliases.out = 'negative'; });
+rejects((c) => { delete c.terminals.byKind.switch.find((e) => e.options.type === 'spdt').additionalPorts; });
+rejects((c) => { c.terminals.byKind.bus.find((e) => e.options.inputs === '2').ports.splice(1, 1); });
+rejects((c) => { c.vectors.find((v) => v.expect.netNames).expect.netNames[2] = 'WRONG'; });
 
 if (process.argv[2] === '--update') writeFileSync(baseline, fingerprint + '\n');
 assert.equal(fingerprint, readFileSync(baseline, 'utf8').trim(),

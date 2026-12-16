@@ -25,6 +25,82 @@
     }
   },
   {
+    "id": "iec-gate-fet-named-net",
+    "fence": { "title": "Named bias across two segments", "bounds": "auto", "standard": "iec" },
+    "source": "and:A at (180,180) #cyan\ntransistor:Q at (500,180) #purple [type=nmos]\nground:G at (790,180) #blue [style=earth]\nport:P at (1060,180) #slate\nA.out -> Q.b #blue [net=BIAS]\nP.out -> G.in #blue [net=BIAS]",
+    "expect": {
+      "nodes": {
+        "A": { "kind": "and", "standard": "iec", "ports": ["in1", "in2", "out1"] },
+        "Q": { "kind": "transistor", "type": "nmos", "ports": ["gate", "drain", "source"] },
+        "G": { "kind": "ground", "style": "earth", "ports": ["in"] },
+        "P": { "kind": "port", "ports": ["in", "out"] }
+      },
+      "nets": [["A.in1"], ["A.in2"], ["A.out1", "G.in", "P.out", "Q.gate"], ["P.in"], ["Q.drain"], ["Q.source"]],
+      "netNames": [null, null, "BIAS", null, null, null]
+    }
+  },
+  {
+    "id": "control-and-ground-defaults",
+    "fence": { "title": "Control polarity and ground style", "bounds": "auto" },
+    "source": "control:C at (180,180) #blue\ncontrolled:U at (480,180) #cyan [control=negative]\nground:G at (780,180) #slate",
+    "expect": {
+      "nodes": {
+        "C": { "kind": "control", "control": "positive", "ports": ["in", "out", "control"] },
+        "U": { "kind": "controlled", "control": "negative", "ports": ["in1", "in2", "out1", "out2", "control1", "target1"] },
+        "G": { "kind": "ground", "style": "signal", "ports": ["in"] }
+      },
+      "nets": [["C.control"], ["C.in"], ["C.out"], ["G.in"], ["U.control1"], ["U.in1"], ["U.in2"], ["U.out1"], ["U.out2"], ["U.target1"]]
+    }
+  },
+  {
+    "id": "spdt-output",
+    "fence": { "title": "SPDT output is a separate endpoint", "bounds": "auto" },
+    "source": "switch:S at (180,180) #blue [type=spdt]\nport:P at (480,180) #blue\nS.out -> P.in #blue",
+    "expect": {
+      "nodes": {
+        "S": { "kind": "switch", "type": "spdt", "ports": ["common", "normally-open", "normally-closed"], "additionalPorts": ["out"] },
+        "P": { "kind": "port", "ports": ["in", "out"] }
+      },
+      "nets": [["P.in", "S.out"], ["P.out"], ["S.common"], ["S.normally-closed"], ["S.normally-open"]]
+    }
+  },
+  {
+    "id": "invalid-declaration",
+    "fence": { "title": "Invalid declaration", "bounds": "auto" },
+    "source": "not a declaration",
+    "expect": { "error": { "code": "syntax", "line": 1 } }
+  },
+  {
+    "id": "component-budget",
+    "fence": { "title": "One component allowed", "bounds": "auto", "limits": { "components": 1 } },
+    "source": "resistor:A at (300,300) #amber\nresistor:B at (600,300) #amber",
+    "expect": { "error": { "code": "limit", "line": 2 } }
+  },
+  {
+    "id": "conflicting-net-names",
+    "fence": { "title": "Two names at one terminal", "bounds": "auto" },
+    "source": "resistor:A at (200,200) #blue\nresistor:B right-of A #blue\nresistor:C right-of B #blue\nA.out -> B.in #blue [net=LEFT]\nB.in -> C.in #blue [net=RIGHT]",
+    "expect": { "error": { "code": "topology", "line": 5 } }
+  },
+  {
+    "id": "missing-placement-anchor",
+    "fence": { "title": "Missing anchor", "bounds": "auto" },
+    "source": "resistor:R right-of Z #blue",
+    "expect": { "error": { "code": "placement", "line": 1 } }
+  },
+  {
+    "id": "overlapping-parts",
+    "fence": { "title": "Overlapping parts", "bounds": "auto" },
+    "source": "resistor:R at (200,200) #blue\nresistor:Q at (200,200) #cyan",
+    "expect": { "error": { "code": "geometry", "line": 2 } }
+  },
+  {
+    "id": "insufficient-wire-clearance",
+    "fence": { "title": "Separate nets too close", "bounds": "auto" },
+    "source": "port:A at (60,300) #blue\nport:B at (150,300) #blue\nport:X at (60,120) #blue\nport:Y at (500,340) #blue\nA.out -> Y.in #blue [ortho]\nB.in -> X.in #blue [ortho]",
+    "expect": { "error": { "code": "routing", "line": 6 } }
+  },
+  {
     "id": "repeated-ic-pin",
     "fence": { "title": "Duplicate pin", "bounds": "auto" },
     "source": "ic:U1 at (180,180) #blue [left=\"CLK,EN\" right=\"CLK\"]",

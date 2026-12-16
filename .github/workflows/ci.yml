@@ -135,9 +135,9 @@ jobs:
         with:
           name: verified-core
           path: |
-            artifacts/*.tgz
             artifacts/schemd-contract.json
             artifacts/schemd-contract.json.sha256
+            ${{ startsWith(github.ref, 'refs/tags/v') && 'artifacts/*.tgz' || '' }}
           if-no-files-found: error
           retention-days: 7
 

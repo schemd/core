@@ -24,7 +24,8 @@ if data["format"] != 1:
 print(data["core"], data["language"]["version"])
 for case in data["terminals"]["byKind"]["source"]:
     if case["options"].get("type") == "battery":
-        print(case["ports"])  # ['negative', 'positive']
+        print(case["ports"])           # ['negative', 'positive']
+        print(case["aliases"]["out"])  # positive
 ```
 
 The checksum is lowercase SHA-256 of the exact UTF-8 bytes, including the final LF.
@@ -37,6 +38,7 @@ Hash before decoding. Re-encoding a map can change key order. The sidecar also w
   `language.version` is the independent DSL grammar revision.
 - `language` carries the public grammar descriptor. In `limits`, the string `"unbounded"`
   represents a positive infinite limit. Keep this distinct from zero and absent keys.
+  `language.diagnosticCodes` lists the categories used by negative vectors.
   A Go decoder can use `json.RawMessage` for each limit, and Rust can use an untagged enum.
 - `language.components[kind]` supplies family and ordered option definitions. Options include
   enum values, numeric ranges, text or list constraints and defaults where defined.
@@ -46,18 +48,28 @@ Hash before decoding. Re-encoding a map can change key order. The sidecar also w
 - `terminals.coverage` is `examples`. Each `byKind[kind]` entry pairs a string-valued
   `options` map with the ordered canonical `ports` the compiler exposes. An empty map
   exercises omitted defaults. Kinds requiring options have a valid seed instead.
-  Probes cover declared type variants and bounded changes to counts and pin lists.
-  Combinations, aliases and custom names beyond those exercised remain **unknown**.
+  For a two-input bus joiner, match `{"type":"joiner","inputs":"2"}` to get `in1`, `in2`, `bus`.
+- Each example's `aliases` maps alternative spellings to canonical port IDs for those options.
+  Match a canonical ID first, then look up the spelling in the alias map. An alias can
+  have a different wire exit direction at the same electrical terminal.
+- Optional `additionalPorts` lists distinct, addressable names outside the enumerated pins.
+  For example, the SPDT switch accepts `out` separately from both throws. On a default
+  lifeline, `left1` is distinct while `left90` coincides with `left`. Only the sampled
+  offsets are covered. `terminals.gaps` identifies untested option combinations, alias
+  spellings, custom IC names and lifeline offsets. Report an untested case as unknown.
   A sample of IC pins never restricts the names an author can supply.
 - `vectors` contains independent expectations identified by stable `id`. Compile the exact
   `source` with its `fence`. Rendering is optional. Success requires all `expect.nodes`
-  keyed by component ID, including kind, ordered ports, effective type and standard where
-  specified. Resolve aliases before comparing connections. In the battery case, `B1.out`
+  keyed by component ID, including kind, ordered ports, any used `additionalPorts`,
+  and effective `type`, `style`, `control` and `standard` where specified. Resolve aliases before comparing connections. In the battery case, `B1.out`
   addresses `B1.positive`.
 - `expect.nets` partitions canonical `id.port` strings, including singleton sets for
   every unwired terminal. Compare sets or sort each set and then the sets by first
-  terminal in ASCII order. Ignore generated net IDs and routing. Rejection requires
-  `expect.error.code` and its one-based `line`. Messages may be localized.
+  terminal in ASCII order. When present, `expect.netNames` follows the same order as
+  `expect.nets`. Strings preserve explicit net names and `null` marks unnamed sets.
+  Ignore generated IDs and drawing geometry. Rejection requires `expect.error.code` and
+  its one-based `line`. Apply `fence.limits` before compiling. Routing diagnostics can
+  arise during validation even when SVG output is disabled. Messages may be localized.
 
 ## Partial implementations and changes
 
@@ -95,8 +107,10 @@ vector ID when changing the scenario. Compare reports only against the same cont
 To try a proposed change, download the `verified-core` artifact from its successful Verify job.
 For a local copy, run `bun run build` then `bun run contract`. Both assets appear in `artifacts/` outside
 the npm file list. The checks compare schema-derived probes with parsed components,
-resolve canonical pins, compile hand-written vectors and compare their complete nets.
-Negative controls change a schema option, port order, battery wire and diagnostic code.
+resolve pins and aliases, compile hand-written vectors and compare their complete nets.
+Parser checks exercise fence boundaries, colors, relative placement, connections and
+resource limits. Negative controls deliberately change options, port order, aliases,
+additional pins, bus arity, net names, a battery wire and a diagnostic code.
 
 For an intentional change, save the previous release artifact, build the new compiler and
 run `node scripts/check-contract.mjs --update` locally. Review the JSON diff against the
