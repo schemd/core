@@ -7,6 +7,20 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "joined nets inherit the earliest segment's signal contract",
+		file: "src/parser.ts",
+		from: "const first = connections[root]!;",
+		to: "const first = c;",
+		tests: ["tests/diagnose.test.ts"]
+	},
+	{
+		name: "XML escaping leaves valid surrogate pairs intact",
+		file: "src/xml.ts",
+		from: "new RegExp(XML_UNSAFE, 'gu')",
+		to: "new RegExp(XML_UNSAFE, 'g')",
+		tests: ["tests/renderer.test.ts"]
+	},
+	{
 		name: "a closed marker keeps its trace out of a compound path",
 		file: "src/renderer.ts",
 		from: "\t\tconst key = ma.includes('marker-') ?",
@@ -191,8 +205,8 @@ const mutants = [
 	{
 		name: "an exposed terminal resolves through every level of nesting",
 		file: "src/parser.ts",
-		from: "while (instances.has(id)) {",
-		to: "if (instances.has(id)) {",
+		from: "while (expanded?.instances.has(id)) {",
+		to: "if (expanded?.instances.has(id)) {",
 		tests: ["tests/subcircuit.test.ts"]
 	},
 	{
@@ -723,7 +737,7 @@ const mutants = [
 	{
 		name: "a part's extent covers text set beside it",
 		file: "src/layout.ts",
-		from: "for (const t of labelRects(c, defaultLabels, centred)) growRect(box, t.minX, t.minY, t.maxX, t.maxY);",
+		from: "for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);",
 		to: "for (const t of labelRects(c, defaultLabels, centred)) growRect(box, t.minX, t.minY, box.maxX, t.maxY);",
 		tests: ["tests/regressions.test.ts","tests/layout.test.ts","tests/topology.test.ts","tests/parser.test.ts"]
 	},
@@ -765,8 +779,8 @@ const mutants = [
 	{
 		name: "connections are still checked after a placement fails",
 		file: "src/parser.ts",
-		from: "\tconst valid: SchematicConnection[] = [];\n\tfor (let ci = 0; ci < connections.length; ci += 1) {",
-		to: "\tconst valid: SchematicConnection[] = [];\n\tif (reporter.failed) return undefined;\n\tfor (let ci = 0; ci < connections.length; ci += 1) {",
+		from: "\tfor (let ci = 0; ci < connections.length; ci += 1) {",
+		to: "\tif (reporter.failed) return undefined;\n\tfor (let ci = 0; ci < connections.length; ci += 1) {",
 		tests: ["tests/diagnose.test.ts"]
 	},
 	{
@@ -793,7 +807,7 @@ const mutants = [
 	{
 		name: "a measured sheet holds its wire labels",
 		file: "src/layout.ts",
-		from: "\t\tif (cn.label !== undefined) {\n\t\t\tconst lb = wireLabelRect(cn, route)!;\n\t\t\tgrowRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);\n\t\t}",
+		from: "\t\tif (cn.label !== undefined) includeRect(box, wireLabelRect(cn, route)!);",
 		to: "\t\tvoid cn;",
 		tests: ["tests/auto-canvas.test.ts"]
 	},

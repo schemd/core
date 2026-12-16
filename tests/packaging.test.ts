@@ -19,7 +19,7 @@ import manifest from '../package.json';
  * declares no Node type dependency and should not grow one for a test.
  */
 
-const INTERNAL_MODULES = new Set(['draft', 'fit', 'geom', 'index', 'limits', 'render-options', 'route', 'route-cache', 'syntax', 'xml']);
+const INTERNAL_MODULES = new Set(['draft', 'fit', 'geom', 'index', 'limits', 'model', 'render-options', 'route', 'route-cache', 'syntax', 'xml']);
 
 const sourceModules = Object.keys(import.meta.glob('../src/*.ts'))
 	.map((path) => path.replace('../src/', '').replace(/\.ts$/, ''))
