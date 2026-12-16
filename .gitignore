@@ -4,6 +4,7 @@ jspm_packages/
 
 # Build and coverage outputs
 dist/
+/artifacts/
 coverage/
 .nyc_output/
 test-results/

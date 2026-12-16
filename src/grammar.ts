@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 import { DRAFT_BAND_WIDTH, DRAFT_CLEARANCE, DRAFT_ORIGIN, DRAFT_PIN_GAP } from './draft.js';
-import { MAX_SCHEMATIC_BOUND, MIN_SCHEMATIC_BOUND, SCHEMATIC_LIMITS } from './limits.js';
+import { MAX_SCHEMATIC_BOUND, MAX_TITLE_LENGTH, MIN_SCHEMATIC_BOUND, SCHEMATIC_LIMITS } from './limits.js';
 import { MATH_SYMBOLS } from './math-label.js';
 import { PLACEMENT_HORIZONTAL_GAP, PLACEMENT_VERTICAL_GAP } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicComponentSchema } from './schema.js';
@@ -55,7 +55,7 @@ export const SCHEMATIC_FENCE_SCHEMA = F({
 	keyword: 'schemd',
 	attributes: F({
 		bounds: F({ required: false, default: 'auto', pattern: '^(?:auto|\\d+x\\d+)$', minBound: MIN_SCHEMATIC_BOUND, maxBound: MAX_SCHEMATIC_BOUND }),
-		title: F({ required: false, minLength: 1, maxLength: 256 }),
+		title: F({ required: false, minLength: 1, maxLength: MAX_TITLE_LENGTH }),
 		labels: F({ required: false, default: 'both', values: SCHEMATIC_LABEL_MODES }),
 		standard: F({ required: false, default: 'ieee', values: SCHEMATIC_STANDARDS })
 	})

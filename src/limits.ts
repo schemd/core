@@ -125,7 +125,7 @@ export function normalizeSchematicCanvas(raw: unknown, subject: string): Schemat
 }
 
 /** Longest accessible diagram title accepted from a fence or a host. */
-const MAX_TITLE_LENGTH = 512;
+export const MAX_TITLE_LENGTH = 512;
 
 /**
  * Validate one accessible diagram title.
@@ -133,7 +133,7 @@ const MAX_TITLE_LENGTH = 512;
  * @param subject - Names the caller in the diagnostic: `Schematic` or `Render`.
  */
 export function normalizeSchematicTitle(value: unknown, subject: string): string {
-	if (typeof value !== 'string' || value.trim() === '') {
+	if (typeof value !== 'string' || !value.trim()) {
 		fail(`${subject} titles cannot be empty.`);
 	}
 	if (value.length > MAX_TITLE_LENGTH) {

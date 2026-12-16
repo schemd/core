@@ -92,10 +92,11 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "contract": "node scripts/check-contract.mjs",
     "benchmark": "bun run build && node scripts/benchmark.mjs",
     "check": "tsc -p tsconfig.json --noEmit",
     "prepack": "bun run build",
-    "release:check": "bun run check && bun run test:coverage && bun run test:mutation && bun run test:visual && bun run build && bun run size && bun run test:fuzz:contract && node scripts/benchmark.mjs",
+    "release:check": "bun run check && bun run test:coverage && bun run test:mutation && bun run test:visual && bun run build && node scripts/check-package.mjs && bun run contract && bun run size && bun run test:fuzz:contract && node scripts/benchmark.mjs",
     "size": "node scripts/check-bundle-size.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
