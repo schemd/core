@@ -531,9 +531,15 @@ L0.out -> R0.in #blue [ortho]
 T0.out -> B0.in #cyan [ortho]
 T1.out -> B1.in #cyan [ortho]`;
 		expect(() => compileSchematic(source, { ...fence })).not.toThrow();
-		expect(() => compileSchematic(source, { ...fence, limits: { wireCrossings: 1 } })).toThrow(
-			/Wire crossing complexity exceeds 1 intersections/
-		);
+		for (const render of [true, false]) {
+			expect(() => compileSchematic(source, { ...fence, render, limits: { wireCrossings: 1 } })).toThrow(
+				expect.objectContaining({
+					code: 'routing',
+					line: 9,
+					message: expect.stringContaining('Wire crossing complexity exceeds 1 intersections')
+				})
+			);
+		}
 	});
 
 	test('rejects a malformed budget instead of ignoring it', () => {

@@ -38,6 +38,23 @@ VOUT.node -> C1.in #cyan [ortho]`,
 );
 ```
 
+For validation or netlist analysis, pass `render: false` to `compileSchematic`. It validates the
+source and renderer options, computes placement, measures the sheet and routes the wires.
+The result includes the usual document and source map, with `svg: ''` and `metrics.svgBytes: 0`.
+A later render can still exceed the SVG byte budget.
+
+```ts
+import { buildNetlist, compileSchematic, renderSchematic } from "@schemd/core";
+
+const options = { title: "Resistor" };
+const { document } = compileSchematic('resistor:R1 "1k" at (120, 120) #amber', {
+  ...options,
+  render: false,
+});
+const netlist = buildNetlist(document);
+const svg = renderSchematic(document, options);
+```
+
 Two kinds of line, and a part may state its position either way:
 
 ```text

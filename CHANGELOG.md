@@ -2,13 +2,17 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
-## [1.7.2] - 2026-12-15
-
-Adds an opt-in non-SVG fast-path (`render: false`) to `compileSchematic` for validation, routing, and netlist-oracle hosts such as `@schemd/circuitikz`.
+## [1.8.0] - Unreleased
 
 ### Added
 
-- **Non-SVG compilation mode (`render?: boolean` on `CompileSchematicOptions`).** Passing `render: false` to `compileSchematic` runs full parsing, placement, geometry validation, sheet measurement, and orthogonal wire routing while skipping SVG markup serialization—returning `svg: ''`, `metrics.svgBytes: 0`, and identical `document`, `sheet`, `sourceMap`, `placements`, and `routing`. Non-boolean values throw a `SchematicSyntaxError` with code `option`. Existing callers and default rendering (`render: true`) are unchanged.
+- `compileSchematic(source, { ...fence, render: false })` skips SVG serialization for callers that
+  need a validated document, netlist input, placements, routing report, sheet or source map.
+  The result has an empty `svg` and zero `metrics.svgBytes`. Rendering remains enabled by default.
+- Both paths validate the same source and output options. A non-boolean `render` raises a
+  `SchematicSyntaxError` with code `option`. The SVG byte budget applies to bytes actually written.
+- `RenderSchematicOptions` describes the direct renderer's options. The `render` flag belongs to
+  `CompileSchematicOptions` alone. Pass the returned document to `renderSchematic` to draw it later.
 
 ## [1.7.1] - 2026-12-13
 

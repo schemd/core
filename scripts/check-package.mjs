@@ -29,9 +29,18 @@ try {
     `import * as entry${index} from ${JSON.stringify(specifier)};\nvoid entry${index};`).join('\n');
   let typeCheck = `${imports}\n`;
   if (manifest.name === '@schemd/core') {
-    typeCheck += `import { parseSchematic } from '@schemd/core';
+    typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, type RenderSchematicOptions } from '@schemd/core';
+import { renderSchematicSized } from '@schemd/core/renderer';
 import { formatComponentDeclaration, formatSchematicDocument } from '@schemd/core/format';
 const _doc = parseSchematic('resistor:R1 at (120, 120) #amber', { title: 'T' });
+const _options: RenderSchematicOptions = { title: 'T', mode: 'full' };
+const _fast = compileSchematic('resistor:R1 at (120, 120) #amber', { ..._options, render: false });
+renderSchematic(_fast.document, _options);
+renderSchematicSized(_fast.document, _options);
+// @ts-expect-error Only compileSchematic accepts the render flag.
+renderSchematic(_doc, { ..._options, render: false });
+// @ts-expect-error The renderer subpath has the same boundary.
+renderSchematicSized(_doc, { ..._options, render: false });
 const _mapped: string[] = _doc.components.map(formatComponentDeclaration);
 const _docs: string[] = [_doc].map(formatSchematicDocument);
 const _iec: string = formatComponentDeclaration(_doc.components[0]!, { standard: 'iec' });
@@ -44,7 +53,11 @@ void _mapped; void _docs; void _iec;\n`;
     smoke += `const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100) #blue',
       { bounds: { width: 320, height: 200 }, title: 'Package consumer', mode: 'full' });
       assert.ok(result.svg.includes('<svg'));
-      assert.ok(result.svg.includes('R1'));\n`;
+      assert.ok(result.svg.includes('R1'));
+      const fast = entry0.compileSchematic('resistor:R1 at (120, 120) #amber', { title: 'T', render: false });
+      assert.equal(fast.svg, '');
+      assert.equal(fast.metrics.svgBytes, 0);
+      assert.ok(entry0.renderSchematic(fast.document, { title: 'T' }).includes('<svg'));\n`;
   } else {
     smoke += `assert.equal(typeof entry0.connectivityOf, 'function');\n`;
   }
