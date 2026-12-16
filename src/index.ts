@@ -158,6 +158,7 @@ export {
 	type BufferType,
 	type BusType,
 	type CompileSchematicOptions,
+	type RenderSchematicOptions,
 	type ClassicalGateComponent,
 	type ClassicalGateKind,
 	type DigitalComponent,

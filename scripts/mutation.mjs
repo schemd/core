@@ -30,9 +30,30 @@ const mutants = [
 	{
 		name: "one budget governs the whole compilation",
 		file: "src/compiler.ts",
-		from: "\t\tlimits: resolveSchematicLimits(options.limits)",
-		to: "\t\tlimits: options.limits",
+		from: "\t\tlimits: resolveSchematicLimits(limits)",
+		to: "\t\tlimits",
 		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "render: false skips SVG serialization in compileSchematic",
+		file: "src/compiler.ts",
+		from: "\tif (render === false) {",
+		to: "\tif (false) {",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
+		name: "non-SVG compilation validates renderer options",
+		file: "src/compiler.ts",
+		from: "\t\tnormalizeRenderOptions(settled);",
+		to: "",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
+		name: "non-boolean compile render option is rejected",
+		file: "src/compiler.ts",
+		from: "\tif (render !== undefined && typeof render !== 'boolean') {",
+		to: "\tif (false) {",
+		tests: ["tests/compiler.test.ts"]
 	},
 	{
 		name: "open triangle interiors stay transparent",

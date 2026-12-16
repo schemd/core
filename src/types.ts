@@ -669,7 +669,7 @@ export const SCHEMATIC_SIGNAL_MARKERS = /* @__PURE__ */ w('none arrow open-arrow
 export type SchematicSignalMarker = (typeof SCHEMATIC_SIGNAL_MARKERS)[number];
 
 /** Per-render options extending the fence's intrinsic layout contract. */
-export interface CompileSchematicOptions extends SchematicFence {
+export interface RenderSchematicOptions extends SchematicFence {
 	/** Caller-controlled, sanitized prefix preventing duplicate SVG definition IDs. */
 	idPrefix?: string;
 	/** Markup and interaction budget for the generated SVG. */
@@ -685,6 +685,18 @@ export interface CompileSchematicOptions extends SchematicFence {
 	 * Emits SVG presentation `color` attributes with zero inline `style=` rules.
 	 */
 	palette?: SchematicPalettePreset | Readonly<Record<string, string>>;
+}
+
+/** Compile source with optional SVG serialization. */
+export interface CompileSchematicOptions extends RenderSchematicOptions {
+	/**
+	 * Whether to serialize SVG markup. Defaults to `true`. Pass `false` for
+	 * non-SVG validation and routing hosts (such as converters and netlist
+	 * oracles) to run full parsing, placement, geometry validation, sheet
+	 * measurement, and orthogonal routing while returning `svg: ''` and
+	 * `metrics.svgBytes: 0`.
+	 */
+	render?: boolean;
 }
 
 /**

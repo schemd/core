@@ -2,6 +2,18 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.8.0] - 2026-12-15
+
+### Added
+
+- `compileSchematic(source, { ...fence, render: false })` skips SVG serialization for callers that
+  need a validated document, netlist input, placements, routing report, sheet or source map.
+  The result has an empty `svg` and zero `metrics.svgBytes`. Rendering remains enabled by default.
+- Both paths validate the same source and output options. A non-boolean `render` raises a
+  `SchematicSyntaxError` with code `option`. The SVG byte budget applies to bytes actually written.
+- `RenderSchematicOptions` describes the direct renderer's options. The `render` flag belongs to
+  `CompileSchematicOptions` alone. Pass the returned document to `renderSchematic` to draw it later.
+
 ## [1.7.1] - 2026-12-13
 
 This patch reduces the compiler bundle size and the work required to route orthogonal wires. Existing diagrams and integrations need no changes.

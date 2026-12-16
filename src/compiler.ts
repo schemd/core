@@ -1,12 +1,13 @@
 /** One-pass compiler facade for hosts that do not need the parser and renderer separately. */
 import { epKey } from './geom.js';
 import type { SchematicRoutingReport } from './layout.js';
-import { resolveSchematicLimits } from './limits.js';
+import { fail, resolveSchematicLimits } from './limits.js';
 import { assertParsedSchematicDocument, parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
-import { renderSchematicSized } from './renderer.js';
+import { normalizeRenderOptions } from './render-options.js';
+import { renderSchematicSized, type RenderedSchematic } from './renderer.js';
 import { parsedSchematicEvidence } from './route-cache.js';
-import type { CompileSchematicOptions, SchematicDocument, SchematicSheet } from './types.js';
+import type { CompileSchematicOptions, RenderSchematicOptions, SchematicDocument, SchematicSheet } from './types.js';
 
 /** Small, allocation-bounded compilation counters. */
 export interface SchematicCompilationMetrics {
@@ -49,9 +50,10 @@ export interface SchematicSourceMap {
 	readonly wires: readonly SchematicWireSource[];
 }
 
-/** Validated AST, rendered SVG, and useful host-side counters. */
+/** Validated AST, optional SVG output, and host-side counters. */
 export interface SchematicCompilation {
 	readonly document: SchematicDocument;
+	/** Serialized drawing, or an empty string when `render: false`. */
 	readonly svg: string;
 	readonly sheet: SchematicSheet;
 	readonly metrics: SchematicCompilationMetrics;
@@ -95,21 +97,33 @@ export function schematicSourceMap(document: SchematicDocument): SchematicSource
 	};
 }
 
-/** Parse and render a schematic with one stable public call. */
+/** Compile a schematic and optionally serialize its SVG. */
 export function compileSchematic(source: string, options: CompileSchematicOptions): SchematicCompilation {
 	/*
 	 * Snapshot the caller's options once and hand the same copy to both passes.
 	 * Read live, an accessor could give the parser one budget or canvas and the
 	 * renderer another, and the document would be validated against neither.
 	 */
-	const settled: CompileSchematicOptions = {
-		...options,
-		bounds: options.bounds === undefined || options.bounds === 'auto' ? 'auto' : { ...options.bounds },
-		limits: resolveSchematicLimits(options.limits)
+	const { render, bounds, limits, ...rest } = options;
+	const settled: RenderSchematicOptions = {
+		...rest,
+		bounds: bounds === undefined || bounds === 'auto' ? 'auto' : { ...bounds },
+		limits: resolveSchematicLimits(limits)
 	};
+	if (render !== undefined && typeof render !== 'boolean') {
+		fail('Compile render must be a boolean.', undefined, undefined, 'option');
+	}
 	const document = parseSchematic(source, settled);
-	const { svg, byteLength, sheet } = renderSchematicSized(document, settled);
 	const evidence = parsedSchematicEvidence(document);
+	let output: RenderedSchematic;
+	if (render === false) {
+		// Validate the same output options even when no bytes are written.
+		normalizeRenderOptions(settled);
+		output = { svg: '', byteLength: 0, sheet: evidence.sheet! };
+	} else {
+		output = renderSchematicSized(document, settled);
+	}
+	const { svg, byteLength, sheet } = output;
 	return {
 		document,
 		svg,
