@@ -10,37 +10,21 @@ import {
 	validateSchematicGeometry,
 	type RoutedConnection
 } from './layout.js';
-import {
-	fail,
-	fmtCount,
-	MAX_SCHEMATIC_SVG_OUTPUT_BYTES,
-	normalizeSchematicFence,
-	type SchematicResolvedLimits
-} from './limits.js';
+import { fail, fmtCount, MAX_SCHEMATIC_SVG_OUTPUT_BYTES } from './limits.js';
+import { normalizeRenderOptions } from './render-options.js';
 import { assertParsedSchematicDocument } from './parser.js';
 import { parsedSchematicGeometry } from './route-cache.js';
 import { colorAttributes, TEXT_PAINT } from './symbols/common.js';
 import { definition, turnOf } from './symbols/index.js';
-import { parseSchematicColor } from './syntax.js';
 import {
-	QUANTUM_GATE_KINDS,
-	SCHEMATIC_PALETTES,
-	SCHEMD_OUTPUT_MODES,
-	SCHEMD_SEMANTIC_HOOKS,
-	type CompileSchematicOptions,
-	type QuantumGateComponent,
-	type SchematicBounds,
+	type RenderSchematicOptions,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDocument,
-	type SchematicLabelMode,
-	type SchematicPalettePreset,
 	type SchematicPoint,
-	type SchematicSemanticHook,
 	type SchematicSheet,
-	type SchematicSignalMarker,
-	type SchemdOutputMode
+	type SchematicSignalMarker
 } from './types.js';
 import { MATH_LABEL_FONT_FAMILY, mathLabelText, renderMathLabelTspans } from './math-label.js';
 import { escapeXml } from './xml.js';
@@ -61,30 +45,6 @@ const HOOK_SVG_STYLES =
 
 const INTERACTIVE_SVG_STYLES =
 	`.schematic-component,.schematic-wire{outline:none;transition:opacity .2s ease,filter .2s ease}.schematic-component .schematic-token,.schematic-wire .schematic-token{transition:stroke .2s ease,fill .2s ease,color .2s ease,opacity .2s ease,stroke-width .2s ease}.schematic-glow-layer{opacity:0;pointer-events:none;transition:opacity .2s ease}${sel('>.schematic-glow-layer')}{opacity:1}.schematic-component.is-degraded,.schematic-wire.is-degraded{opacity:.45}.schematic-component.is-degraded>.schematic-glow-layer,.schematic-wire.is-degraded>.schematic-glow-layer{opacity:0}${sel(' .schematic-token')}{stroke-width:var(--schematic-interactive-stroke-width,2.25)}.schematic-port-hotspot{fill:${VEC}!important;fill-opacity:0;transition:fill-opacity .2s ease,opacity .2s ease}${STATES.map((s) => `.schematic-port-hotspot${s}`).join(',')}{fill-opacity:.2}.schematic-port-hotspot.is-degraded{opacity:.45}@media(prefers-reduced-motion:reduce){.schematic-component,.schematic-wire,.schematic-token,.schematic-glow-layer,.schematic-port-hotspot{transition:none}}`;
-
-const PAL_KEYS = 'surface ink amber blue cyan purple slate emerald rose'.split(' ');
-const mkPal = (vals: string): Readonly<Record<string, string>> => {
-	const out = Object.create(null) as Record<string, string>;
-	const list = vals.split(' ');
-	for (let i = 0; i < PAL_KEYS.length; i += 1) out[PAL_KEYS[i]!] = list[i]!;
-	return out;
-};
-const BUILTIN_PALETTES: Readonly<Record<SchematicPalettePreset, Readonly<Record<string, string>>>> = {
-	light: mkPal('#faf8f4 #18181b #b45309 #1d4ed8 #0e7490 #6d28d9 #475569 #166534 #be123c'),
-	dark: mkPal('#12171d #dbe4ec #f2b558 #7aa8ff #57d7c4 #b490f5 #93a4b4 #63d98a #fb7185')
-};
-
-interface NormalizedCompileOptions extends CompileSchematicOptions {
-	bounds: SchematicBounds | 'auto';
-	title: string;
-	labels: SchematicLabelMode;
-	mode: SchemdOutputMode;
-	semanticHookMask: number;
-	standalone: boolean;
-	description?: string;
-	resolvedPalette?: Readonly<Record<string, string>>;
-	limits: SchematicResolvedLimits;
-}
 
 const NODE_HOOK = 1;
 const PORT_HOOK = 2;
@@ -149,69 +109,6 @@ export class BoundedSvgWriter {
 	get byteLength(): number {
 		return this.at;
 	}
-}
-
-function normalizeCompileOptions(value: unknown): NormalizedCompileOptions {
-	const base = normalizeSchematicFence(value, 'Render');
-	const c = value as Record<string, unknown>;
-	const idPrefix = c.idPrefix;
-	if (idPrefix !== undefined && (typeof idPrefix !== 'string' || idPrefix.length > 128)) {
-		fail('Render idPrefix must be a string of at most 128 characters.');
-	}
-	const mode = c.mode;
-	if (mode !== undefined && !(SCHEMD_OUTPUT_MODES as readonly unknown[]).includes(mode)) {
-		fail('Render mode must be one of: default, embedded-css, or full.');
-	}
-	let mask = 7;
-	const rawHooks = c.semanticHooks;
-	if (rawHooks !== undefined) {
-		if (!Array.isArray(rawHooks)) fail('Render semanticHooks must be an array.');
-		mask = 0;
-		for (const hook of rawHooks) {
-			const idx = SCHEMD_SEMANTIC_HOOKS.indexOf(hook as SchematicSemanticHook);
-			if (idx < 0) fail('Render semanticHooks may contain only: nodes, ports, or wires.');
-			mask |= 1 << idx;
-		}
-	}
-	const standalone = c.standalone;
-	if (standalone !== undefined && typeof standalone !== 'boolean') {
-		fail('Render standalone must be a boolean.');
-	}
-	const description = c.description;
-	if (description !== undefined && (typeof description !== 'string' || description.length > 2048)) {
-		fail('Render description must be a string of at most 2048 characters.');
-	}
-	let resolvedPalette: Readonly<Record<string, string>> | undefined;
-	const rawPalette = c.palette;
-	if (rawPalette !== undefined) {
-		if (typeof rawPalette === 'string') {
-			if (!(SCHEMATIC_PALETTES as readonly unknown[]).includes(rawPalette)) {
-				fail("Render palette must be 'light', 'dark', or a color map.");
-			}
-			resolvedPalette = BUILTIN_PALETTES[rawPalette as SchematicPalettePreset];
-		} else if (typeof rawPalette === 'object' && rawPalette !== null && !Array.isArray(rawPalette)) {
-			const map = Object.create(null) as Record<string, string>;
-			for (const [k, v] of Object.entries(rawPalette as Record<string, unknown>)) {
-				const parsed = typeof v === 'string' ? parseSchematicColor(v) : undefined;
-				if (parsed === undefined || parsed.kind !== 'css') {
-					fail(`Render palette entry ${k} must be a CSS color string.`);
-				}
-				map[k] = parsed.value;
-			}
-			resolvedPalette = map;
-		} else {
-			fail("Render palette must be 'light', 'dark', or a color map.");
-		}
-	}
-	return {
-		...base,
-		...(idPrefix === undefined ? {} : { idPrefix }),
-		mode: (mode ?? 'default') as SchemdOutputMode,
-		semanticHookMask: mask,
-		standalone: standalone === true,
-		...(description === undefined ? {} : { description }),
-		...(resolvedPalette === undefined ? {} : { resolvedPalette })
-	};
 }
 
 function stableHash(value: string): string {
@@ -341,9 +238,8 @@ function componentMetadata(c: SchematicComponent): string {
 	if (isQuantumSpecial(c)) {
 		return join(c.operator, c.controlType, c.controls > 0 && `${c.controls} controls`, c.targets > 0 && `${c.targets} targets`, c.width > 1 && `${c.width} bit`);
 	}
-	if ((QUANTUM_GATE_KINDS as readonly string[]).includes(c.kind)) {
-		const g = c as QuantumGateComponent;
-		return join(g.parameter, g.phase, g.matrix);
+	if ('parameter' in c || 'phase' in c || 'matrix' in c) {
+		return join(c.parameter, c.phase, c.matrix);
 	}
 	if (c.kind === 'ic') return `${c.pins.left.length + c.pins.right.length + c.pins.top.length + c.pins.bottom.length} pins`;
 	if ('variant' in c && !isUmlComponent(c)) return String(c.variant);
@@ -370,13 +266,13 @@ export interface RenderedSchematic {
 	readonly sheet: SchematicSheet;
 }
 
-export function renderSchematic(document: SchematicDocument, options: CompileSchematicOptions): string {
+export function renderSchematic(document: SchematicDocument, options: RenderSchematicOptions): string {
 	return renderSchematicSized(document, options).svg;
 }
 
-export function renderSchematicSized(document: SchematicDocument, options: CompileSchematicOptions): RenderedSchematic {
+export function renderSchematicSized(document: SchematicDocument, options: RenderSchematicOptions): RenderedSchematic {
 	assertParsedSchematicDocument(document);
-	const norm = normalizeCompileOptions(options);
+	const norm = normalizeRenderOptions(options);
 	const canvas = norm.bounds;
 	const geometry = parsedSchematicGeometry(document, canvas, norm.labels) ?? validateSchematicGeometry(document, norm);
 	const routedConnections = geometry.routes;
@@ -394,7 +290,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 				document
 			])
 		);
-	const cand = (norm.idPrefix ?? `schematic-${sigHash()}`).replace(/[^A-Za-z0-9_-]/g, '-');
+	const cand = norm.idPrefix?.replace(/[^A-Za-z0-9_-]/g, '-') ?? '';
 	const safePrefix = /[A-Za-z0-9]/.test(cand) ? cand : `schematic-${sigHash()}`;
 	const titleId = `${safePrefix}-title`;
 	const descId = `${safePrefix}-description`;
@@ -428,15 +324,17 @@ export function renderSchematicSized(document: SchematicDocument, options: Compi
 	let symDefs = '';
 	const vecPaint = `class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${pal !== undefined ? '' : ' style="stroke:var(--schematic-vector,currentColor)"'}`;
 	const ndPaint = `class="schematic-token schematic-node-fill" ${TEXT_PAINT}${pal !== undefined ? '' : ' style="fill:var(--schematic-vector,currentColor)"'}`;
-	const usedMarkers = new Set<SchematicSignalMarker>();
-	for (const c of document.connections) {
-		usedMarkers.add(c.markerStart);
-		usedMarkers.add(c.markerEnd);
-	}
 	let markerDefs = '';
-	for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
-		if (usedMarkers.has(name)) {
-			markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
+	if (nConn > 0) {
+		const usedMarkers = new Set<SchematicSignalMarker>();
+		for (const c of document.connections) {
+			usedMarkers.add(c.markerStart);
+			usedMarkers.add(c.markerEnd);
+		}
+		for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
+			if (usedMarkers.has(name)) {
+				markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
+			}
 		}
 	}
 	const embeddedDefs = styles

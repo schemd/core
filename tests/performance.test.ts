@@ -103,6 +103,33 @@ describe('operation-based performance regression gates', () => {
 		expect(large * 10_000).toBeLessThan(10_000);
 	});
 
+	test('stays linear per component on a single vertical column', () => {
+		/*
+		 * A single column shares one x extent across every part, which turns any
+		 * x-only sweep into O(n^2). Spatial buckets index both axes and stay linear.
+		 */
+		const perComponent = (count: number): number => {
+			const source = Array.from(
+				{ length: count },
+				(_, index) => `junction:J${index} "j" at (128,${32 + 64 * index}) #blue`
+			).join('\n');
+			const startedAt = Date.now();
+			const result = compileSchematic(source, {
+				bounds: { width: 256, height: 1_048_576 },
+				labels: 'none',
+				title: 'Vertical stack scaling gate',
+				idPrefix: 'vstack'
+			});
+			expect(result.document.components).toHaveLength(count);
+			return (Date.now() - startedAt) / count;
+		};
+
+		const small = perComponent(2_000);
+		const large = perComponent(16_000);
+		expect(large).toBeLessThan(Math.max(small, 0.01) * 4);
+		expect(large * 16_000).toBeLessThan(2_000);
+	});
+
 	test('amortizes repeated canonical geometry below a per-instance byte ceiling', () => {
 		const one = compileSchematic(repeatedResistors(1), {
 			bounds: { width: 4096, height: 2200 },

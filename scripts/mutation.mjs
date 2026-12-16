@@ -30,9 +30,30 @@ const mutants = [
 	{
 		name: "one budget governs the whole compilation",
 		file: "src/compiler.ts",
-		from: "\t\tlimits: resolveSchematicLimits(options.limits)",
-		to: "\t\tlimits: options.limits",
+		from: "\t\tlimits: resolveSchematicLimits(limits)",
+		to: "\t\tlimits",
 		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "render: false skips SVG serialization in compileSchematic",
+		file: "src/compiler.ts",
+		from: "\tif (render === false) {",
+		to: "\tif (false) {",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
+		name: "non-SVG compilation validates renderer options",
+		file: "src/compiler.ts",
+		from: "\t\tnormalizeRenderOptions(settled);",
+		to: "",
+		tests: ["tests/compiler.test.ts"]
+	},
+	{
+		name: "non-boolean compile render option is rejected",
+		file: "src/compiler.ts",
+		from: "\tif (render !== undefined && typeof render !== 'boolean') {",
+		to: "\tif (false) {",
+		tests: ["tests/compiler.test.ts"]
 	},
 	{
 		name: "open triangle interiors stay transparent",
@@ -208,6 +229,13 @@ const mutants = [
 		from: "l.maxY > r.minY",
 		to: "l.maxY >= r.minY",
 		tests: ["tests/layout.test.ts"]
+	},
+	{
+		name: "overlap diagnostics follow geometry order across spatial buckets",
+		file: "src/layout.ts",
+		from: "seenBodies.query(cur.rect, true)",
+		to: "seenBodies.query(cur.rect, false)",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a family set is derived from the registry it classifies",

@@ -531,9 +531,15 @@ L0.out -> R0.in #blue [ortho]
 T0.out -> B0.in #cyan [ortho]
 T1.out -> B1.in #cyan [ortho]`;
 		expect(() => compileSchematic(source, { ...fence })).not.toThrow();
-		expect(() => compileSchematic(source, { ...fence, limits: { wireCrossings: 1 } })).toThrow(
-			/Wire crossing complexity exceeds 1 intersections/
-		);
+		for (const render of [true, false]) {
+			expect(() => compileSchematic(source, { ...fence, render, limits: { wireCrossings: 1 } })).toThrow(
+				expect.objectContaining({
+					code: 'routing',
+					line: 9,
+					message: expect.stringContaining('Wire crossing complexity exceeds 1 intersections')
+				})
+			);
+		}
 	});
 
 	test('rejects a malformed budget instead of ignoring it', () => {
@@ -1065,5 +1071,56 @@ C0.node -> C2.positive #blue [ortho]`,
 		/* The repeat is drawn along the first connection's copper, in reverse. */
 		expect(paths).toContain('M 80 500 H 56 V 120 H 360');
 		expect(paths).toContain('M 360 120 H 56 V 500 H 80');
+	});
+
+	test('keeps orthogonal routes within a tight crossing budget without dropping perpendicular states', () => {
+		/* Dropping perpendicular states at equal cost + bend alters tie-breaking
+		   and forces extra crossings on later wires; the baseline layout completes
+		   within 3 crossings along these exact traces. */
+		const source = `resistor:A0 "a" at (800,80) #blue [orientation=left]
+resistor:A1 "a" at (320,680) #blue
+junction:A3 "a" at (560,80) #blue
+junction:A4 "a" at (680,440) #blue
+junction:A5 "a" at (920,200) #blue
+resistor:A8 "a" at (560,320) #blue [orientation=up]
+resistor:A9 "a" at (800,440) #blue [orientation=left]
+resistor:A10 "a" at (680,320) #blue
+resistor:A11 "a" at (80,80) #blue
+A0.out -> A1.in #blue [ortho]
+A4.out -> A5.in #blue [ortho]
+A8.out -> A9.in #blue [ortho]
+A10.out -> A11.in #blue [ortho]`;
+		const options = {
+			title: 'x',
+			labels: 'none' as const,
+			bounds: { width: 1000, height: 800 },
+			limits: { wireCrossings: 3 }
+		};
+		expect(compileSchematic(source, options).document.connections).toHaveLength(4);
+		const full = compileSchematic(source, { ...options, mode: 'full' });
+		expect(traces(full.svg)).toEqual([
+			'M 758 80 H 577 V 97 H 266 V 105 A 5 5 0 0 0 266 115 V 680 H 278',
+			'M 680 440 V 350 H 920 V 200',
+			'M 560 278 V 266 H 854 V 345 A 5 5 0 0 0 854 355 V 440 H 842',
+			'M 722 320 H 734 V 271 A 5 5 0 0 1 734 261 V 110 H 26 V 80 H 38'
+		]);
+	});
+
+	test('reports the first overlap in geometry order even when bucket traversal finds it last', () => {
+		/* Seven unrelated bodies keep the query above the full-scan threshold.
+		   N1 spans the y=128 boundary and encounters R1 in the upper cell first.
+		   R2 has the smaller minX, so geometry order must report R2. */
+		const padding = Array.from({ length: 7 }, (_, i) => `junction:J${i} "j" at (32,${32 + 32 * i}) #blue`).join('\n');
+		const source = `${padding}
+resistor:R2 "b" at (190,150) #blue
+resistor:R1 "a" at (200,110) #blue
+note:N1 "c" at (220,130) #blue [width=40 height=60]`;
+		expect(() =>
+			compileSchematic(source, {
+				title: 'stack overlap',
+				labels: 'none',
+				bounds: { width: 400, height: 400 }
+			})
+		).toThrow(/^Line 10: N1 overlaps R2 /);
 	});
 });
