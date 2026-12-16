@@ -14,6 +14,7 @@ import {
 	SCHEMATIC_MATH_WRAPPERS,
 	SCHEMATIC_PLACEMENT_SCHEMA
 } from '../src/grammar.js';
+import { parseSchematicFence } from '../src/parser.js';
 import { mathLabelText, parseMathLabel } from '../src/math-label.js';
 import { COMPONENT_KINDS, SCHEMATIC_SIGNAL_KINDS, SCHEMATIC_SIGNAL_MARKERS, SEMANTIC_COLORS, UML_RELATION_KINDS } from '../src/types.js';
 
@@ -31,6 +32,15 @@ describe('@schemd/core/grammar', () => {
 		}
 		expect(SCHEMATIC_MATH_ESCAPES).toContain('\\,');
 		expect(SCHEMATIC_MATH_ESCAPES).toContain('\\\\');
+	});
+
+	it('advertises the parser boundary for Markdown titles independently of JSON IR', () => {
+		const title = 'a'.repeat(SCHEMATIC_FENCE_SCHEMA.attributes.title.maxLength);
+		expect(parseSchematicFence('schemd title="' + title + '"')?.title).toBe(title);
+		expect(() => parseSchematicFence('schemd title="' + title + 'b"')).toThrow(/titles cannot exceed/);
+		expect(buildSchemdJsonSchema()).toMatchObject({
+			properties: { fence: { properties: { title: { maxLength: 256 } } } }
+		});
 	});
 
 	it('exposes complete frozen language metadata matching live registries', () => {

@@ -59,6 +59,8 @@ whether your change should be updating it.
 | `bun run test:fuzz` | Bounded fuzzing — no hang, no unhandled throw | via `test` |
 | `bun run test:mutation` | 102 named mutants, all of which must die | yes |
 | `bun run test:visual` | Chromium pixel goldens | yes |
+| `bun run contract` after build | [Portable contract](docs/contract.md), terminal examples and semantic vectors | yes |
+| `node scripts/check-package.mjs` after build | Unpacked npm size and installed consumers | yes |
 | `bun run size` | gzip and brotli-11 budgets for the compile path and the package | yes |
 | `node scripts/benchmark.mjs` | Latency ceilings and per-component scaling | no — local only |
 

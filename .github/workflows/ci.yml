@@ -35,6 +35,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: bun ci
       - run: bun run build
+      - name: Verify portable contract on this runtime
+        run: bun run contract
       - name: Check the installed tarball in Node, Bun, and TypeScript
         run: node scripts/check-package.mjs
 
@@ -77,6 +79,9 @@ jobs:
 
       - name: Build package
         run: bun run build
+
+      - name: Generate and verify portable contract
+        run: bun run contract
 
       - name: Enforce compiler size budget
         run: bun run size
@@ -122,14 +127,17 @@ jobs:
 
       - name: Pack the verified release
         if: startsWith(github.ref, 'refs/tags/v')
-        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+        run: npm pack --ignore-scripts --pack-destination artifacts
 
-      - name: Preserve the verified release tarball
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Ports can test a PR's contract before release. Only tags include a tarball.
+      - name: Preserve the verified contract and any release tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-package
-          path: ${{ runner.temp }}/*.tgz
+          name: verified-core
+          path: |
+            artifacts/schemd-contract.json
+            artifacts/schemd-contract.json.sha256
+            ${{ startsWith(github.ref, 'refs/tags/v') && 'artifacts/*.tgz' || '' }}
           if-no-files-found: error
           retention-days: 7
 
@@ -172,11 +180,15 @@ jobs:
       - name: Extract release notes
         run: node scripts/changelog-section.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
-      - name: Download the verified package
+      - name: Download the verified package and contract
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-package
+          name: verified-core
           path: ${{ runner.temp }}/npm-package
+
+      - name: Check downloaded contract before publishing
+        working-directory: ${{ runner.temp }}/npm-package
+        run: sha256sum --check schemd-contract.json.sha256
 
       - name: Publish to npm
         shell: bash
@@ -197,4 +209,7 @@ jobs:
           body_path: ${{ runner.temp }}/release-notes.md
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
-          fail_on_unmatched_files: false
+          files: |
+            ${{ runner.temp }}/npm-package/schemd-contract.json
+            ${{ runner.temp }}/npm-package/schemd-contract.json.sha256
+          fail_on_unmatched_files: true

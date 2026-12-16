@@ -1141,6 +1141,13 @@ const mutants = [
 		tests: ["tests/math-label.test.ts"]
 	},
 	{
+		name: "the Markdown grammar accepts the full title length allowed by the parser",
+		file: "src/grammar.ts",
+		from: "maxLength: MAX_TITLE_LENGTH",
+		to: "maxLength: 256",
+		tests: ["tests/grammar.test.ts"]
+	},
+	{
 		name: "grammar math symbol table includes uppercase Greek except U+03A2",
 		file: "src/grammar.ts",
 		from: "export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = MATH_SYMBOLS;",
