@@ -27,6 +27,12 @@ Q1.out -> Q2.in1 #emerald
 Q2.out2 -> Q2.in2 #amber`;
 
 describe('renderSchematic', () => {
+	test('escaping preserves astral pairs beside lone surrogates and XML controls', () => {
+		const title = '😀\ud800&\udc00\u0000\ufffe\uffff\t\n\r<😀>';
+		const output = renderSchematic(parseSchematic(source, fence), { ...fence, title });
+		expect(output).toContain('😀\ufffd&amp;\ufffd\ufffd\ufffd\ufffd\t\n\r&lt;😀&gt;');
+	});
+
 	test('emits intrinsic SSR SVG, semantic classes, every symbol, and lightweight bloom', () => {
 		const html = renderSchematic(parseSchematic(source, fence), {
 			...fence,

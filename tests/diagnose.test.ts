@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from 'vitest';
 
-import { diagnoseSchematic, parseSchematic, SCHEMATIC_DIAGNOSTIC_CODES } from '../src/index.js';
+import { compileSchematic, diagnoseSchematic, parseSchematic, SCHEMATIC_DIAGNOSTIC_CODES } from '../src/index.js';
 
 const fence = { bounds: { width: 600, height: 400 }, title: 'diagnostics' } as const;
 const doc = (...lines: string[]) => lines.join('\n');
@@ -78,6 +78,26 @@ describe('containment', () => {
 				severity: 'error'
 			}
 		]);
+	});
+
+	test('a late bridge names earlier segments and keeps the earliest signal contract', () => {
+		const lines = [
+			...['R1', 'R2', 'R3', 'R4'].map((id, i) => `resistor:${id} at (${100 + i * 220},100) #amber`),
+			'R1.out -> R2.in #amber',
+			'R3.out -> R4.in #amber',
+			'R2.in -> R3.out #amber [net=LATE]',
+			'R1.in -> R4.out #blue [ortho]'
+		];
+		const options = { bounds: 'auto', title: 'Joined nets' } as const;
+		const result = compileSchematic(doc(...lines), options);
+		expect(result.routing.attempts).toBe(0);
+		expect(result.document.connections.map((c) => c.netId)).toEqual(['LATE', 'LATE', 'LATE', '$1']);
+
+		lines[4] += ' [digital]';
+		expect(diagnoseSchematic(doc(...lines), options)).toEqual([6, 7].map((line) => ({
+			line, severity: 'error', code: 'topology',
+			message: 'Net segments must share one signal kind and width; expected digital width 1.'
+		})));
 	});
 
 	test('topology problems stop the analysis before geometry', () => {

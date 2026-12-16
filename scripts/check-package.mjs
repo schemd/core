@@ -34,6 +34,9 @@ try {
   let typeCheck = `${imports}\n`;
   if (manifest.name === '@schemd/core') {
     typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, type RenderSchematicOptions } from '@schemd/core';
+import type { ComponentBase } from '@schemd/core/types';
+// @ts-expect-error ComponentBase belongs only to the types subpath.
+import type { ComponentBase as RootBase } from '@schemd/core';
 import { renderSchematicSized } from '@schemd/core/renderer';
 import { formatComponentDeclaration, formatSchematicDocument } from '@schemd/core/format';
 const _doc = parseSchematic('resistor:R1 at (120, 120) #amber', { title: 'T' });
@@ -54,7 +57,12 @@ void _mapped; void _docs; void _iec;\n`;
 
   let smoke = `import assert from 'node:assert/strict';\n${imports}\n`;
   if (manifest.name === '@schemd/core') {
-    smoke += `const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100) #blue',
+    smoke += `// The root and its subpaths must share the same registries, classes and caches.
+for (const name of ['types', 'compiler', 'placement', 'netlist']) {
+  const subpath = await import('@schemd/core/' + name);
+  for (const [key, value] of Object.entries(subpath)) assert.strictEqual(entry0[key], value, name + '.' + key);
+}
+const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100) #blue',
       { bounds: { width: 320, height: 200 }, title: 'Package consumer', mode: 'full' });
       assert.ok(result.svg.includes('<svg'));
       assert.ok(result.svg.includes('R1'));

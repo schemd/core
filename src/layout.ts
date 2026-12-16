@@ -233,11 +233,15 @@ export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelM
 	return out;
 }
 
+function includeRect(box: SchematicRectangle, r: IRect): void {
+	growRect(box, r.minX, r.minY, r.maxX, r.maxY);
+}
+
 export function componentExtent(c: SchematicComponent, centred = false, defaultLabels: SchematicLabelMode = 'both'): SchematicRectangle {
 	const box = bodyRect(c, 0);
 	const bot = box.maxY;
 	if (!UML.has(c.kind)) {
-		for (const t of labelRects(c, defaultLabels, centred)) growRect(box, t.minX, t.minY, t.maxX, t.maxY);
+		for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);
 		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || c.kind !== 'junction')) {
 			box.maxY = Math.max(box.maxY, bot + toMilli(19 + TEXT_DESCENT_GUTTER));
 		}
@@ -918,21 +922,18 @@ const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: 
 
 function measureSheet(document: SchematicDocument, routes: readonly RoutedConnection[], rects: readonly IRect[], defaultLabels: SchematicLabelMode): SchematicSheet {
 	const box = emptyRect();
-	for (const r of rects) growRect(box, r.minX, r.minY, r.maxX, r.maxY);
+	for (const r of rects) includeRect(box, r);
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
 		if (insideBox(c, rects[i]!, box.minX, box.minY, box.maxX, box.maxY)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
-		growRect(box, ext.minX, ext.minY, ext.maxX, ext.maxY);
+		includeRect(box, ext);
 	}
 	for (let i = 0; i < routes.length; i += 1) {
 		const route = routes[i]!;
 		for (const p of route.points) growRect(box, toMilli(p.x), toMilli(p.y));
 		const cn = document.connections[i]!;
-		if (cn.label !== undefined) {
-			const lb = wireLabelRect(cn, route)!;
-			growRect(box, lb.minX, lb.minY, lb.maxX, lb.maxY);
-		}
+		if (cn.label !== undefined) includeRect(box, wireLabelRect(cn, route)!);
 	}
 	const margin = SCHEMATIC_SHEET_MARGIN * 1000;
 	let x = Math.floor((box.minX - margin) / 1000);
@@ -1011,8 +1012,8 @@ export function validateSchematicGeometry(
 	}
 	const width = toMilli(bounds.width);
 	const height = toMilli(bounds.height);
-	for (let i = 0; i < document.components.length; i += 1) {
-		const c = document.components[i]!;
+	for (let i = 0; i < n; i += 1) {
+		const c = comps[i]!;
 		if (insideBox(c, rects[i]!, 0, 0, width, height)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
 		if (ext.minX >= 0 && ext.minY >= 0 && ext.maxX <= width && ext.maxY <= height) continue;

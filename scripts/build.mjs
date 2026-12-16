@@ -1,13 +1,18 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
+import { build, normalizePath } from 'vite';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const entries = Object.keys(manifest.exports).map((subpath) => (subpath === '.' ? 'index' : subpath.slice(2)));
 const input = Object.fromEntries(entries.map((name) => [name, join(root, `src/${name}.ts`)]));
+
+const barrel = normalizePath(input.index);
+// Only these complete re-exports can point straight at a sibling entry.
+// The types entry adds a type-only export to the model, with identical JS.
+const forwards = new Map([['model.js', 'types.js'], ['compiler.js', 'compiler.js'], ['netlist.js', 'netlist.js']]);
 
 rmSync(join(root, 'dist'), { recursive: true, force: true });
 
@@ -24,13 +29,18 @@ await build({
 		rollupOptions: {
 			input,
 			preserveEntrySignatures: 'strict',
+			// Keep whole-module re-exports as export *. The root already loads
+			// these entries. Flattening them spells out every binding twice.
+			external: (id, importer) =>
+				importer === barrel && id.startsWith('./') && forwards.has(id.slice(2)),
 			output: {
 				format: 'es',
+				paths: (id) => './' + forwards.get(basename(id)),
 				entryFileNames: '[name].js',
 				chunkFileNames: '_[name].js',
 				codeSplitting: {
 					groups: [
-						{ name: 'types', priority: 50, test: /[\\/]src[\\/]types\.ts$/ },
+						{ name: 'types', priority: 50, test: /[\\/]src[\\/]model\.ts$/ },
 						{ name: 'shared', priority: 40, test: /[\\/]src[\\/](geom|xml|math-label)\.ts$/ },
 						{ name: 'common', priority: 30, test: /[\\/]src[\\/](limits|symbols[\\/]common)\.ts$/ },
 						{ name: 'syntax', priority: 25, test: /[\\/]src[\\/]syntax\.ts$/ },
@@ -60,6 +70,8 @@ const compactDts = (src) =>
 				? part
 				: part
 						.replace(/\s+/g, ' ')
+						// Exported declarations are already ambient in a .d.ts file.
+						.replace(/\bexport declare /g, 'export ')
 						.replace(/ *([{}()[\],;:|&=?<>]) */g, '$1')
 						.replace(/=> /g, '=>')
 						.replace(/\bfrom $/g, 'from')

@@ -41,7 +41,6 @@ import {
 	type SchematicFence,
 	type SchematicLabelMode,
 	type SchematicPlacementRelation,
-	type SchematicSignalKind,
 	type SchematicSourceDiagnostic,
 	type SchematicStandard
 } from './types.js';
@@ -329,8 +328,9 @@ function span(source: SourceLine, item: Token | undefined, pick?: (s: Declaratio
 		: { column: source.indent + t.start + 1, endColumn: source.indent + t.end + 1 };
 }
 
-function terminal(id: string, port: string, line: number, instances: ReadonlyMap<string, string>, exposures: ReadonlyMap<string, { id: string; port: string }>): { id: string; port: string } {
-	while (instances.has(id)) {
+function terminal(id: string, port: string, line: number, expanded: ReturnType<typeof elaborate> | undefined): SchematicEndpoint {
+	while (expanded?.instances.has(id)) {
+		const { exposures, instances } = expanded;
 		const target = exposures.get(`${id}.${port}`);
 		if (target === undefined) {
 			const offered = [...exposures.keys()].filter((k) => k.startsWith(`${id}.`)).map((k) => k.slice(id.length + 1));
@@ -344,7 +344,7 @@ function terminal(id: string, port: string, line: number, instances: ReadonlyMap
 		id = target.id;
 		port = target.port;
 	}
-	return { id, port };
+	return { componentId: id, port };
 }
 
 function endpointWidth(ep: SchematicEndpoint, components: ReadonlyMap<string, SchematicComponent>): number {
@@ -370,40 +370,35 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 		uf.tie(terminals, epKey(c.to), i);
 		if (c.net !== undefined) uf.tie(names, c.net, i);
 	}
-	const named = new Map<number, string>();
-	const contracts = new Map<number, { signalKind: SchematicSignalKind; width: number }>();
+	// Union roots are the earliest signal segments in source order. Their
+	// width and domain already define the net, even if its name comes later.
+	const ids = new Array<string | undefined>(connections.length).fill(undefined);
 	for (let i = 0; i < connections.length; i += 1) {
 		const c = connections[i]!;
 		if (c.relation !== 'signal') continue;
 		const root = uf.find(i);
 		if (c.net !== undefined) {
-			const ex = named.get(root);
+			const ex = ids[root];
 			if (ex !== undefined && ex !== c.net) {
 				reporter.err(`Terminal joins conflicting nets ${ex} and ${c.net}.`, c.line, undefined, 'topology');
 				continue;
 			}
-			named.set(root, c.net);
+			ids[root] = c.net;
 		}
-		const signalKind = c.signalKind ?? 'electrical';
-		const width = c.width ?? 1;
-		const ct = contracts.get(root);
-		if (ct === undefined) contracts.set(root, { signalKind, width });
-		else if (ct.signalKind !== signalKind || ct.width !== width) {
-			reporter.err(`Net segments must share one signal kind and width; expected ${ct.signalKind} width ${ct.width}.`, c.line, undefined, 'topology');
+		if (root === i) continue;
+		const first = connections[root]!;
+		const signalKind = first.signalKind ?? 'electrical';
+		const width = first.width ?? 1;
+		if (signalKind !== (c.signalKind ?? 'electrical') || width !== (c.width ?? 1)) {
+			reporter.err(`Net segments must share one signal kind and width; expected ${signalKind} width ${width}.`, c.line, undefined, 'topology');
 		}
 	}
-	const resolved = new Map<number, string>();
 	let generated = 0;
 	for (let i = 0; i < connections.length; i += 1) {
 		const c = connections[i]!;
 		if (c.relation !== 'signal') continue;
 		const root = uf.find(i);
-		let netId = resolved.get(root);
-		if (netId === undefined) {
-			netId = named.get(root) ?? `$${++generated}`;
-			resolved.set(root, netId);
-		}
-		c.netId = netId;
+		c.netId = (ids[root] ??= `$${++generated}`);
 	}
 }
 
@@ -461,13 +456,11 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	const rawText = source.includes('\r') ? source.replace(/\r\n?/g, '\n') : source;
 	const rawLines = rawText.split('\n');
 
-	let declarations: Elaborated[] | undefined;
-	let instances: ReadonlyMap<string, string> = new Map();
-	let exposures: ReadonlyMap<string, { id: string; port: string }> = new Map();
+	let expanded: ReturnType<typeof elaborate> | undefined;
 	if (rawText.includes('subcircuit') && rawLines.some((raw) => HEADER.test(raw.trim()))) {
 		const lines = rawLines.map((raw, i) => ({ text: raw.trim(), line: i + 1, indent: raw.length - raw.trimStart().length }));
 		try {
-			({ declarations, instances, exposures } = elaborate(lines, limits.sourceCharacters));
+			expanded = elaborate(lines, limits.sourceCharacters);
 		} catch (error) {
 			reporter.report(error);
 			return undefined;
@@ -481,7 +474,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	const poisoned = new Set<string>();
 	const pending: PendingPlacement[] = [];
 	const drafted = new Set<SchematicComponent>();
-	const hasSub = instances.size > 0;
+	const declarations = expanded?.declarations;
 	let hasTrunk = false;
 	let hasNested = false;
 
@@ -515,11 +508,9 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const tail = splitDeclarationTail(syntax.tail.text, lineNum);
 				const options = parseConnectionOptions(tail.options, lineNum);
 				const color = parseColor(tail.color, lineNum);
-				const from = hasSub ? terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, instances, exposures) : { id: syntax.fromId.text, port: syntax.fromPort.text };
-				const to = hasSub ? terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, instances, exposures) : { id: syntax.toId.text, port: syntax.toPort.text };
 				const connection: SchematicConnection = {
-					from: { componentId: from.id, port: from.port },
-					to: { componentId: to.id, port: to.port },
+					from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
+					to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
 					color,
 					curve: options.curve,
 					markerStart: options.markerStart,
@@ -548,7 +539,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			break;
 		}
 		const id = prefix + syntax.id.text;
-		if (hasSub && instances.has(id)) {
+		if (expanded?.instances.has(id)) {
 			reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(line, syntax.id));
 			continue;
 		}
@@ -614,7 +605,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			try {
 				relations = syntax.relations.map((rel) => {
 					const ref = prefix + rel.ref;
-					if (!instances.has(ref)) return { ...rel, ref };
+					if (!expanded?.instances.has(ref)) return { ...rel, ref };
 					if (rel.port === undefined) {
 						fail(
 							`Place ${id} relative to a terminal of ${ref}, such as ${rel.kind} ${ref}.TERMINAL; a subcircuit instance has no body of its own to measure from.`,
@@ -623,8 +614,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 							'placement'
 						);
 					}
-					const target = terminal(ref, rel.port, lineNum, instances, exposures);
-					return { ...rel, ref: target.id, port: target.port } satisfies SchematicPlacementRelation;
+					const target = terminal(ref, rel.port, lineNum, expanded);
+					return { ...rel, ref: target.componentId, port: target.port } satisfies SchematicPlacementRelation;
 				});
 			} catch (error) {
 				reporter.report(error, 'placement');
@@ -640,7 +631,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	}
 
 	const waiting: PendingPlacement[] = [];
-	const settled: PendingPlacement[] = [];
+	const settled: PendingPlacement[] = drafted.size === 0 ? pending : [];
 	if (drafted.size > 0) {
 		const late = new Set([...drafted].map((c) => c.id));
 		for (let grew = true; grew; ) {
@@ -652,7 +643,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			}
 		}
 		for (const e of pending) (late.has(e.component.id) ? waiting : settled).push(e);
-	} else settled.push(...pending);
+	}
 	const checkPlaced = (entries: readonly PendingPlacement[]): void => {
 		for (const entry of entries) {
 			const off = boundsOffences(entry.component, normalized);
@@ -665,7 +656,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		checkPlaced(settled);
 	}
 
-	const valid: SchematicConnection[] = [];
+	// A skipped or invalid connection always has a diagnostic. Only a clean
+	// pass reaches net assignment, so no second connection array is needed.
 	for (let ci = 0; ci < connections.length; ci += 1) {
 		const cn = connections[ci]!;
 		if (poisoned.has(cn.from.componentId) || poisoned.has(cn.to.componentId)) continue;
@@ -699,19 +691,18 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			if (sw !== tw || w !== sw) {
 				fail(`Connection width ${w} is incompatible with ${sw}-bit source and ${tw}-bit target ports.`, cn.line, undefined, 'topology');
 			}
-			valid.push(cn);
 		} catch (error) {
 			reporter.report(error);
 		}
 	}
 	if (reporter.failed) return undefined;
-	if (valid.length > 0) {
-		assignNets(valid, reporter);
-		if (hasTrunk) resolveTrunks(valid, reporter);
+	if (connections.length > 0) {
+		assignNets(connections, reporter);
+		if (hasTrunk) resolveTrunks(connections, reporter);
 		if (reporter.failed) return undefined;
 	}
 	if (drafted.size > 0) {
-		const all = [...placements, ...draftPlacements(components, drafted, new Set(waiting.map((e) => e.component)), valid)];
+		const all = [...placements, ...draftPlacements(components, drafted, new Set(waiting.map((e) => e.component)), connections)];
 		if (waiting.length > 0) {
 			all.push(...resolvePlacements(components, waiting, limits.placementDepth, (e) => reporter.report(e), poisoned));
 			checkPlaced(waiting);
@@ -719,12 +710,12 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 		placements = all.sort((l, r) => l.line - r.line);
 	}
-	fitComponents(components, valid, (e) => reporter.report(e, 'geometry'));
+	fitComponents(components, connections, (e) => reporter.report(e, 'geometry'));
 	if (reporter.failed) return undefined;
 
 	const document: SchematicDocument = {
 		components,
-		connections: valid,
+		connections,
 		...(normalized.standard === 'ieee' ? {} : { standard: normalized.standard })
 	};
 	let geometry: ReturnType<typeof validateSchematicGeometry>;
