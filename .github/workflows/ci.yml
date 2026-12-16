@@ -23,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macos-latest uses the capacity-constrained Apple Silicon pool.
+        # Exercise macOS on Intel and ARM64 on Linux for both Node versions.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-26-intel, windows-latest]
         node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
