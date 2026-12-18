@@ -8,8 +8,10 @@ export const trackSpan = (tracks: number): number => Math.max(16_000, (tracks - 
 export const trackCoordinate = (index: number, tracks: number): number => (tracks <= 1 ? 0 : -trackSpan(tracks) / 2 + (index * trackSpan(tracks)) / (tracks - 1));
 const railAt = (rails: readonly number[] | undefined, index: number, tracks: number): number => (rails === undefined ? trackCoordinate(index, tracks) : toMilli(rails[index]!));
 
+const detailsOf = (c: QuantumGateComponent): string[] => [c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '');
+
 export function gateDimensions(c: QuantumGateComponent): { bodyWidth: number; bodyHeight: number; stubExtent: number } {
-	const details = [c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '');
+	const details = detailsOf(c);
 	let widest = details.length > 0 && c.kind === 'qgate' ? mathLabelTextWidthAt(c.label, 14) : 16;
 	for (const d of details) widest = Math.max(widest, mathLabelTextWidthAt(d, 10));
 	const bodyWidth = Math.max(50, Math.min(104, widest + 20));
@@ -51,7 +53,7 @@ const operator: KindDef<QuantumGateComponent> = {
 		return R(p, u(-half), u(-bodyHeight / 2), u(bodyWidth), u(bodyHeight), 3) + P(p, `M ${u(-stubExtent)} 0 H ${u(-half)} M ${u(half)} 0 H ${u(stubExtent)}`);
 	},
 	inner(c, palette) {
-		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind], ...[c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '')];
+		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind], ...detailsOf(c)];
 		const { bodyWidth } = gateDimensions(c);
 		const start = -((rows.length - 1) * 15) / 2 + 4;
 		return `<g ${colorAttributes(c.color, '', palette)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;

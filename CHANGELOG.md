@@ -4,8 +4,9 @@ All notable changes to `@schemd/core` are recorded here. Dates describe actual n
 
 ## [1.8.2] - 2026-12-18
 
-This patch reduces parsing, spatial-query and layout overhead without changing compiled SVG output,
-diagnostics, public exports or bundle-size ceilings.
+This patch reduces parsing, spatial-query and layout overhead and shrinks the unpacked npm
+package below `1.8.1` without changing compiled SVG output, diagnostics, public exports, types or
+bundle-size ceilings.
 
 ### Performance
 
@@ -18,6 +19,11 @@ diagnostics, public exports or bundle-size ceilings.
   to `'none'` and builds unwired pin obstacle bounds directly instead of calling `inflate(spanOf(...))`.
 - `src/compiler.ts` introduces `buildSourceMap` so `compileSchematic` skips the redundant
   `assertParsedSchematicDocument` check on the document it just parsed.
+- `src/symbols/quantum.ts` shares `detailsOf` between `gateDimensions` and `inner`.
+- `scripts/build.mjs` collapses all-type `import{type ...}` clauses, drops redundant parentheses in
+  `(typeof ...)[number]`, and writes `QUANTUM_GATE_KINDS` and `COMPONENT_KINDS` in `model.d.ts` as
+  verified variadic spreads of the already-exported tuples (1,150 B smaller declarations, verified
+  against the built `types.js` at build time).
 
 ### Verified
 
@@ -26,10 +32,10 @@ diagnostics, public exports or bundle-size ceilings.
   8.260 ms (16.9% faster), `maximum-512` 0.700 ms → 0.636 ms (9.1% faster), `dense-16x16`
   1.783 ms → 1.694 ms (5.0% faster) and `serpentine` 2.116 ms → 2.094 ms (1.1% faster);
   `simple-rc` (0.149 ms → 0.155 ms) and `bus-12` (0.453 ms → 0.457 ms) stayed flat.
-- Compiler bundle: 126,967 B minified, 43,001 B brotli-11 (7 B under budget), 49,081 B gzip
-  (71 B under budget). Package bundle: 135,800 B minified, 45,912 B brotli-11, 52,480 B gzip.
+- Compiler bundle: 126,924 B minified, 43,004 B brotli-11 (4 B under budget), 49,088 B gzip
+  (64 B under budget). Package bundle: 135,756 B minified, 45,894 B brotli-11, 52,488 B gzip.
   Schema entry: 9,759 B minified, 3,562 B brotli-11, 4,039 B gzip. Unpacked npm package:
-  241,021 B across 16 verified public entries.
+  239,827 B (697 B smaller than `1.8.1`'s 240,524 B) across 16 verified public entries.
 - All 1,288 tests pass across 40 suites with 100% statement, branch, function and line coverage;
   194/194 mutants killed; 8/8 Playwright visual tests passed; 20,000 contract-fuzz cases held;
   contract verified for `1.8.2` (`114 kinds, 14 vectors`, unchanged content fingerprint).
