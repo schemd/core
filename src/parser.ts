@@ -454,16 +454,17 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		fail(`Schematic source exceeds the ${fmtCount(limits.sourceCharacters)} character limit.`, undefined, undefined, 'limit');
 	}
 	const rawText = source.includes('\r') ? source.replace(/\r\n?/g, '\n') : source;
-	const rawLines = rawText.split('\n');
-
 	let expanded: ReturnType<typeof elaborate> | undefined;
-	if (rawText.includes('subcircuit') && rawLines.some((raw) => HEADER.test(raw.trim()))) {
-		const lines = rawLines.map((raw, i) => ({ text: raw.trim(), line: i + 1, indent: raw.length - raw.trimStart().length }));
-		try {
-			expanded = elaborate(lines, limits.sourceCharacters);
-		} catch (error) {
-			reporter.report(error);
-			return undefined;
+	if (rawText.includes('subcircuit')) {
+		const rawLines = rawText.split('\n');
+		if (rawLines.some((raw) => HEADER.test(raw.trim()))) {
+			const lines = rawLines.map((raw, i) => ({ text: raw.trim(), line: i + 1, indent: raw.length - raw.trimStart().length }));
+			try {
+				expanded = elaborate(lines, limits.sourceCharacters);
+			} catch (error) {
+				reporter.report(error);
+				return undefined;
+			}
 		}
 	}
 
@@ -478,25 +479,37 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	let hasTrunk = false;
 	let hasNested = false;
 
-	const total = declarations !== undefined ? declarations.length : rawLines.length;
-	for (let i = 0; i < total; i += 1) {
+	const rawLen = rawText.length;
+	let pos = 0;
+	let rawIdx = 0;
+	let declIdx = 0;
+	const makeLine = (raw: string, text: string, num: number): SourceLine => ({ text, line: num, indent: raw.indexOf(text) });
+	for (;;) {
 		let syntax: DeclarationSyntax | undefined;
-		let line: SourceLine;
+		let line: SourceLine | undefined;
+		let lineNum: number;
+		let rawLine = '';
+		let textLine = '';
 		let prefix = '';
 		let dx = 0;
 		let dy = 0;
 		if (declarations !== undefined) {
-			({ syntax, source: line, prefix, dx, dy } = declarations[i]!);
+			if (declIdx >= declarations.length) break;
+			({ syntax, source: line, prefix, dx, dy } = declarations[declIdx++]!);
+			lineNum = line.line;
 		} else {
-			const raw = rawLines[i]!;
-			const text = raw.trim();
-			if (text === '' || text.startsWith('//')) continue;
-			line = { text, line: i + 1, indent: raw === text ? 0 : raw.indexOf(text[0]!) };
-			syntax = scanDeclaration(text, !reporter.strict);
+			if (pos > rawLen) break;
+			const nl = rawText.indexOf('\n', pos);
+			rawLine = nl < 0 ? rawText.slice(pos) : rawText.slice(pos, nl);
+			pos = nl < 0 ? rawLen + 1 : nl + 1;
+			lineNum = ++rawIdx;
+			const trimmed = rawLine.trim();
+			if (trimmed === '' || trimmed.startsWith('//')) continue;
+			textLine = trimmed;
+			syntax = scanDeclaration(trimmed, !reporter.strict);
 		}
-		const lineNum = line.line;
 		if (syntax === undefined) {
-			reporter.err('Unrecognized schematic declaration.', lineNum, span(line, undefined));
+			reporter.err('Unrecognized schematic declaration.', lineNum, span((line ??= makeLine(rawLine, textLine, lineNum)), undefined));
 			continue;
 		}
 		if (syntax.form === 'connection') {
@@ -528,9 +541,9 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					hasTrunk = true;
 				}
 				connections.push(connection);
-				connMeta.push({ line, syn: syntax });
+				connMeta.push({ line: (line ??= makeLine(rawLine, textLine, lineNum)), syn: syntax });
 			} catch (error) {
-				reporter.report(error, undefined, span(line, syntax.tail, (s) => s.tail));
+				reporter.report(error, undefined, span((line ??= makeLine(rawLine, textLine, lineNum)), syntax.tail, (s) => s.tail));
 			}
 			continue;
 		}
@@ -540,7 +553,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		}
 		const id = prefix + syntax.id.text;
 		if (expanded?.instances.has(id)) {
-			reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(line, syntax.id));
+			reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span((line ??= makeLine(rawLine, textLine, lineNum)), syntax.id));
 			continue;
 		}
 		let component: SchematicComponent;
@@ -549,14 +562,14 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const kind = KINDS[rawKind] !== undefined ? rawKind : rawKind.toLowerCase();
 			const def = KINDS[kind];
 			if (def === undefined) {
-				fail(`Unsupported component kind ${rawKind}.`, lineNum, span(line, syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
+				fail(`Unsupported component kind ${rawKind}.`, lineNum, span((line ??= makeLine(rawLine, textLine, lineNum)), syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).kind), 'reference');
 			}
 			const x = syntax.form === 'absolute' ? coord(syntax.x.text, dx) : 0;
 			const y = syntax.form === 'absolute' ? coord(syntax.y.text, dy) : 0;
 			const label = syntax.label?.text ?? '';
 			const tailRaw = syntax.tail.text;
-			const uml = isUmlKind(kind);
 			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
+			const uml = isUmlKind(kind);
 			const ck = kind !== 'ic' && !uml ? `${kind}\0${useIec ? '1' : ''}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
 			if (hit !== undefined) {
@@ -586,11 +599,11 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			if (uml || kind === 'ic' || ('fit' in component && component.fit === 'wires')) hasNested = true;
 		} catch (error) {
 			poisoned.add(id);
-			reporter.report(error, 'option', span(line, syntax.tail, (s) => s.tail));
+			reporter.report(error, 'option', span((line ??= makeLine(rawLine, textLine, lineNum)), syntax.tail, (s) => s.tail));
 			continue;
 		}
 		if (byId.has(id)) {
-			reporter.err(`Duplicate component ID ${id}.`, lineNum, span(line, syntax.id, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).id), 'reference');
+			reporter.err(`Duplicate component ID ${id}.`, lineNum, span((line ??= makeLine(rawLine, textLine, lineNum)), syntax.id, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' }>).id), 'reference');
 			continue;
 		}
 		byId.set(id, component);
@@ -622,7 +635,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				poisoned.add(id);
 				continue;
 			}
-			pending.push({ component, relations, spans: syntax.references.map((r) => span(line, r)) });
+			const ln = (line ??= makeLine(rawLine, textLine, lineNum));
+			pending.push({ component, relations, spans: syntax.references.map((r) => span(ln, r)) });
 		}
 	}
 	if (components.length === 0 && !reporter.failed) {

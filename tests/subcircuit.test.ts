@@ -255,4 +255,9 @@ describe('diagnostics', () => {
 			'Line 2: Expanding subcircuits produces more than the 4,000 character source limit; place fewer instances, or raise limits.sourceCharacters.'
 		);
 	});
+
+	test('ignores the word subcircuit when no header is declared', () => {
+		const doc = parseSchematic('// mentions subcircuit in a comment\nresistor:R1 "subcircuit" at (100, 100) #amber', FENCE);
+		expect(doc.components).toHaveLength(1);
+	});
 });

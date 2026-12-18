@@ -131,7 +131,7 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.8/over
 
 ## Compatibility
 
-Version 1.8.1 preserves the 1.8.0 API and all 16 public entry points.
+Version 1.8.2 preserves the 1.8.1 API and all 16 public entry points.
 
 ### Migrating from 0.8 to 1.0
 

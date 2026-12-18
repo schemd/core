@@ -79,7 +79,6 @@ function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, ca
 }
 
 const CELL = 128_000;
-const CELL_OFFSET = 16_384;
 
 export class Buckets<T> {
 	private readonly cells = new Map<number, number[]>();
@@ -96,7 +95,7 @@ export class Buckets<T> {
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
 		for (let x = Math.floor(rect.minX / CELL); x <= x1; x += 1) {
-			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
+			const base = (x + 16_384) * 32_768 + 16_384;
 			for (let y = y0; y <= y1; y += 1) append(this.cells, base + y, id);
 		}
 	}
@@ -109,6 +108,14 @@ export class Buckets<T> {
 		const x1 = Math.floor(rect.maxX / CELL);
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
+		const out = this.out;
+		if (x0 === x1 && y0 === y1) {
+			const b = this.cells.get((x0 + 16_384) * 32_768 + 16_384 + y0);
+			const n = b === undefined ? 0 : b.length;
+			out.length = n;
+			for (let i = 0; i < n; i += 1) out[i] = items[b![i]!]!;
+			return out;
+		}
 		if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 >= len) return items;
 		const ep = ++this.epoch;
 		const stamps = this.stamps;
@@ -117,7 +124,7 @@ export class Buckets<T> {
 		let prev = -1;
 		let unsorted = false;
 		for (let x = x0; x <= x1; x += 1) {
-			const base = (x + CELL_OFFSET) * 32_768 + CELL_OFFSET;
+			const base = (x + 16_384) * 32_768 + 16_384;
 			for (let y = y0; y <= y1; y += 1) {
 				const b = this.cells.get(base + y);
 				if (b === undefined) continue;
@@ -132,7 +139,6 @@ export class Buckets<T> {
 			}
 		}
 		if (ordered && unsorted) ids.sort((a, b) => a - b);
-		const out = this.out;
 		out.length = ids.length;
 		for (let i = 0; i < ids.length; i += 1) out[i] = items[ids[i]!]!;
 		return out;

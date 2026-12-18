@@ -84,8 +84,7 @@ export interface SchematicCompilation {
  * @param document - Immutable document returned by the parser.
  * @returns Source-ordered node and wire declaration sites.
  */
-export function schematicSourceMap(document: SchematicDocument): SchematicSourceMap {
-	assertParsedSchematicDocument(document);
+function buildSourceMap(document: SchematicDocument): SchematicSourceMap {
 	return {
 		nodes: document.components.map((c) => ({ id: c.id, line: c.line })),
 		wires: document.connections.map((c) => ({
@@ -95,6 +94,11 @@ export function schematicSourceMap(document: SchematicDocument): SchematicSource
 			...(c.netId === undefined ? {} : { netId: c.netId })
 		}))
 	};
+}
+
+export function schematicSourceMap(document: SchematicDocument): SchematicSourceMap {
+	assertParsedSchematicDocument(document);
+	return buildSourceMap(document);
 }
 
 /** Compile a schematic and optionally serialize its SVG. */
@@ -134,7 +138,7 @@ export function compileSchematic(source: string, options: CompileSchematicOption
 			connections: document.connections.length,
 			svgBytes: byteLength
 		},
-		sourceMap: schematicSourceMap(document),
+		sourceMap: buildSourceMap(document),
 		placements: evidence.placements,
 		routing: evidence.routing
 	};
