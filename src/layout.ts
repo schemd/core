@@ -465,7 +465,7 @@ export function routeSchematicConnections(
 			const key = `${c.id}.${local.id}`;
 			if (wired.has(key)) continue;
 			const pt = placedPort(c, local).point;
-			const rect = inflate(spanOf(pt, pt), 1);
+			const rect = { minX: pt.x - 1, minY: pt.y - 1, maxX: pt.x + 1, maxY: pt.y + 1 };
 			obstacles.push({ owner: i, kind: 'label', rect });
 			occupied.add({ owner: c.id, rect, pin: key, point: pt }, rect);
 		}
@@ -915,7 +915,10 @@ function separationAdvice(m: IRect, f: IRect, origin: SchematicComponent): strin
 
 export const SCHEMATIC_SHEET_MARGIN = 24;
 
-const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number): boolean => {
+const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number, defaultLabels: SchematicLabelMode): boolean => {
+	if (c.kind === 'junction' && (c.labels ?? defaultLabels) === 'none') {
+		return r.minX >= x0 && r.maxX <= x1 && r.minY >= y0 && r.maxY <= y1;
+	}
 	const maxText = Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
 	return c.kind !== 'junction' && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
 };
@@ -925,7 +928,7 @@ function measureSheet(document: SchematicDocument, routes: readonly RoutedConnec
 	for (const r of rects) includeRect(box, r);
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
-		if (insideBox(c, rects[i]!, box.minX, box.minY, box.maxX, box.maxY)) continue;
+		if (insideBox(c, rects[i]!, box.minX, box.minY, box.maxX, box.maxY, defaultLabels)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
 		includeRect(box, ext);
 	}
@@ -1014,7 +1017,7 @@ export function validateSchematicGeometry(
 	const height = toMilli(bounds.height);
 	for (let i = 0; i < n; i += 1) {
 		const c = comps[i]!;
-		if (insideBox(c, rects[i]!, 0, 0, width, height)) continue;
+		if (insideBox(c, rects[i]!, 0, 0, width, height, defaultLabels)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
 		if (ext.minX >= 0 && ext.minY >= 0 && ext.maxX <= width && ext.maxY <= height) continue;
 		const x = toMilli(c.x);

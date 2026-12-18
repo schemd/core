@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, normalizePath } from 'vite';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,9 +77,36 @@ const compactDts = (src) =>
 						.replace(/\bfrom $/g, 'from')
 						.replace(/;}/g, '}')
 						.replace(/export\{\};?/g, '')
+						.replace(/import\{([^}]+)\}(?=from)/g, (all, specifiers) => {
+							const parts = specifiers.split(',');
+							return parts.every((s) => s.startsWith('type '))
+								? `import type{${parts.map((s) => s.slice(5)).join(',')}}`
+								: all;
+						})
+						.replace(/\(typeof ([A-Z_]+)\)\[number\]/g, 'typeof $1[number]')
 		)
 		.join('')
 		.trim();
+
+const typesMod = await import(pathToFileURL(join(distDir, 'types.js')).href);
+const modelTupleRefs = [
+	['QUANTUM_GATE_KINDS', ['hadamard', 'cnot', 'qgate', ...typesMod.NAMED_QUANTUM_GATE_KINDS], 'readonly["hadamard","cnot","qgate",...typeof NAMED_QUANTUM_GATE_KINDS]'],
+	[
+		'COMPONENT_KINDS',
+		[
+			...typesMod.PASSIVE_KINDS,
+			...typesMod.ANALOG_KINDS,
+			...typesMod.ELECTRICAL_COMPONENT_KINDS,
+			...typesMod.CLASSICAL_GATE_KINDS,
+			...typesMod.DIGITAL_COMPONENT_KINDS,
+			...typesMod.QUANTUM_GATE_KINDS,
+			...typesMod.QUANTUM_SPECIAL_KINDS,
+			...typesMod.UML_COMPONENT_KINDS,
+			'ic'
+		],
+		'readonly[...typeof PASSIVE_KINDS,...typeof ANALOG_KINDS,...typeof ELECTRICAL_COMPONENT_KINDS,...typeof CLASSICAL_GATE_KINDS,...typeof DIGITAL_COMPONENT_KINDS,...typeof QUANTUM_GATE_KINDS,...typeof QUANTUM_SPECIAL_KINDS,...typeof UML_COMPONENT_KINDS,"ic"]'
+	]
+];
 
 while (queue.length > 0) {
 	const file = queue.pop();
@@ -90,7 +117,17 @@ while (queue.length > 0) {
 		const target = resolve(dirname(file), m[1].replace(/\.js$/, '.d.ts'));
 		if (!keepDts.has(target)) queue.push(target);
 	}
-	writeFileSync(file, compactDts(raw));
+	let out = compactDts(raw);
+	if (basename(file) === 'model.d.ts') {
+		for (const [name, expected, tupleType] of modelTupleRefs) {
+			const actual = JSON.stringify(typesMod[name]);
+			if (actual !== JSON.stringify(expected)) throw new Error(`${name} tuple mismatch in build.mjs`);
+			const literal = `export const ${name}:readonly[${expected.map((s) => JSON.stringify(s)).join(',')}]`;
+			if (!out.includes(literal)) throw new Error(`Expected literal tuple for ${name} not found in model.d.ts`);
+			out = out.replace(literal, `export const ${name}:${tupleType}`);
+		}
+	}
+	writeFileSync(file, out);
 }
 const prune = (dir) => {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
