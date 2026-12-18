@@ -58,8 +58,8 @@ const mutants = [
 	{
 		name: "non-SVG compilation validates renderer options",
 		file: "src/compiler.ts",
-		from: "\t\tnormalizeRenderOptions(settled);",
-		to: "",
+		from: "normalizeRenderOptions(settled);",
+		to: "normalizeRenderOptions({ title: settled.title });",
 		tests: ["tests/compiler.test.ts"]
 	},
 	{

@@ -133,8 +133,10 @@ const BUDGETS = [
 		 * `text-anchor` attributes, and self-contained presentation-attribute
 		 * `palette` (`'light' | 'dark' | Record<string, string>`).
 		 */
-		maxGzipBytes: 48 * 1024,
-		maxBrotliBytes: 42 * 1024
+		// Five optional styles and spatial label placement add ~1.9 KiB gzip.
+		// The npm package has an independent unpacked-size gate.
+		maxGzipBytes: 50 * 1024,
+		maxBrotliBytes: 44 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -157,8 +159,8 @@ const BUDGETS = [
 		   `SCHEMATIC_STANDARDS` and `SCHEMATIC_PALETTES`, order-independent fence
 		   attributes, full-mode palette color recovery in `decompile.ts`, and
 		   complete self-intersection checking in `route.ts`. */
-		maxGzipBytes: 51.5 * 1024,
-		maxBrotliBytes: 45 * 1024
+		maxGzipBytes: 53.5 * 1024,
+		maxBrotliBytes: 47 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

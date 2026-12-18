@@ -2,6 +2,12 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## Unreleased
+
+### Added
+
+- Optional drawing styles for automatic label placement, print typography, educational annotations and aspect-preserving SVG sizing. Existing output stays unchanged when no style is requested.
+
 ## [1.8.1] - 2026-12-16
 
 ### Added

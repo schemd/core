@@ -1,3 +1,4 @@
+import { planDrawing } from './drawing.js';
 /** One-pass compiler facade for hosts that do not need the parser and renderer separately. */
 import { epKey } from './geom.js';
 import type { SchematicRoutingReport } from './layout.js';
@@ -6,7 +7,7 @@ import { assertParsedSchematicDocument, parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
 import { normalizeRenderOptions } from './render-options.js';
 import { renderSchematicSized, type RenderedSchematic } from './renderer.js';
-import { parsedSchematicEvidence } from './route-cache.js';
+import { parsedSchematicEvidence, parsedSchematicGeometry } from './route-cache.js';
 import type { CompileSchematicOptions, RenderSchematicOptions, SchematicDocument, SchematicSheet } from './types.js';
 
 /** Small, allocation-bounded compilation counters. */
@@ -118,8 +119,9 @@ export function compileSchematic(source: string, options: CompileSchematicOption
 	let output: RenderedSchematic;
 	if (render === false) {
 		// Validate the same output options even when no bytes are written.
-		normalizeRenderOptions(settled);
-		output = { svg: '', byteLength: 0, sheet: evidence.sheet! };
+		const { drawing, bounds, labels } = normalizeRenderOptions(settled);
+		const sheet = drawing ? planDrawing(document, parsedSchematicGeometry(document, bounds, labels)!.routes, evidence.sheet!, bounds !== 'auto', labels, drawing).sheet : evidence.sheet!;
+		output = { svg: '', byteLength: 0, sheet };
 	} else {
 		output = renderSchematicSized(document, settled);
 	}

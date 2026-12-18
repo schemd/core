@@ -653,6 +653,8 @@ export type SchematicSignalMarker = (typeof SCHEMATIC_SIGNAL_MARKERS)[number];
 
 /** Per-render options extending the fence's intrinsic layout contract. */
 export interface RenderSchematicOptions extends SchematicFence {
+	/** Opt in to automatic label placement and a drawing style. */
+	drawing?: SchematicDrawing;
 	/** Caller-controlled, sanitized prefix preventing duplicate SVG definition IDs. */
 	idPrefix?: string;
 	/** Markup and interaction budget for the generated SVG. */
@@ -740,4 +742,17 @@ export interface SchematicSourceDiagnostic {
 	readonly endColumn?: number;
 	/** Every diagnostic the compiler reports is an error. */
 	readonly severity: 'error';
+}
+
+/** Built-in drawing styles, independent of the drafting standard. */
+export const SCHEMATIC_DRAWING_PRESETS = /* @__PURE__ */ w('technical publication monochrome educational presentation');
+export interface SchematicDrawing {
+	preset?: (typeof SCHEMATIC_DRAWING_PRESETS)[number];
+	font?: 'serif' | 'sans-serif' | 'monospace';
+	/** Value size in sheet units, from 10 to 22. */
+	fontSize?: number;
+	/** Component stroke, from 0.5 to 4. */
+	strokeWidth?: number;
+	/** Intrinsic SVG width in pixels, from 1 to 16384. Aspect ratio is preserved. */
+	width?: number;
 }

@@ -149,3 +149,17 @@ Upgrading across 0.4 as well? See [migration](https://schemd.johnowolabiidogun.d
 
 [Contributing](./CONTRIBUTING.md) · [Support](./SUPPORT.md) · [Security](./SECURITY.md) ·
 [Code of Conduct](./CODE_OF_CONDUCT.md) · [Maintainers](./MAINTAINERS.md)
+
+## Drawing styles
+
+Pass `drawing: { preset: 'publication', width: 1200 }` to `compileSchematic` or
+`renderSchematic`. Choose `technical` (the default inside `drawing`), `publication`,
+`monochrome`, `educational` or `presentation`. Override `font` (serif, sans-serif
+or monospace), `fontSize` (10–22) or `strokeWidth` (0.5–4). Width in pixels
+(1–16384) preserves the sheet's aspect ratio. Omit `drawing` for classic SVG.
+
+Styles keep routes and ports fixed and reserve explicit `label-pos` choices
+first. Automatic labels prefer the outside of the circuit, then the side
+with fewest collisions. Dense drawings can still need manual placement.
+Use auto bounds to grow the sheet for larger lettering. Educational mode
+adds unobstructed pin names for components with up to four terminals.

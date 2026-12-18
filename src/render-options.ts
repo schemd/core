@@ -1,3 +1,4 @@
+import { normalizeDrawing } from './drawing.js';
 import { fail, normalizeSchematicFence, type SchematicResolvedLimits } from './limits.js';
 import { parseSchematicColor } from './syntax.js';
 import {
@@ -24,6 +25,7 @@ const BUILTIN_PALETTES: Readonly<Record<SchematicPalettePreset, Readonly<Record<
 };
 
 interface NormalizedRenderOptions {
+	drawing: ReturnType<typeof normalizeDrawing> | undefined;
 	bounds: SchematicBounds | 'auto';
 	title: string;
 	labels: SchematicLabelMode;
@@ -88,6 +90,7 @@ export function normalizeRenderOptions(value: unknown): NormalizedRenderOptions 
 	}
 	return {
 		...base,
+		drawing: c.drawing === undefined ? undefined : normalizeDrawing(c.drawing as import('./types.js').SchematicDrawing),
 		idPrefix,
 		mode: (mode ?? 'default') as SchemdOutputMode,
 		semanticHookMask: mask,
