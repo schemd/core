@@ -369,7 +369,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 			if (symbolId === undefined) {
 				symbolId = `${safePrefix}-symbol-${key}`;
 				reusableSymbols.set(key, symbolId);
-				symDefs += `<g id="${symbolId}">${chk(def.draw(c, vecPaint, ndPaint))}</g>`;
+				symDefs += `<g id="${symbolId}">${chk(def.draw(c, vecPaint, ndPaint, !!drawing))}</g>`;
 			}
 		}
 		const id = c.id;
@@ -396,7 +396,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		let vector: string;
 		if (symbolId === undefined) {
-			vector = `<g${vecIdAttr} class="schematic-component-vector"${vecTrans}>${chk(def.draw(c, colorAttributes(c.color, '', pal), colorAttributes(c.color, 'schematic-node-fill', pal)))}</g>`;
+			vector = `<g${vecIdAttr} class="schematic-component-vector"${vecTrans}>${chk(def.draw(c, colorAttributes(c.color, '', pal), colorAttributes(c.color, 'schematic-node-fill', pal), !!drawing))}</g>`;
 		} else {
 			if (c.color !== lastCol) {
 				lastCol = c.color;
@@ -430,11 +430,12 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	}
 	const defs = `${embeddedDefs}${markerDefs}${symDefs}`;
 	const rootColor = pal?.ink === undefined ? '' : ` color="${escapeXml(pal.ink)}"`;
+	const surfaceOrigin = drawing ? `${origin} stroke="none"` : origin;
 	const bgSurface =
 		pal?.surface !== undefined
-			? `<rect${origin} width="100%" height="100%" fill="${escapeXml(pal.surface)}" />`
+			? `<rect${surfaceOrigin} width="100%" height="100%" fill="${escapeXml(pal.surface)}" />`
 			: styles
-				? `<rect class="schematic-surface"${origin} width="100%" height="100%" />`
+				? `<rect class="schematic-surface"${surfaceOrigin} width="100%" height="100%" />`
 				: '';
 	const gridRect = styles ? `<rect class="schematic-grid"${origin} width="100%" height="100%" fill="url(#${gridId})" />` : '';
 	const width = drawing?.width ?? (drawing?.preset === 'presentation' ? Math.ceil(sheet.width * 1.25) : sheet.width);

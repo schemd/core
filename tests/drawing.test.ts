@@ -79,3 +79,15 @@ it('leaves class compartments to their own renderer', () => {
 	expect(svg).toContain('schematic-uml');
 	expect(svg).not.toContain('schematic-annotations');
 });
+
+it('gives fixed symbols a wider body inside the same terminal span and exports borderless paper', () => {
+	const circuit = `source:B1 at (80, 180) #blue [type=battery orientation=down]
+resistor:R1 "100" at (180, 80) #amber
+resistor:R2 "200" at (380, 80) #amber [standard=iec]`;
+	const styled = compile(circuit, { ...base, drawing: {} });
+	expect(styled.document).toEqual(compile(circuit, base).document);
+	expect(styled.svg).toContain('M -42 0 H -6 M -6 -12 V 12 M 6 -24 V 24 M 6 0 H 42');
+	expect(styled.svg).toContain('M -42 0 H -35');
+	expect(styled.svg).toContain('M -42 0 H -32');
+	expect(styled.svg).toContain('stroke="none" width="100%" height="100%"');
+});

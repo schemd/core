@@ -34,7 +34,7 @@ export interface KindDef<C extends SchematicComponent = SchematicComponent> {
 	readonly extents: (component: C) => readonly [number, number];
 	readonly ports: (component: C) => readonly LocalPort[];
 	readonly resolve: (component: C, name: string) => LocalPort | undefined;
-	readonly draw: (component: C, paint: string, nodePaint: string) => string;
+	readonly draw: (component: C, paint: string, nodePaint: string, styled?: boolean) => string;
 	readonly inner?: (component: C, palette?: Readonly<Record<string, string>>) => string;
 	readonly symbol?: (component: C) => string | undefined;
 }

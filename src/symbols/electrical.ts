@@ -105,10 +105,14 @@ const passive: KindDef<PassiveComponent> = {
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
-	draw(c, p) {
+	draw(c, p, _node, styled) {
 		const v = c.passiveType ?? 'fixed';
 		if (c.kind === 'resistor') {
 			const iec = c.standard === 'iec';
+			// Use more of the existing lead span without moving either pin.
+			if (styled && v === 'fixed') return iec
+				? P(p, 'M -42 0 H -32 M 32 0 H 42') + R(p, -32, -11, 64, 22)
+				: P(p, 'M -42 0 H -35 L -28 -13 -14 13 0 -13 14 13 28 -13 35 0 H 42');
 			const base = iec
 				? P(p, 'M -42 0 H -26 M 26 0 H 42') + R(p, -26, -10, 52, 20)
 				: P(p, 'M -42 0 H -26 L -20 -12 L -10 12 L 0 -12 L 10 12 L 20 -12 L 26 0 H 42');
@@ -298,13 +302,14 @@ const electrical: KindDef<ElectricalComponent> = {
 		if (c.kind === 'amplifier') return name === 'in' ? pts[0] : undefined;
 		return undefined;
 	},
-	draw(c, p, np) {
+	draw(c, p, np, styled) {
 		const v = c.variant ?? '';
 		switch (c.kind) {
 			case 'junction': return C(np, 0, 0, 4);
 			case 'testpoint': return C(p, 0, 0, 9) + C(np, 0, 0, 2);
 			case 'connector': return P(p, 'M -32 0 H -9 M 9 0 H 32') + C(p, 0, 0, 9);
 			case 'source': {
+				if (v === 'battery' && styled) return P(p, 'M -42 0 H -6 M -6 -12 V 12 M 6 -24 V 24 M 6 0 H 42');
 				if (v === 'battery') return P(p, 'M -42 0 H -8 M -8 -10 V 10 M 8 -16 V 16 M 8 0 H 42');
 				const dep = isDep(v);
 				const glyph = v.endsWith('ac')
