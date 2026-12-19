@@ -133,8 +133,14 @@ const BUDGETS = [
 		 * `text-anchor` attributes, and self-contained presentation-attribute
 		 * `palette` (`'light' | 'dark' | Record<string, string>`).
 		 */
-		maxGzipBytes: 48 * 1024,
-		maxBrotliBytes: 42 * 1024
+		/*
+		 * 48.5 KiB from 48, and 42.5 KiB brotli-11 from 42, for 1.9.0 IEC fixed
+		 * inductors (#36) and two-winding transformers (#37): compiler bundle moved
+		 * from 49,088 B to 49,487 B gzip (+399 B) and 43,004 B to 43,265 B brotli-11
+		 * (+261 B) against 1.8.2.
+		 */
+		maxGzipBytes: 48.5 * 1024,
+		maxBrotliBytes: 42.5 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -157,8 +163,12 @@ const BUDGETS = [
 		   `SCHEMATIC_STANDARDS` and `SCHEMATIC_PALETTES`, order-independent fence
 		   attributes, full-mode palette color recovery in `decompile.ts`, and
 		   complete self-intersection checking in `route.ts`. */
-		maxGzipBytes: 51.5 * 1024,
-		maxBrotliBytes: 45 * 1024
+		/* 52 KiB and 45.5 KiB brotli-11 for 1.9.0 IEC fixed inductors (#36) and
+		   two-winding transformers (#37) plus `TRANSFORMER_CORES` and
+		   `TRANSFORMER_DOTS` exported from the package entry (52,488 B to 52,923 B
+		   gzip, 45,894 B to 46,273 B brotli-11 against 1.8.2). */
+		maxGzipBytes: 52 * 1024,
+		maxBrotliBytes: 45.5 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

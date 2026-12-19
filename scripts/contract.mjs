@@ -123,6 +123,8 @@ function connectivity(document) {
 			if (option.name === 'style') node.style = component.groundStyle ?? option.default;
 			if (option.name === 'control') node.control = component.controlType ?? option.default;
 			if (option.name === 'standard') node.standard = component.standard ?? option.default;
+			if (option.name === 'core') node.core = component.core ?? option.default;
+			if (option.name === 'dots') node.dots = component.dots ?? option.default;
 		}
 		nodes.set(id, node);
 		for (const port of [...ports, ...extra]) open.add(id + '.' + port);

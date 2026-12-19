@@ -2,6 +2,63 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [1.9.0] - Unreleased
+
+This minor release adds IEC 60617-04-03-01 fixed inductors ([#36](https://github.com/schemd/core/issues/36))
+and an isolated four-terminal `transformer` component ([#37](https://github.com/schemd/core/issues/37)).
+
+### Added
+
+- Fixed `inductor` components now accept `standard=ieee|iec` (`inductor-iec` symbol id). Under
+  `standard="iec"`, fixed inductors draw the IEC 60617-04-03-01 solid filled rectangle
+  (`52 x 16` inside the existing `[42_000, 18_000]` extents) with unchanged `in`/`out` leads at
+  `±42` across all four orientations.
+- Sheet-level `standard="iec"` now propagates to fixed inductors only; explicit `standard=iec` on
+  `inductor [type=coupled]` or `inductor [type=transformer]` is rejected with an `option` error
+  (`Option standard=iec is not supported for inductor type <type>; allowed values: ieee.`), while
+  `standard=ieee` remains accepted.
+- `SchematicEnumOption` in `@schemd/core/schema` adds optional `valuesByType`, matching
+  `defaultsByType` on numeric options, and `describeComponentPorts` enforces per-variant allowed
+  values generically.
+- New `transformer` component kind (115 total kinds) with `TRANSFORMER_CORES` (`'iron'`, `'air'`,
+  default `'iron'`), `TRANSFORMER_DOTS` (`'none'`, `'same'`, `'opposite'`, default `'none'`),
+  `TransformerComponent`, and four canonical terminals: `primary-in`, `primary-out`,
+  `secondary-in`, and `secondary-out`. Primary and secondary windings have no internal conductive
+  path in `buildNetlist`, and legacy `in`/`out`/`tap` aliases are rejected.
+- Formatter support preserves explicit `standard=ieee` overrides on fixed inductors under an IEC
+  fence, omits spurious `standard=ieee` on `coupled`/`transformer` inductors, and omits default
+  `core=iron`/`dots=none` on `transformer`.
+- Portable contract (`schemd-contract.json`) updated to 115 kinds and 19 vectors, adding
+  `mixed-standard-inductors`, `inductor-coupled-iec-rejected`, `transformer-isolated-windings`,
+  `transformer-open-secondary`, and `transformer-legacy-port-rejected`.
+
+### Changed
+
+- **SVG output under `standard="iec"`:** existing documents that declare `standard="iec"` on the
+  fence and contain fixed `inductor` components now render the solid rectangular IEC symbol instead
+  of IEEE coils (no change to `standard="ieee"` sheets, non-fixed inductors, or `corpus` baseline
+  documents).
+- Legacy two-terminal `inductor [type=coupled]` and `inductor [type=transformer]` remain unchanged
+  for backwards compatibility. The new `transformer` kind covers two-winding transformers only (no
+  center taps or tertiary windings in this release).
+- Bundle-size ceilings raised by 0.5 KiB gzip and 0.5 KiB brotli-11 on the compiler bundle
+  (`48.5 KiB` gz / `42.5 KiB` br-11) and package bundle (`52 KiB` gz / `45.5 KiB` br-11); schema
+  entry ceilings stay unchanged (`4.5 KiB` gz / `4 KiB` br-11).
+
+### Verified
+
+- Compiler bundle: 128,052 B minified, 43,265 B brotli-11 (+261 B vs `1.8.2`), 49,487 B gzip
+  (+399 B vs `1.8.2`, 177 B under the 49,664 B budget). Package bundle: 136,944 B minified,
+  46,273 B brotli-11 (+379 B vs `1.8.2`), 52,923 B gzip (+435 B vs `1.8.2`, 325 B under the
+  53,248 B budget). Schema entry: 10,262 B minified, 3,732 B brotli-11, 4,216 B gzip (392 B under
+  the 4,608 B budget). Unpacked npm package: 242,484 B (+2,657 B vs `1.8.2`'s 239,827 B,
+  64,716 B below limit) across 16 verified public entries.
+- All 1,299 tests pass across 41 suites with 100% statement, branch, function and line coverage;
+  202/202 mutants killed; 9/9 Playwright visual tests passed; 271/271 corpus documents match
+  baseline; 20,000 contract-fuzz cases held (3,073 compiled, 16,927 rejected); contract verified
+  for `1.9.0` (`115 kinds, 19 vectors`,
+  `2c20018d01192b694062212484c373e71bc63ae4ba680ff66a39339dc63d0b9b`).
+
 ## [1.8.2] - 2026-12-18
 
 This patch reduces parsing, spatial-query and layout overhead and shrinks the unpacked npm

@@ -1211,11 +1211,67 @@ const mutants = [
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
-		name: "sheet-level standard=iec propagates to resistors and logic gates",
+		name: "sheet-level standard=iec propagates to resistors, fixed inductors, and logic gates",
 		file: "src/parser.ts",
-		from: "const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));",
+		from: "const useIec = normalized.standard === 'iec' && (kind === 'resistor' || kind === 'inductor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));",
 		to: "const useIec = false;",
-		tests: ["tests/v17-features.test.ts"]
+		tests: ["tests/v17-features.test.ts", "tests/v19-features.test.ts"]
+	},
+	{
+		name: "IEC fixed inductors draw a solid filled rectangle instead of IEEE coils",
+		file: "src/symbols/electrical.ts",
+		from: "\t\tif (c.standard === 'iec') {\n\t\t\treturn P(p, 'M -42 0 H -26 M 26 0 H 42') + R(np, -26, -8, 52, 16);\n\t\t}",
+		to: "\t\tif (false && c.standard === 'iec') {\n\t\t\treturn P(p, 'M -42 0 H -26 M 26 0 H 42') + R(np, -26, -8, 52, 16);\n\t\t}",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "coupled and transformer inductors reject explicit standard=iec",
+		file: "src/symbols/electrical.ts",
+		from: "if (k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {",
+		to: "if (false && k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "sheet-level standard=iec skips non-fixed inductors",
+		file: "src/parser.ts",
+		from: "useIec && !attrs.has('standard') && (kind !== 'inductor' || (attrs.get('type') ?? 'fixed') === 'fixed')",
+		to: "useIec && !attrs.has('standard')",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "formatter preserves standard=ieee on fixed inductors under an IEC fence",
+		file: "src/format.ts",
+		from: "if (k === 'resistor' || (k === 'inductor' && (passive.passiveType ?? 'fixed') === 'fixed')) {",
+		to: "if (k === 'resistor') {",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "schema enforces valuesByType on enum options such as inductor standard",
+		file: "src/schema.ts",
+		from: "const allowed = opt.valuesByType?.[chosenType] ?? opt.values;",
+		to: "const allowed = opt.values;",
+		tests: ["tests/schema.test.ts"]
+	},
+	{
+		name: "transformer omits iron core bars when core=air",
+		file: "src/symbols/electrical.ts",
+		from: "const core = c.core === 'iron' ? P(p, 'M -2 -22 V 22 M 2 -22 V 22') : '';",
+		to: "const core = P(p, 'M -2 -22 V 22 M 2 -22 V 22');",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "transformer distinguishes same and opposite polarity dot placement",
+		file: "src/symbols/electrical.ts",
+		from: "const dots = c.dots === 'none' ? '' : C(np, -20, -24, 3) + C(np, 20, c.dots === 'same' ? -24 : 24, 3);",
+		to: "const dots = c.dots === 'none' ? '' : C(np, -20, -24, 3) + C(np, 20, -24, 3);",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "transformer keeps primary and secondary terminals distinct",
+		file: "src/symbols/electrical.ts",
+		from: "port('secondary-in', 42, -18, 1, 0),",
+		to: "port('primary-in', 42, -18, 1, 0),",
+		tests: ["tests/v19-features.test.ts"]
 	},
 	{
 		name: "spst-closed renders a distinct closed-switch glyph",

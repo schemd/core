@@ -217,3 +217,58 @@ test('standalone default-mode palette export paints every internal text marking 
 	expect(textStyles.find((t) => t.text === 'V')?.fill).toBe('rgb(242, 181, 88)');
 	expect(textStyles.find((t) => t.text === 'MUX')?.fill).toBe('rgb(87, 215, 196)');
 });
+
+test('IEC inductors and two-winding transformers render crisply in embedded-css and dark palette modes', async ({ page }) => {
+	const src = [
+		'resistor:R1 "1 k\\Omega" at (100, 120) #amber [standard=iec]',
+		'inductor:L1 "10 mH" at (280, 120) #purple [standard=iec]',
+		'inductor:L2 "22 mH" at (460, 120) #purple [standard=iec]',
+		'transformer:T1 "10:1" at (140, 260) #blue [dots=same]',
+		'transformer:T2 "1:1" at (320, 260) #emerald [core=air dots=opposite]',
+		'transformer:T3 "2:1" at (500, 260) #purple'
+	].join('\n');
+	for (const opts of [
+		{ mode: 'embedded-css' as const, idPrefix: 'v19-css' },
+		{ mode: 'default' as const, standalone: true, palette: 'dark' as const, idPrefix: 'v19-dark' }
+	]) {
+		const { svg } = compileSchematic(src, { title: 'Inductors and transformers', ...opts });
+		await page.setContent(`<!doctype html><body>${svg}</body>`);
+		const rects = await page.locator('svg defs rect, svg > g rect').evaluateAll((els) =>
+			els
+				.filter((el) => el.getAttribute('width') === '52')
+				.map((el) => ({
+					w: Number(el.getAttribute('width')),
+					h: Number(el.getAttribute('height')),
+					fill: getComputedStyle(el).fill
+				}))
+		);
+		const iecInductorRect = rects.find((r) => r.h === 16);
+		expect(iecInductorRect, opts.idPrefix).toBeDefined();
+		expect(iecInductorRect!.fill, opts.idPrefix).not.toBe('none');
+		expect(iecInductorRect!.fill, opts.idPrefix).not.toBe('rgba(0, 0, 0, 0)');
+
+		const dots = await page.locator('svg circle[r="3"]').evaluateAll((els) =>
+			els.map((el) => ({ cx: el.getAttribute('cx'), cy: el.getAttribute('cy'), fill: getComputedStyle(el).fill }))
+		);
+		expect(dots, opts.idPrefix).toHaveLength(4);
+		for (const dot of dots) {
+			expect(dot.fill, opts.idPrefix).not.toBe('none');
+			expect(dot.fill, opts.idPrefix).not.toBe('rgba(0, 0, 0, 0)');
+		}
+
+		// Measure inline IEC inductor vs <use>-reused IEC inductors visually.
+		const single = compileSchematic('inductor:L1 "10 mH" at (140, 120) #purple [standard=iec]', {
+			title: 'Single L',
+			...opts
+		}).svg;
+		await page.setContent(`<!doctype html><body>${single}</body>`);
+		const box = await page.locator('svg rect[width="52"][height="16"]').evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const b = (el as SVGRectElement).getBBox();
+			return { fill: cs.fill, stroke: cs.stroke, w: b.width, h: b.height };
+		});
+		expect(box.fill, opts.idPrefix).not.toBe('none');
+		expect(box.w, opts.idPrefix).toBe(52);
+		expect(box.h, opts.idPrefix).toBe(16);
+	}
+});
