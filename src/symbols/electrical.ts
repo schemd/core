@@ -17,6 +17,8 @@ import {
 	SCHEMATIC_STANDARDS,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
+	TRANSFORMER_CORES,
+	TRANSFORMER_DOTS,
 	TRANSISTOR_TYPES,
 	type DiodeComponent,
 	type ElectricalComponent,
@@ -25,6 +27,7 @@ import {
 	type IntegratedCircuitPins,
 	type PassiveComponent,
 	type PortComponent,
+	type TransformerComponent,
 	type TransistorComponent
 } from '../types.js';
 import {
@@ -91,10 +94,13 @@ const EXTRA_EY: Readonly<Record<string, number>> = {
 const passive: KindDef<PassiveComponent> = {
 	parse(kind, common, options, line) {
 		const k = kind as PassiveComponent['kind'];
-		only(options, k === 'resistor' ? 'type orientation standard' : 'type orientation', line);
+		only(options, k === 'capacitor' ? 'type orientation' : 'type orientation standard', line);
 		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
-		const hasStd = k === 'resistor' && options.has('standard');
-		const standard = k === 'resistor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
+		const hasStd = k !== 'capacitor' && options.has('standard');
+		const standard = k !== 'capacitor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
+		if (k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {
+			fail(`Option standard=iec is not supported for inductor type ${passiveType}; allowed values: ieee.`, line);
+		}
 		return {
 			kind: k,
 			...common,
@@ -105,7 +111,7 @@ const passive: KindDef<PassiveComponent> = {
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
-	draw(c, p) {
+	draw(c, p, np) {
 		const v = c.passiveType ?? 'fixed';
 		if (c.kind === 'resistor') {
 			const iec = c.standard === 'iec';
@@ -120,6 +126,9 @@ const passive: KindDef<PassiveComponent> = {
 				P(p, `M -42 0 H -7 M -7 -18 V 18 ${v === 'polarized' ? 'M 7 -18 Q 13 0 7 18' : 'M 7 -18 V 18'} M 7 0 H 42`) +
 				(v === 'variable' ? P(p, DIAG_ARROW) : v === 'polarized' ? P(p, 'M -17 -12 H -9 M -13 -16 V -8') : '')
 			);
+		}
+		if (c.standard === 'iec') {
+			return P(p, 'M -42 0 H -26 M 26 0 H 42') + R(np, -26, -8, 52, 16);
 		}
 		const base = P(p, 'M -42 0 H -28 C -28 -16 -14 -16 -14 0 C -14 -16 0 -16 0 0 C 0 -16 14 -16 14 0 C 14 -16 28 -16 28 0 H 42');
 		return v === 'fixed'
@@ -437,6 +446,38 @@ const ic: KindDef<IcComponent> = {
 	inner: (c) => T('schematic-gate-symbol', 0, 4, 12, renderMathLabelTspans(c.label), ' text-anchor="middle"', fitText(c.label, c.bodyWidth - 12, 12))
 };
 
+const TRANSFORMER_PORTS: readonly LocalPort[] = [
+	port('primary-in', -42, -18, -1, 0),
+	port('primary-out', -42, 18, -1, 0),
+	port('secondary-in', 42, -18, 1, 0),
+	port('secondary-out', 42, 18, 1, 0)
+];
+
+const transformer: KindDef<TransformerComponent> = {
+	parse(_, common, options, line) {
+		only(options, 'core dots orientation', line);
+		return {
+			kind: 'transformer',
+			...common,
+			core: enumOption(options.get('core'), TRANSFORMER_CORES, line, 'core'),
+			dots: enumOption(options.get('dots'), TRANSFORMER_DOTS, line, 'dots'),
+			...orientation(options, line)
+		};
+	},
+	extents: () => [42_000, 30_000],
+	ports: () => TRANSFORMER_PORTS,
+	resolve: (_, name) => byName(TRANSFORMER_PORTS, name),
+	draw(c, p, np) {
+		const coils =
+			P(p, 'M -42 -18 H -18 C -4 -18 -4 -6 -18 -6 C -4 -6 -4 6 -18 6 C -4 6 -4 18 -18 18 H -42') +
+			P(p, 'M 42 -18 H 18 C 4 -18 4 -6 18 -6 C 4 -6 4 6 18 6 C 4 6 4 18 18 18 H 42');
+		const core = c.core === 'iron' ? P(p, 'M -2 -22 V 22 M 2 -22 V 22') : '';
+		const dots = c.dots === 'none' ? '' : C(np, -20, -24, 3) + C(np, 20, c.dots === 'same' ? -24 : 24, 3);
+		return coils + core + dots;
+	},
+	symbol: (c) => `transformer-${c.core}-${c.dots}`
+};
+
 export const ELECTRICAL_KINDS: Readonly<Record<string, KindDef<never>>> = {
 	...mapKinds(PASSIVE_KINDS, passive as unknown as KindDef<never>),
 	diode,
@@ -444,5 +485,6 @@ export const ELECTRICAL_KINDS: Readonly<Record<string, KindDef<never>>> = {
 	port: boundary,
 	ground,
 	...mapKinds(ELECTRICAL_COMPONENT_KINDS, electrical as unknown as KindDef<never>),
-	ic
+	ic,
+	transformer
 } as unknown as Readonly<Record<string, KindDef<never>>>;

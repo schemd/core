@@ -166,6 +166,19 @@ describe('the component schema', () => {
 			if (names.includes('fit') && names.includes('orientation')) expect(schema.conflicts, schema.kind).toContainEqual(['fit', 'orientation']);
 		}
 	});
+
+	test('restricts inductor standard=iec via valuesByType for non-fixed variants', () => {
+		const stdOpt = SCHEMATIC_COMPONENT_SCHEMAS.inductor.options.find((o) => o.name === 'standard');
+		expect(stdOpt?.type).toBe('enum');
+		if (stdOpt?.type === 'enum') {
+			expect(stdOpt.valuesByType).toEqual({ coupled: ['ieee'], transformer: ['ieee'] });
+			for (const [type, allowed] of Object.entries(stdOpt.valuesByType!)) {
+				for (const value of stdOpt.values) {
+					expect(diagnoseSchematic(declaration('inductor', { type, standard: value }), fence).length === 0, `${type} standard=${value}`).toBe(allowed.includes(value));
+				}
+			}
+		}
+	});
 });
 
 describe('describeComponentPorts', () => {
@@ -213,6 +226,12 @@ describe('describeComponentPorts', () => {
 		expect(() => describeComponentPorts('cnot', { fit: 'wires', orientation: 'down' })).toThrow('fit=wires');
 		expect(() => describeComponentPorts('resistor', { type: 'bogus' })).toThrow('Option type must be one of');
 		expect(() => describeComponentPorts('resistor', { orientation: 'diagonal' })).toThrow('Option orientation must be one of');
+		expect(() => describeComponentPorts('inductor', { type: 'coupled', standard: 'iec' })).toThrow('Option standard=iec is not supported for inductor type coupled; allowed values: ieee.');
+		expect(() => describeComponentPorts('inductor', { type: 'transformer', standard: 'iec' })).toThrow('Option standard=iec is not supported for inductor type transformer; allowed values: ieee.');
+		expect(() => describeComponentPorts('inductor', { type: 'coupled', standard: 'din' })).toThrow('Option standard must be one of: ieee, iec.');
+		expect(describeComponentPorts('inductor', { type: 'coupled', standard: 'ieee' })).toEqual(['in', 'out']);
+		expect(describeComponentPorts('inductor', { type: 'fixed', standard: 'iec' })).toEqual(['in', 'out']);
+		expect(describeComponentPorts('transformer', { core: 'air', dots: 'opposite' })).toEqual(['primary-in', 'primary-out', 'secondary-in', 'secondary-out']);
 		expect(() => describeComponentPorts('and', { inputs: '0' })).toThrow('inputs must be an integer');
 		expect(() => describeComponentPorts('class', { width: '10' })).toThrow('width must be a finite number');
 		expect(describeComponentPorts('class', { width: '160', stereotype: 'service', attributes: 'a;b', operations: 'f()' })).toEqual(['left', 'right', 'top', 'bottom']);

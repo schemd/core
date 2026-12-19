@@ -117,5 +117,67 @@
     "fence": { "title": "Invalid option", "bounds": "auto" },
     "source": "capacitor:C1 at (130,130) #cyan [standard=iec]",
     "expect": { "error": { "code": "option", "line": 1 } }
+  },
+  {
+    "id": "mixed-standard-inductors",
+    "fence": { "title": "Mixed inductor standards", "bounds": "auto", "standard": "iec" },
+    "source": "inductor:L1 at (120,150) #purple\ninductor:L2 at (360,150) #purple [standard=ieee]\ninductor:L3 at (600,150) #purple [type=transformer]\nL1.out -> L2.in #purple [ortho net=MID]\nL2.out -> L3.in #purple [ortho]",
+    "expect": {
+      "nodes": {
+        "L1": { "kind": "inductor", "type": "fixed", "standard": "iec", "ports": ["in", "out"] },
+        "L2": { "kind": "inductor", "type": "fixed", "standard": "ieee", "ports": ["in", "out"] },
+        "L3": { "kind": "inductor", "type": "transformer", "standard": "ieee", "ports": ["in", "out"] }
+      },
+      "nets": [["L1.in"], ["L1.out", "L2.in"], ["L2.out", "L3.in"], ["L3.out"]],
+      "netNames": [null, "MID", null, null]
+    }
+  },
+  {
+    "id": "inductor-coupled-iec-rejected",
+    "fence": { "title": "Coupled inductor IEC rejected", "bounds": "auto" },
+    "source": "inductor:L1 at (160,160) #purple [type=coupled standard=iec]",
+    "expect": { "error": { "code": "option", "line": 1 } }
+  },
+  {
+    "id": "transformer-isolated-windings",
+    "fence": { "title": "Isolated transformer windings", "bounds": "auto" },
+    "source": "source:VS at (120,200) #blue [type=voltage-ac]\ntransformer:T1 at (360,200) #purple [dots=same]\nresistor:RL at (600,200) #amber\nVS.positive -> T1.primary-in #blue [ortho net=PRI_POS]\nVS.negative -> T1.primary-out #slate [ortho net=PRI_NEG]\nT1.secondary-in -> RL.in #amber [ortho net=SEC_POS]\nT1.secondary-out -> RL.out #slate [ortho net=SEC_NEG]",
+    "expect": {
+      "nodes": {
+        "VS": { "kind": "source", "type": "voltage-ac", "ports": ["negative", "positive"] },
+        "T1": { "kind": "transformer", "core": "iron", "dots": "same", "ports": ["primary-in", "primary-out", "secondary-in", "secondary-out"] },
+        "RL": { "kind": "resistor", "type": "fixed", "standard": "ieee", "ports": ["in", "out"] }
+      },
+      "nets": [
+        ["RL.in", "T1.secondary-in"],
+        ["RL.out", "T1.secondary-out"],
+        ["T1.primary-in", "VS.positive"],
+        ["T1.primary-out", "VS.negative"]
+      ],
+      "netNames": ["SEC_POS", "SEC_NEG", "PRI_POS", "PRI_NEG"]
+    }
+  },
+  {
+    "id": "transformer-open-secondary",
+    "fence": { "title": "Open secondary winding", "bounds": "auto" },
+    "source": "source:VS at (120,200) #blue [type=voltage-ac]\ntransformer:T1 at (360,200) #purple [core=air dots=opposite]\nVS.positive -> T1.primary-in #blue [ortho]\nVS.negative -> T1.primary-out #slate [ortho]",
+    "expect": {
+      "nodes": {
+        "VS": { "kind": "source", "type": "voltage-ac", "ports": ["negative", "positive"] },
+        "T1": { "kind": "transformer", "core": "air", "dots": "opposite", "ports": ["primary-in", "primary-out", "secondary-in", "secondary-out"] }
+      },
+      "nets": [
+        ["T1.primary-in", "VS.positive"],
+        ["T1.primary-out", "VS.negative"],
+        ["T1.secondary-in"],
+        ["T1.secondary-out"]
+      ]
+    }
+  },
+  {
+    "id": "transformer-legacy-port-rejected",
+    "fence": { "title": "Reject legacy in alias on transformer", "bounds": "auto" },
+    "source": "source:VS at (120,200) #blue\ntransformer:T1 at (360,200) #purple\nVS.positive -> T1.in #blue [ortho]",
+    "expect": { "error": { "code": "reference", "line": 3 } }
   }
 ]

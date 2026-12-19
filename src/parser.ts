@@ -568,7 +568,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const y = syntax.form === 'absolute' ? coord(syntax.y.text, dy) : 0;
 			const label = syntax.label?.text ?? '';
 			const tailRaw = syntax.tail.text;
-			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
+			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || kind === 'inductor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
 			const uml = isUmlKind(kind);
 			const ck = kind !== 'ic' && !uml ? `${kind}\0${useIec ? '1' : ''}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
@@ -587,7 +587,10 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const isNonUml = attrs.size > 0 && !uml;
 				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
-				const parsedAttrs = useIec && !attrs.has('standard') ? new Map([...attrs, ['standard', 'iec']]) : attrs;
+				const parsedAttrs =
+					useIec && !attrs.has('standard') && (kind !== 'inductor' || (attrs.get('type') ?? 'fixed') === 'fixed')
+						? new Map([...attrs, ['standard', 'iec']])
+						: attrs;
 				component = def.parse(kind, { id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum);
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;

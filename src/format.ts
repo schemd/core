@@ -98,10 +98,13 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 	if (PASSIVE_SET.has(k)) {
 		const passive = component as PassiveComponent;
 		push('type', passive.passiveType);
-		if (k === 'resistor') {
+		if (k === 'resistor' || (k === 'inductor' && (passive.passiveType ?? 'fixed') === 'fixed')) {
 			const effStd = passive.standard ?? 'ieee';
 			if (effStd !== sheetStd) attrs.push(`standard=${effStd}`);
 		}
+	} else if (k === 'transformer') {
+		push('core', component.core);
+		push('dots', component.dots);
 	} else if (k === 'diode') {
 		push('type', component.diodeType);
 	} else if (k === 'transistor') {

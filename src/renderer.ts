@@ -244,6 +244,7 @@ function componentMetadata(c: SchematicComponent): string {
 	if (c.kind === 'ic') return `${c.pins.left.length + c.pins.right.length + c.pins.top.length + c.pins.bottom.length} pins`;
 	if ('variant' in c && !isUmlComponent(c)) return String(c.variant);
 	if (c.kind === 'resistor' || c.kind === 'capacitor' || c.kind === 'inductor') return c.passiveType ?? 'fixed';
+	if (c.kind === 'transformer') return join(c.core, c.dots !== 'none' && `${c.dots} dots`);
 	if (c.kind === 'diode') return c.diodeType;
 	if (c.kind === 'transistor') return c.transistorType;
 	if (c.kind === 'ground') return c.groundStyle;
