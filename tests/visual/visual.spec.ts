@@ -233,21 +233,48 @@ test('IEC inductors and two-winding transformers render crisply in embedded-css 
 	]) {
 		const { svg } = compileSchematic(src, { title: 'Inductors and transformers', ...opts });
 		await page.setContent(`<!doctype html><body>${svg}</body>`);
-		const rects = await page.locator('svg defs rect, svg > g rect').evaluateAll((els) =>
-			els
-				.filter((el) => el.getAttribute('width') === '52')
-				.map((el) => ({
-					w: Number(el.getAttribute('width')),
-					h: Number(el.getAttribute('height')),
-					fill: getComputedStyle(el).fill
-				}))
+		const uses = await page.locator('svg g.schematic-component > use.schematic-component-vector').evaluateAll((els) =>
+			els.map((el) => {
+				const rect = el.getBoundingClientRect();
+				return {
+					href: el.getAttribute('href'),
+					color: getComputedStyle(el).color,
+					w: Math.round(rect.width),
+					h: Math.round(rect.height)
+				};
+			})
 		);
-		const iecInductorRect = rects.find((r) => r.h === 16);
-		expect(iecInductorRect, opts.idPrefix).toBeDefined();
-		expect(iecInductorRect!.fill, opts.idPrefix).not.toBe('none');
-		expect(iecInductorRect!.fill, opts.idPrefix).not.toBe('rgba(0, 0, 0, 0)');
+		const iecInductors = uses.filter((u) => u.href === `#${opts.idPrefix}-symbol-inductor-iec`);
+		expect(iecInductors, opts.idPrefix).toHaveLength(2);
+		for (const u of iecInductors) {
+			expect(u.w, opts.idPrefix).toBeGreaterThanOrEqual(84);
+			expect(u.h, opts.idPrefix).toBeGreaterThanOrEqual(16);
+			if (opts.palette === 'dark') expect(u.color, opts.idPrefix).toBe('rgb(180, 144, 245)');
+		}
 
-		const dots = await page.locator('svg circle[r="3"]').evaluateAll((els) =>
+		const xfmrs = uses.filter((u) => u.href?.includes('symbol-transformer-'));
+		expect(xfmrs, opts.idPrefix).toHaveLength(3);
+		for (const u of xfmrs) {
+			expect(u.w, opts.idPrefix).toBeGreaterThanOrEqual(84);
+			expect(u.h, opts.idPrefix).toBeGreaterThanOrEqual(44);
+		}
+		if (opts.palette === 'dark') {
+			expect(xfmrs[0]!.color).toBe('rgb(122, 168, 255)');
+			expect(xfmrs[1]!.color).toBe('rgb(99, 217, 138)');
+			expect(xfmrs[2]!.color).toBe('rgb(180, 144, 245)');
+		}
+
+		// Verify the symbol definitions themselves carry the filled IEC rectangle and polarity dots.
+		const defRect = await page.locator(`#${opts.idPrefix}-symbol-inductor-iec rect[width="52"][height="16"]`).evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const b = (el as SVGRectElement).getBBox();
+			return { fill: cs.fill, w: b.width, h: b.height };
+		});
+		expect(defRect.fill, opts.idPrefix).not.toBe('none');
+		expect(defRect.w, opts.idPrefix).toBe(52);
+		expect(defRect.h, opts.idPrefix).toBe(16);
+
+		const dots = await page.locator('svg defs circle[r="3"]').evaluateAll((els) =>
 			els.map((el) => ({ cx: el.getAttribute('cx'), cy: el.getAttribute('cy'), fill: getComputedStyle(el).fill }))
 		);
 		expect(dots, opts.idPrefix).toHaveLength(4);
@@ -255,20 +282,5 @@ test('IEC inductors and two-winding transformers render crisply in embedded-css 
 			expect(dot.fill, opts.idPrefix).not.toBe('none');
 			expect(dot.fill, opts.idPrefix).not.toBe('rgba(0, 0, 0, 0)');
 		}
-
-		// Measure inline IEC inductor vs <use>-reused IEC inductors visually.
-		const single = compileSchematic('inductor:L1 "10 mH" at (140, 120) #purple [standard=iec]', {
-			title: 'Single L',
-			...opts
-		}).svg;
-		await page.setContent(`<!doctype html><body>${single}</body>`);
-		const box = await page.locator('svg rect[width="52"][height="16"]').evaluate((el) => {
-			const cs = getComputedStyle(el);
-			const b = (el as SVGRectElement).getBBox();
-			return { fill: cs.fill, stroke: cs.stroke, w: b.width, h: b.height };
-		});
-		expect(box.fill, opts.idPrefix).not.toBe('none');
-		expect(box.w, opts.idPrefix).toBe(52);
-		expect(box.h, opts.idPrefix).toBe(16);
 	}
 });

@@ -1274,6 +1274,27 @@ const mutants = [
 		tests: ["tests/v19-features.test.ts"]
 	},
 	{
+		name: "transformer symbol key isolates core and polarity dot variants",
+		file: "src/symbols/electrical.ts",
+		from: "symbol: (c) => `transformer-${c.core}-${c.dots}`",
+		to: "symbol: () => 'transformer'",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "formatter serializes non-default transformer core and dots options",
+		file: "src/format.ts",
+		from: "} else if (k === 'transformer') {",
+		to: "} else if (false && k === 'transformer') {",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
+		name: "full-mode accessible metadata includes transformer core and polarity dots",
+		file: "src/renderer.ts",
+		from: "if (c.kind === 'transformer') return join(c.core, c.dots !== 'none' && `${c.dots} dots`);",
+		to: "if (false && c.kind === 'transformer') return join(c.core, c.dots !== 'none' && `${c.dots} dots`);",
+		tests: ["tests/v19-features.test.ts"]
+	},
+	{
 		name: "spst-closed renders a distinct closed-switch glyph",
 		file: "src/symbols/electrical.ts",
 		from: "if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');",

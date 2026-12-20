@@ -33,12 +33,13 @@ try {
     `import * as entry${index} from ${JSON.stringify(specifier)};\nvoid entry${index};`).join('\n');
   let typeCheck = `${imports}\n`;
   if (manifest.name === '@schemd/core') {
-    typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, type RenderSchematicOptions } from '@schemd/core';
+    typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, TRANSFORMER_CORES, TRANSFORMER_DOTS, type RenderSchematicOptions, type TransformerComponent, type TransformerCore, type TransformerDots } from '@schemd/core';
 import type { ComponentBase } from '@schemd/core/types';
 // @ts-expect-error ComponentBase belongs only to the types subpath.
 import type { ComponentBase as RootBase } from '@schemd/core';
 import { renderSchematicSized } from '@schemd/core/renderer';
 import { formatComponentDeclaration, formatSchematicDocument } from '@schemd/core/format';
+import { describeComponentPorts, type SchematicEnumOption } from '@schemd/core/schema';
 const _doc = parseSchematic('resistor:R1 at (120, 120) #amber', { title: 'T' });
 const _options: RenderSchematicOptions = { title: 'T', mode: 'full' };
 const _fast = compileSchematic('resistor:R1 at (120, 120) #amber', { ..._options, render: false });
@@ -51,7 +52,13 @@ renderSchematicSized(_doc, { ..._options, render: false });
 const _mapped: string[] = _doc.components.map(formatComponentDeclaration);
 const _docs: string[] = [_doc].map(formatSchematicDocument);
 const _iec: string = formatComponentDeclaration(_doc.components[0]!, { standard: 'iec' });
-void _mapped; void _docs; void _iec;\n`;
+const _core: TransformerCore = TRANSFORMER_CORES[0];
+const _dots: TransformerDots = TRANSFORMER_DOTS[0];
+const _xfmrDoc = parseSchematic('transformer:T1 at (200, 200) #purple [core=air dots=opposite]', { title: 'T' });
+const _xfmr: TransformerComponent = _xfmrDoc.components[0] as TransformerComponent;
+const _vbt: SchematicEnumOption['valuesByType'] = { coupled: ['ieee'] };
+const _tPorts: readonly string[] = describeComponentPorts('transformer');
+void _mapped; void _docs; void _iec; void _core; void _dots; void _xfmr; void _vbt; void _tPorts;\n`;
   }
   writeFileSync(join(scratch, 'consumer.mts'), typeCheck);
 
@@ -69,7 +76,12 @@ const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100)
       const fast = entry0.compileSchematic('resistor:R1 at (120, 120) #amber', { title: 'T', render: false });
       assert.equal(fast.svg, '');
       assert.equal(fast.metrics.svgBytes, 0);
-      assert.ok(entry0.renderSchematic(fast.document, { title: 'T' }).includes('<svg'));\n`;
+      assert.ok(entry0.renderSchematic(fast.document, { title: 'T' }).includes('<svg'));
+      const v19 = entry0.compileSchematic('inductor:L1 "10 mH" at (140, 140) #purple [standard=iec]\\ntransformer:T1 "1:1" at (360, 140) #blue [core=air dots=opposite]\\nL1.out -> T1.primary-in #purple [ortho]', { title: 'v19' });
+      assert.ok(v19.svg.includes('symbol-inductor-iec'));
+      assert.ok(v19.svg.includes('symbol-transformer-air-opposite'));
+      assert.deepEqual(entry0.TRANSFORMER_CORES, ['iron', 'air']);
+      assert.deepEqual(entry0.TRANSFORMER_DOTS, ['none', 'same', 'opposite']);\n`;
   } else {
     smoke += `assert.equal(typeof entry0.connectivityOf, 'function');\n`;
   }

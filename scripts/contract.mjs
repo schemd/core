@@ -159,6 +159,20 @@ export function verify({ format, core: version, language: schema, terminals, vec
 			for (const port of ports) assert.equal(canonicalPortName(component, port), port, kind);
 			assert.deepEqual(names, resolveNames(component, ports), kind);
 		}
+		for (const opt of schema.components[kind].options) {
+			if (opt.type !== 'enum' || opt.valuesByType === undefined) continue;
+			for (const [variant, allowed] of Object.entries(opt.valuesByType)) {
+				for (const value of opt.values) {
+					const opts = { type: variant, [opt.name]: value };
+					if (allowed.includes(value)) {
+						assert.deepEqual(describeComponentPorts(kind, opts), enumerateComponentPorts(parseExample(kind, opts)).map((p) => p.id), `${kind} ${variant} ${opt.name}=${value}`);
+					} else {
+						assert.throws(() => parseExample(kind, opts), (e) => e instanceof SchematicSyntaxError && e.code === 'option', `${kind} ${variant} ${opt.name}=${value}`);
+						assert.throws(() => describeComponentPorts(kind, opts), SchematicSyntaxError, `${kind} ${variant} ${opt.name}=${value}`);
+					}
+				}
+			}
+		}
 	}
 	const errors = new Set(cases.flatMap(({ expect }) => expect.error ? [expect.error.code] : []));
 	assert.deepEqual(errors, new Set(schema.diagnosticCodes), 'Missing or unknown diagnostic category');

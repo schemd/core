@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
-## [1.9.0] - Unreleased
+## [1.9.0] - 2026-12-20
 
 This minor release adds IEC 60617-04-03-01 fixed inductors ([#36](https://github.com/schemd/core/issues/36))
 and an isolated four-terminal `transformer` component ([#37](https://github.com/schemd/core/issues/37)).
@@ -28,9 +28,11 @@ and an isolated four-terminal `transformer` component ([#37](https://github.com/
 - Formatter support preserves explicit `standard=ieee` overrides on fixed inductors under an IEC
   fence, omits spurious `standard=ieee` on `coupled`/`transformer` inductors, and omits default
   `core=iron`/`dots=none` on `transformer`.
-- Portable contract (`schemd-contract.json`) updated to 115 kinds and 19 vectors, adding
-  `mixed-standard-inductors`, `inductor-coupled-iec-rejected`, `transformer-isolated-windings`,
-  `transformer-open-secondary`, and `transformer-legacy-port-rejected`.
+- Portable contract (`schemd-contract.json`) and [docs/contract.md](./docs/contract.md) updated to
+  115 kinds and 19 vectors, documenting `valuesByType` and transformer `core`/`dots` node fields and
+  adding `mixed-standard-inductors`, `inductor-coupled-iec-rejected`,
+  `transformer-isolated-windings`, `transformer-open-secondary`, and
+  `transformer-legacy-port-rejected`.
 
 ### Changed
 
@@ -53,8 +55,8 @@ and an isolated four-terminal `transformer` component ([#37](https://github.com/
   53,248 B budget). Schema entry: 10,262 B minified, 3,732 B brotli-11, 4,216 B gzip (392 B under
   the 4,608 B budget). Unpacked npm package: 242,484 B (+2,657 B vs `1.8.2`'s 239,827 B,
   64,716 B below limit) across 16 verified public entries.
-- All 1,299 tests pass across 41 suites with 100% statement, branch, function and line coverage;
-  202/202 mutants killed; 9/9 Playwright visual tests passed; 271/271 corpus documents match
+- All 1,300 tests pass across 41 suites with 100% statement, branch, function and line coverage;
+  205/205 mutants killed; 9/9 Playwright visual tests passed; 271/271 corpus documents match
   baseline; 20,000 contract-fuzz cases held (3,073 compiled, 16,927 rejected); contract verified
   for `1.9.0` (`115 kinds, 19 vectors`,
   `2c20018d01192b694062212484c373e71bc63ae4ba680ff66a39339dc63d0b9b`).

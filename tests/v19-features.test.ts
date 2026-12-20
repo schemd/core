@@ -4,15 +4,25 @@ import {
 	buildNetlist,
 	COMPONENT_KINDS,
 	compileSchematic,
+	componentObstacleRectangle,
+	componentRectangle,
+	componentTextAnchors,
 	parseSchematic,
 	resolvePortPoint,
+	routeConnections,
 	TRANSFORMER_CORES,
-	TRANSFORMER_DOTS
+	TRANSFORMER_DOTS,
+	verifyNetlist
 } from '../src/index.js';
 import { describeSchematic } from '../src/describe.js';
+import { checkLabelOverlaps } from '../src/diagnostics.js';
 import { formatComponentDeclaration, formatSchematicDocument } from '../src/format.js';
 import { buildSchemdEbnf, buildSchemdGbnf } from '../src/grammar.js';
 import { describeComponentPorts, SCHEMATIC_COMPONENT_SCHEMAS } from '../src/schema.js';
+import { snapshotSchematic } from '../src/snapshot.js';
+
+const routesOf = (doc: ReturnType<typeof parseSchematic>) =>
+	routeConnections(doc.connections, new Map(doc.components.map((c) => [c.id, c])));
 
 describe('1.9.0 IEC fixed inductors (#36)', () => {
 	test('draws the IEC 60617 solid filled rectangle while keeping IEEE lead geometry and bounds', () => {
@@ -35,14 +45,32 @@ describe('1.9.0 IEC fixed inductors (#36)', () => {
 			const s = `inductor:L1 "4.7 \\mu H" at (180, 180) #purple [orientation=${orientation}]`;
 			const a = compileSchematic(s, { title: 'A', standard: 'ieee', idPrefix: 'o' });
 			const b = compileSchematic(s, { title: 'A', standard: 'iec', idPrefix: 'o' });
-			expect(resolvePortPoint(b.document.components[0]!, 'in')).toEqual(
-				resolvePortPoint(a.document.components[0]!, 'in')
-			);
-			expect(resolvePortPoint(b.document.components[0]!, 'out')).toEqual(
-				resolvePortPoint(a.document.components[0]!, 'out')
-			);
+			const ca = a.document.components[0]!;
+			const cb = b.document.components[0]!;
+			expect(resolvePortPoint(cb, 'in')).toEqual(resolvePortPoint(ca, 'in'));
+			expect(resolvePortPoint(cb, 'out')).toEqual(resolvePortPoint(ca, 'out'));
+			expect(componentRectangle(cb)).toEqual(componentRectangle(ca));
+			expect(componentObstacleRectangle(cb)).toEqual(componentObstacleRectangle(ca));
+			expect(componentTextAnchors(cb)).toEqual(componentTextAnchors(ca));
+			expect(checkLabelOverlaps(b.document, { title: 'A', standard: 'iec' })).toEqual([]);
 			expect(b.sheet).toEqual(a.sheet);
 		}
+
+		// Geometry digest and named nets stay identical between IEEE and IEC fixed inductors.
+		const netSrc = [
+			'source:VS "5 V" at (100, 160) #blue [type=voltage-dc]',
+			'inductor:L1 "10 mH" at (300, 160) #purple',
+			'resistor:R1 "1 k\\Omega" at (500, 160) #amber',
+			'VS.positive -> L1.in #blue [ortho net=DRIVE]',
+			'L1.out -> R1.in #purple [ortho net=CHOKE]',
+			'R1.out -> VS.negative #slate [ortho net=RET]'
+		].join('\n');
+		const netIeee = compileSchematic(netSrc, { title: 'Nets', standard: 'ieee', idPrefix: 'n' });
+		const netIec = compileSchematic(netSrc, { title: 'Nets', standard: 'iec', idPrefix: 'n' });
+		expect(snapshotSchematic(netIec.document, { title: 'Nets', standard: 'iec' })).toBe(
+			snapshotSchematic(netIeee.document, { title: 'Nets', standard: 'ieee' })
+		);
+		expect(buildNetlist(netIec.document)).toEqual(buildNetlist(netIeee.document));
 	});
 
 	test('propagates fence standard=iec only to fixed inductors and rejects coupled/transformer IEC', () => {
@@ -180,28 +208,100 @@ describe('1.9.0 two-winding transformers (#37)', () => {
 		expect(ironNone.svg).toContain('M -2 -22 V 22 M 2 -22 V 22');
 		expect(ironNone.svg).not.toContain('r="3"');
 		expect(ironNone.svg).toContain('id="t1-symbol-transformer-iron-none"');
-		expect(ironNone.svg).toContain('iron');
-		expect(ironNone.svg).not.toContain('dots');
+		expect(ironNone.svg).toContain('aria-label="T1, transformer, 1:1, iron"');
+		for (const portId of ['primary-in', 'primary-out', 'secondary-in', 'secondary-out']) {
+			expect(ironNone.svg).toContain(`data-port-id="${portId}"`);
+			expect(ironNone.svg).toContain(`aria-label="T1 port ${portId}"`);
+		}
 
 		expect(airNone.svg).not.toContain('M -2 -22 V 22 M 2 -22 V 22');
 		expect(airNone.svg).toContain('id="t2-symbol-transformer-air-none"');
-		expect(airNone.svg).toContain('air');
+		expect(airNone.svg).toContain('aria-label="T1, transformer, 1:1, air"');
 
 		expect(ironSame.svg).toContain('cx="-20" cy="-24" r="3"');
 		expect(ironSame.svg).toContain('cx="20" cy="-24" r="3"');
 		expect(ironSame.svg).toContain('id="t3-symbol-transformer-iron-same"');
-		expect(ironSame.svg).toContain('iron, same dots');
+		expect(ironSame.svg).toContain('aria-label="T1, transformer, 1:1, iron, same dots"');
 
 		expect(airOpp.svg).toContain('cx="-20" cy="-24" r="3"');
 		expect(airOpp.svg).toContain('cx="20" cy="24" r="3"');
 		expect(airOpp.svg).toContain('id="t4-symbol-transformer-air-opposite"');
-		expect(airOpp.svg).toContain('air, opposite dots');
+		expect(airOpp.svg).toContain('aria-label="T1, transformer, 1:1, air, opposite dots"');
 
 		const reuse = compileSchematic(
-			'transformer:T1 at (160, 180) #purple [dots=same]\ntransformer:T2 at (400, 180) #purple [dots=same]',
+			[
+				'transformer:T1 at (160, 180) #purple [dots=same]',
+				'transformer:T2 at (400, 180) #purple [dots=same]',
+				'transformer:T3 at (640, 180) #blue [core=air dots=opposite]'
+			].join('\n'),
 			{ title: 'Reuse', mode: 'embedded-css', idPrefix: 'tr' }
 		);
 		expect(reuse.svg.match(/href="#tr-symbol-transformer-iron-same"/g)).toHaveLength(2);
+		expect(reuse.svg.match(/href="#tr-symbol-transformer-air-opposite"/g)).toHaveLength(1);
+	});
+
+	test('routes all four ports across orientations, reversed polarity, and preserves legacy two-terminal inductors', () => {
+		for (const orientation of ['right', 'down', 'left', 'up'] as const) {
+			const src = [
+				'port:P1 "P1" at (80, 120) #blue',
+				'port:P2 "P2" at (80, 280) #blue',
+				`transformer:T1 "10:1" at (320, 200) #purple [orientation=${orientation} dots=opposite]`,
+				'port:S1 "S1" at (560, 120) #amber [orientation=left]',
+				'port:S2 "S2" at (560, 280) #amber [orientation=left]',
+				'P1.out -> T1.primary-in #blue [ortho net=PRI1]',
+				'P2.out -> T1.primary-out #blue [ortho net=PRI2]',
+				'T1.secondary-in -> S1.in #amber [ortho net=SEC1]',
+				'T1.secondary-out -> S2.in #amber [ortho net=SEC2]'
+			].join('\n');
+			const compiled = compileSchematic(src, { title: `T ${orientation}` });
+			const t1 = compiled.document.components[2]!;
+			const routes = routesOf(compiled.document);
+			expect(compiled.routing.attempts, orientation).toBe(0);
+			expect(compiled.sheet.width, orientation).toBeGreaterThan(0);
+			expect(compiled.sheet.height, orientation).toBeGreaterThan(0);
+			expect(routes[0]!.points.at(-1)).toEqual(resolvePortPoint(t1, 'primary-in'));
+			expect(routes[1]!.points.at(-1)).toEqual(resolvePortPoint(t1, 'primary-out'));
+			expect(routes[2]!.points[0]).toEqual(resolvePortPoint(t1, 'secondary-in'));
+			expect(routes[3]!.points[0]).toEqual(resolvePortPoint(t1, 'secondary-out'));
+		}
+
+		// Reversed polarity wiring (swapped primary and secondary leads with opposite dots).
+		const reversed = compileSchematic(
+			[
+				'source:VS "120 V" at (100, 200) #blue [type=voltage-ac]',
+				'transformer:T1 "1:1" at (320, 200) #purple [dots=opposite]',
+				'resistor:RL "100 \\Omega" at (560, 200) #amber',
+				'VS.positive -> T1.primary-out #blue [ortho net=PRI_POS]',
+				'VS.negative -> T1.primary-in #slate [ortho net=PRI_NEG]',
+				'T1.secondary-out -> RL.in #amber [ortho net=SEC_POS]',
+				'T1.secondary-in -> RL.out #slate [ortho net=SEC_NEG]'
+			].join('\n'),
+			{ title: 'Reversed polarity' }
+		);
+		const tRev = reversed.document.components[1]!;
+		const revRoutes = routesOf(reversed.document);
+		expect(reversed.routing.attempts).toBe(0);
+		expect(revRoutes[0]!.points.at(-1)).toEqual(resolvePortPoint(tRev, 'primary-out'));
+		expect(revRoutes[2]!.points[0]).toEqual(resolvePortPoint(tRev, 'secondary-out'));
+		expect(verifyNetlist(buildNetlist(reversed.document))).toEqual([]);
+
+		// Legacy two-terminal inductor[type=coupled|transformer] remains unchanged.
+		const legacy = compileSchematic(
+			[
+				'inductor:L1 "coupled" at (160, 140) #purple [type=coupled]',
+				'inductor:L2 "legacy" at (380, 140) #purple [type=transformer]',
+				'L1.out -> L2.in #purple [ortho net=LINK]'
+			].join('\n'),
+			{ title: 'Legacy inductors' }
+		);
+		const legacyNet = buildNetlist(legacy.document);
+		const legacyRoutes = routesOf(legacy.document);
+		expect(legacyNet.nodes.map((n) => ({ id: n.id, kind: n.kind, ports: n.ports }))).toEqual([
+			{ id: 'L1', kind: 'inductor', ports: ['in', 'out'] },
+			{ id: 'L2', kind: 'inductor', ports: ['in', 'out'] }
+		]);
+		expect(legacyRoutes[0]!.points[0]).toEqual(resolvePortPoint(legacy.document.components[0]!, 'out'));
+		expect(legacyRoutes[0]!.points.at(-1)).toEqual(resolvePortPoint(legacy.document.components[1]!, 'in'));
 	});
 
 	test('keeps primary and secondary nets isolated, rejects legacy aliases, formats, and describes cleanly', () => {
@@ -221,13 +321,15 @@ describe('1.9.0 two-winding transformers (#37)', () => {
 			].join('\n'),
 			{ title: 'Isolated transformer', render: false }
 		);
-		const nets = buildNetlist(loaded.document).nets;
+		const loadedNetlist = buildNetlist(loaded.document);
+		const nets = loadedNetlist.nets;
 		const netOf = (pin: string) => nets.find((net) => net.terminals.some((t) => `${t.componentId}.${t.port}` === pin));
 		expect(netOf('T1.primary-in')).toBeDefined();
 		expect(netOf('T1.primary-in')).not.toBe(netOf('T1.secondary-in'));
 		expect(netOf('T1.primary-out')).not.toBe(netOf('T1.secondary-out'));
 		expect(netOf('T1.primary-out')).not.toBe(netOf('T1.primary-in'));
 		expect(netOf('T1.secondary-out')).not.toBe(netOf('T1.secondary-in'));
+		expect(verifyNetlist(loadedNetlist)).toEqual([]);
 
 		const prose = describeSchematic(loaded.document);
 		expect(prose.text).toContain('transformer');
@@ -242,8 +344,15 @@ describe('1.9.0 two-winding transformers (#37)', () => {
 			].join('\n'),
 			{ title: 'Open secondary', render: false }
 		);
-		const openNets = buildNetlist(openSec.document).nets;
+		const openNetlist = buildNetlist(openSec.document);
+		const openNets = openNetlist.nets;
 		expect(openNets.filter((net) => net.terminals.some((t) => t.componentId === 'T1' && t.port.startsWith('secondary-')))).toHaveLength(0);
+		expect(verifyNetlist(openNetlist)).toEqual([]);
+		const openRoutes = routesOf(openSec.document);
+		expect(openRoutes[0]!.points.at(-1)).toEqual(resolvePortPoint(openSec.document.components[1]!, 'primary-in'));
+		expect(openRoutes[1]!.points.at(-1)).toEqual(resolvePortPoint(openSec.document.components[1]!, 'primary-out'));
+		expect(openSec.sheet.width).toBeGreaterThan(0);
+		expect(openSec.sheet.height).toBeGreaterThan(0);
 
 		for (const badPort of ['in', 'out', 'tap', 'primary', 'secondary']) {
 			expect(

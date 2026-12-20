@@ -35,6 +35,9 @@ rejects((c) => { c.terminals.byKind.source.find((e) => e.options.type === 'batte
 rejects((c) => { delete c.terminals.byKind.switch.find((e) => e.options.type === 'spdt').additionalPorts; });
 rejects((c) => { c.terminals.byKind.bus.find((e) => e.options.inputs === '2').ports.splice(1, 1); });
 rejects((c) => { c.vectors.find((v) => v.expect.netNames).expect.netNames[2] = 'WRONG'; });
+rejects((c) => { delete c.language.components.inductor.options.find((o) => o.name === 'standard').valuesByType; });
+rejects((c) => { c.vectors.find((v) => v.id === 'transformer-isolated-windings').expect.nodes.T1.core = 'air'; });
+rejects((c) => { c.vectors.find((v) => v.id === 'transformer-isolated-windings').expect.nodes.T1.dots = 'opposite'; });
 
 if (process.argv[2] === '--update') writeFileSync(baseline, fingerprint + '\n');
 assert.equal(fingerprint, readFileSync(baseline, 'utf8').trim(),
