@@ -61,6 +61,14 @@ export const METER_TYPES = /* @__PURE__ */ w('voltmeter ammeter');
 export type MeterType = (typeof METER_TYPES)[number];
 export const LOAD_TYPES = /* @__PURE__ */ w('lamp motor speaker buzzer');
 export type LoadType = (typeof LOAD_TYPES)[number];
+/** Core style for two-winding transformer symbols. */
+export const TRANSFORMER_CORES = /* @__PURE__ */ w('iron air');
+/** Transformer magnetic core symbol style. */
+export type TransformerCore = (typeof TRANSFORMER_CORES)[number];
+/** Polarity dot convention for two-winding transformer symbols. */
+export const TRANSFORMER_DOTS = /* @__PURE__ */ w('none same opposite');
+/** Transformer winding polarity dot placement. */
+export type TransformerDots = (typeof TRANSFORMER_DOTS)[number];
 
 /** Classical logic gates with IEEE- and IEC-style vector contours. */
 export const CLASSICAL_GATE_KINDS = /* @__PURE__ */ w('nand nor xor xnor and or not');
@@ -114,7 +122,8 @@ export const COMPONENT_KINDS = /* @__PURE__ */ (() => [
 	...QUANTUM_GATE_KINDS,
 	...QUANTUM_SPECIAL_KINDS,
 	...UML_COMPONENT_KINDS,
-	'ic'
+	'ic',
+	'transformer'
 ] as const)();
 /** Any component keyword that can begin a declaration. */
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
@@ -204,9 +213,9 @@ export const SCHEMATIC_LABEL_POSITIONS = /* @__PURE__ */ w('auto top bottom left
 /** Component text placement relative to the symbol body. */
 export type SchematicLabelPosition = (typeof SCHEMATIC_LABEL_POSITIONS)[number];
 
-/** Drafting standard for resistors and classical logic gates. */
+/** Drafting standard for resistors, fixed inductors, and classical logic gates. */
 export const SCHEMATIC_STANDARDS = /* @__PURE__ */ w('ieee iec');
-/** Supported drafting standard (`'ieee'` zigzag/distinctive or `'iec'` rectangular). */
+/** Supported drafting standard (`'ieee'` coil/zigzag/distinctive or `'iec'` rectangular). */
 export type SchematicStandard = (typeof SCHEMATIC_STANDARDS)[number];
 
 /** Built-in self-contained colour presets for standalone/CSP-safe SVG output. */
@@ -225,7 +234,7 @@ export interface SchematicFence {
 	title: string;
 	/** Default label visibility for non-UML components; omitted defaults to `'both'`. */
 	labels?: SchematicLabelMode;
-	/** Default drafting standard for resistors and classical logic gates; omitted defaults to `'ieee'`. */
+	/** Default drafting standard for resistors, fixed inductors, and classical logic gates; omitted defaults to `'ieee'`. */
 	standard?: SchematicStandard;
 	/** Optional per-compilation resource budget; omitted fields keep defaults. */
 	limits?: SchematicLimitOptions;
@@ -299,14 +308,24 @@ export interface DirectionalComponentBase extends ComponentBase {
 	orientation?: SchematicOrientation;
 }
 
-/** Parsed resistor, capacitor, or inductor component. */
+/** Parsed resistor, capacitor, or two-terminal inductor component. */
 export interface PassiveComponent extends DirectionalComponentBase {
 	/** Specific two-terminal passive kind. */
 	kind: PassiveKind;
 	/** Non-default construction variant; absence means fixed. */
 	passiveType?: PassiveType;
-	/** Non-default resistor drafting standard (`'iec'` rectangular); absence means `'ieee'`. */
+	/** Non-default drafting standard (`'iec'` rectangular) for resistors and fixed inductors; absence means `'ieee'`. */
 	standard?: SchematicStandard;
+}
+
+/** Parsed two-winding transformer with independent primary and secondary terminal pairs. */
+export interface TransformerComponent extends DirectionalComponentBase {
+	/** Discriminant for two-winding transformer components. */
+	kind: 'transformer';
+	/** Magnetic core rendering style (`'iron'` draws core bars; `'air'` omits them). */
+	core: TransformerCore;
+	/** Optional winding polarity dots (`'none'`, `'same'`, or `'opposite'`). */
+	dots: TransformerDots;
 }
 
 /** Parsed diode with its selected physical symbol variant. */
@@ -564,6 +583,7 @@ export type SchematicComponent =
 	| QuantumGateComponent
 	| QuantumSpecialComponent
 	| IcComponent
+	| TransformerComponent
 	| UmlComponent;
 
 /** UML relationship semantics used to derive line style and endpoint markers. */

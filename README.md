@@ -63,7 +63,7 @@ kind:ID "label" right-of REF by 190 #color [options]
 SOURCE.port -> TARGET.port #color [line|bezier|ortho options]
 ```
 
-The quoted label may be left out: `junction:J1 at (300, 120) #slate` draws the designator alone. Non-UML components also accept `labels=both|value|id|none` (or `labels="..."` on the `schemd` fence) and `label-pos=auto|top|bottom|left|right`, and labels render built-in TeX-style math (subscripts, superscripts, all Greek letters, `\text`/`\mathrm`/`\rm`, spacing escapes, and common engineering symbols). Set `standard="iec"` on the fence (or `standard=iec` on individual resistors and classical logic gates) to switch from IEEE to IEC symbols; `switch` supports `spst`, `spst-closed`, `spdt`, `pushbutton`, `pushbutton-nc`, and `relay`. Pass `standalone: true` to emit a bare `<svg>` without the `<figure>` wrapper, `palette: "light" | "dark"` (or a custom color map) for self-contained CSP-safe presentation colors with zero inline `style=` attributes, and `description` to customize the `<desc>` element.
+The quoted label may be left out: `junction:J1 at (300, 120) #slate` draws the designator alone. Non-UML components also accept `labels=both|value|id|none` (or `labels="..."` on the `schemd` fence) and `label-pos=auto|top|bottom|left|right`, and labels render built-in TeX-style math (subscripts, superscripts, all Greek letters, `\text`/`\mathrm`/`\rm`, spacing escapes, and common engineering symbols). Set `standard="iec"` on the fence (or `standard=iec` on individual resistors, fixed inductors, and classical logic gates) to switch from IEEE to IEC symbols; `transformer` represents an isolated two-winding transformer (`core=iron|air`, `dots=none|same|opposite`) with `primary-in`, `primary-out`, `secondary-in`, and `secondary-out` ports; `switch` supports `spst`, `spst-closed`, `spdt`, `pushbutton`, `pushbutton-nc`, and `relay`. Pass `standalone: true` to emit a bare `<svg>` without the `<figure>` wrapper, `palette: "light" | "dark"` (or a custom color map) for self-contained CSP-safe presentation colors with zero inline `style=` attributes, and `description` to customize the `<desc>` element.
 
 A block you draw more than once can be written once as a sub-circuit and placed by name. Instances may nest, take parameters, and are reached through the terminals the block exposes:
 
@@ -131,7 +131,7 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/1.8/over
 
 ## Compatibility
 
-Version 1.8.2 preserves the 1.8.1 API and all 16 public entry points.
+Version 1.9.0 preserves the 1.8.2 API and all 16 public entry points, adding IEC fixed inductors and a four-terminal `transformer` component. Existing `standard="iec"` sheets with fixed inductors now draw the IEC 60617-04-03-01 solid rectangle instead of IEEE coils.
 
 ### Migrating from 0.8 to 1.0
 

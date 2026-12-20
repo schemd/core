@@ -42,7 +42,8 @@ Hash before decoding. Re-encoding a map can change key order. The sidecar also w
   A Go decoder can use `json.RawMessage` for each limit, and Rust can use an untagged enum.
 - `language.components[kind]` supplies family and ordered option definitions. Options include
   enum values, numeric ranges, text or list constraints and defaults where defined.
-  Resolve `defaultsByType[type]` before the ordinary default. Apply `requiresOneOf` and
+  Resolve `defaultsByType[type]` before the ordinary default, and restrict enum values to
+  `valuesByType[type]` when present for the chosen variant. Apply `requiresOneOf` and
   `conflicts` before accepting the combination. Read the sheet standard from
   `language.fence.attributes.standard`. Check the part's own option list for override support.
 - `terminals.coverage` is `examples`. Each `byKind[kind]` entry pairs a string-valued
@@ -61,7 +62,7 @@ Hash before decoding. Re-encoding a map can change key order. The sidecar also w
 - `vectors` contains independent expectations identified by stable `id`. Compile the exact
   `source` with its `fence`. Rendering is optional. Success requires all `expect.nodes`
   keyed by component ID, including kind, ordered ports, any used `additionalPorts`,
-  and effective `type`, `style`, `control` and `standard` where specified. Resolve aliases before comparing connections. In the battery case, `B1.out`
+  and effective `type`, `style`, `control`, `standard`, `core` and `dots` where specified. Resolve aliases before comparing connections. In the battery case, `B1.out`
   addresses `B1.positive`.
 - `expect.nets` partitions canonical `id.port` strings, including singleton sets for
   every unwired terminal. Compare sets or sort each set and then the sets by first

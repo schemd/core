@@ -23,6 +23,8 @@ import {
 	SCHEMATIC_STANDARDS,
 	SOURCE_TYPES,
 	SWITCH_TYPES,
+	TRANSFORMER_CORES,
+	TRANSFORMER_DOTS,
 	SchematicSyntaxError,
 	TRANSISTOR_TYPES,
 	UML_COMPONENT_KINDS,
@@ -34,6 +36,7 @@ export interface SchematicEnumOption {
 	readonly type: 'enum';
 	readonly values: readonly string[];
 	readonly default?: string;
+	readonly valuesByType?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface SchematicNumberOption {
@@ -115,10 +118,16 @@ define(['ground'], 'electrical', [{ name: 'style', type: 'enum', values: GROUND_
 define(['junction', 'testpoint'], 'electrical', []);
 define(['connector'], 'electrical', [orientation]);
 const standardOpt: SchematicEnumOption = { name: 'standard', type: 'enum', values: SCHEMATIC_STANDARDS, default: 'ieee' };
+const inductorStandardOpt: SchematicEnumOption = { ...standardOpt, valuesByType: { coupled: ['ieee'], transformer: ['ieee'] } };
 define(['resistor'], 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
+define(['inductor'], 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
+define(['transformer'], 'electrical', [
+	{ name: 'core', type: 'enum', values: TRANSFORMER_CORES, default: 'iron' },
+	{ name: 'dots', type: 'enum', values: TRANSFORMER_DOTS, default: 'none' },
+	orientation
+]);
 for (const [kind, values] of [
 	['capacitor', [PASSIVE_TYPES[0], PASSIVE_TYPES[1], PASSIVE_TYPES[6]]],
-	['inductor', [PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]],
 	['diode', DIODE_TYPES],
 	['transistor', TRANSISTOR_TYPES],
 	['source', SOURCE_TYPES],
@@ -194,6 +203,7 @@ const FIXED_PORTS: Readonly<Record<string, readonly string[]>> = {
 	junction: ['node'],
 	testpoint: ['node'],
 	amplifier: ['positive', 'negative', 'out', 'v+', 'v-'],
+	transformer: ['primary-in', 'primary-out', 'secondary-in', 'secondary-out'],
 	logic: ['out'],
 	clock: ['out'],
 	prepare: ['out'],
@@ -238,8 +248,15 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 		const raw = options[opt.name];
 		switch (opt.type) {
 			case 'enum':
-				if (opt.name !== 'type' && raw !== undefined && !opt.values.includes(raw)) {
-					err(`Option ${opt.name} must be one of: ${opt.values.join(', ')}.`);
+				if (opt.name !== 'type' && raw !== undefined) {
+					const allowed = opt.valuesByType?.[chosenType] ?? opt.values;
+					if (!allowed.includes(raw)) {
+						err(
+							opt.values.includes(raw)
+								? `Option ${opt.name}=${raw} is not supported for ${kind} type ${chosenType}; allowed values: ${allowed.join(', ')}.`
+								: `Option ${opt.name} must be one of: ${opt.values.join(', ')}.`
+						);
+					}
 				}
 				break;
 			case 'integer':

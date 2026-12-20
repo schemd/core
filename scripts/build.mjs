@@ -102,9 +102,10 @@ const modelTupleRefs = [
 			...typesMod.QUANTUM_GATE_KINDS,
 			...typesMod.QUANTUM_SPECIAL_KINDS,
 			...typesMod.UML_COMPONENT_KINDS,
-			'ic'
+			'ic',
+			'transformer'
 		],
-		'readonly[...typeof PASSIVE_KINDS,...typeof ANALOG_KINDS,...typeof ELECTRICAL_COMPONENT_KINDS,...typeof CLASSICAL_GATE_KINDS,...typeof DIGITAL_COMPONENT_KINDS,...typeof QUANTUM_GATE_KINDS,...typeof QUANTUM_SPECIAL_KINDS,...typeof UML_COMPONENT_KINDS,"ic"]'
+		'readonly[...typeof PASSIVE_KINDS,...typeof ANALOG_KINDS,...typeof ELECTRICAL_COMPONENT_KINDS,...typeof CLASSICAL_GATE_KINDS,...typeof DIGITAL_COMPONENT_KINDS,...typeof QUANTUM_GATE_KINDS,...typeof QUANTUM_SPECIAL_KINDS,...typeof UML_COMPONENT_KINDS,"ic","transformer"]'
 	]
 ];
 

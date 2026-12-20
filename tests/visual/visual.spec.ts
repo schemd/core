@@ -217,3 +217,70 @@ test('standalone default-mode palette export paints every internal text marking 
 	expect(textStyles.find((t) => t.text === 'V')?.fill).toBe('rgb(242, 181, 88)');
 	expect(textStyles.find((t) => t.text === 'MUX')?.fill).toBe('rgb(87, 215, 196)');
 });
+
+test('IEC inductors and two-winding transformers render crisply in embedded-css and dark palette modes', async ({ page }) => {
+	const src = [
+		'resistor:R1 "1 k\\Omega" at (100, 120) #amber [standard=iec]',
+		'inductor:L1 "10 mH" at (280, 120) #purple [standard=iec]',
+		'inductor:L2 "22 mH" at (460, 120) #purple [standard=iec]',
+		'transformer:T1 "10:1" at (140, 260) #blue [dots=same]',
+		'transformer:T2 "1:1" at (320, 260) #emerald [core=air dots=opposite]',
+		'transformer:T3 "2:1" at (500, 260) #purple'
+	].join('\n');
+	for (const opts of [
+		{ mode: 'embedded-css' as const, idPrefix: 'v19-css' },
+		{ mode: 'default' as const, standalone: true, palette: 'dark' as const, idPrefix: 'v19-dark' }
+	]) {
+		const { svg } = compileSchematic(src, { title: 'Inductors and transformers', ...opts });
+		await page.setContent(`<!doctype html><body>${svg}</body>`);
+		const uses = await page.locator('svg g.schematic-component > use.schematic-component-vector').evaluateAll((els) =>
+			els.map((el) => {
+				const rect = el.getBoundingClientRect();
+				return {
+					href: el.getAttribute('href'),
+					color: getComputedStyle(el).color,
+					w: Math.round(rect.width),
+					h: Math.round(rect.height)
+				};
+			})
+		);
+		const iecInductors = uses.filter((u) => u.href === `#${opts.idPrefix}-symbol-inductor-iec`);
+		expect(iecInductors, opts.idPrefix).toHaveLength(2);
+		for (const u of iecInductors) {
+			expect(u.w, opts.idPrefix).toBeGreaterThanOrEqual(84);
+			expect(u.h, opts.idPrefix).toBeGreaterThanOrEqual(16);
+			if (opts.palette === 'dark') expect(u.color, opts.idPrefix).toBe('rgb(180, 144, 245)');
+		}
+
+		const xfmrs = uses.filter((u) => u.href?.includes('symbol-transformer-'));
+		expect(xfmrs, opts.idPrefix).toHaveLength(3);
+		for (const u of xfmrs) {
+			expect(u.w, opts.idPrefix).toBeGreaterThanOrEqual(84);
+			expect(u.h, opts.idPrefix).toBeGreaterThanOrEqual(44);
+		}
+		if (opts.palette === 'dark') {
+			expect(xfmrs[0]!.color).toBe('rgb(122, 168, 255)');
+			expect(xfmrs[1]!.color).toBe('rgb(99, 217, 138)');
+			expect(xfmrs[2]!.color).toBe('rgb(180, 144, 245)');
+		}
+
+		// Verify the symbol definitions themselves carry the filled IEC rectangle and polarity dots.
+		const defRect = await page.locator(`#${opts.idPrefix}-symbol-inductor-iec rect[width="52"][height="16"]`).evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const b = (el as SVGRectElement).getBBox();
+			return { fill: cs.fill, w: b.width, h: b.height };
+		});
+		expect(defRect.fill, opts.idPrefix).not.toBe('none');
+		expect(defRect.w, opts.idPrefix).toBe(52);
+		expect(defRect.h, opts.idPrefix).toBe(16);
+
+		const dots = await page.locator('svg defs circle[r="3"]').evaluateAll((els) =>
+			els.map((el) => ({ cx: el.getAttribute('cx'), cy: el.getAttribute('cy'), fill: getComputedStyle(el).fill }))
+		);
+		expect(dots, opts.idPrefix).toHaveLength(4);
+		for (const dot of dots) {
+			expect(dot.fill, opts.idPrefix).not.toBe('none');
+			expect(dot.fill, opts.idPrefix).not.toBe('rgba(0, 0, 0, 0)');
+		}
+	}
+});
