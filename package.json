@@ -1,8 +1,8 @@
 {
   "name": "@schemd/core",
   "version": "1.9.0",
-  "description": "Zero-dependency text-to-SVG compiler for schematics and UML.",
-  "homepage": "https://schemd.johnowolabiidogun.dev",
+  "description": "Zero-dependency TypeScript compiler for electrical schematics, digital and quantum circuit diagrams, and UML as SVG.",
+  "homepage": "https://schemd.johnowolabiidogun.dev/packages/core",
   "bugs": {
     "url": "https://github.com/schemd/core/issues"
   },
@@ -119,10 +119,13 @@
   "keywords": [
     "schemd",
     "schematic",
+    "circuit-diagram",
+    "electronics",
     "svg",
+    "typescript",
     "compiler",
-    "engineering",
-    "uml"
+    "uml",
+    "quantum-circuit"
   ],
   "license": "MIT"
 }
