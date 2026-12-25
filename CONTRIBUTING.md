@@ -27,7 +27,7 @@ even if you skip the rest — they are what a pull request is measured against.
 
 ## Setup
 
-Node 24 or newer, and Bun (pinned to `bun@1.4.3`).
+Node 24 or newer, and Bun (pinned to `bun@1.5.0`).
 
 ```sh
 bun install
