@@ -14,7 +14,7 @@
     "name": "John Owolabi Idogun",
     "url": "https://www.johnowolabiidogun.dev"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "type": "module",
   "sideEffects": false,
   "browser": false,
@@ -107,11 +107,11 @@
     "test:fuzz:contract": "node scripts/fuzz.mjs 20000"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
-    "@vitest/coverage-v8": "^5.0.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.5",
-    "vitest": "^5.0.5"
+    "@playwright/test": "^1.66.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=24"
