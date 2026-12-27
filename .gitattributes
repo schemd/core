@@ -1,0 +1,4 @@
+# Keep the npm file sizes stable across native Windows and Unix checkouts.
+/LICENSE text eol=lf
+/README.md text eol=lf
+/package.json text eol=lf

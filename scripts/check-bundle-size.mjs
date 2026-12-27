@@ -1,9 +1,9 @@
 /**
- * Two budgets, because there are two honest answers to "how big is schemd?".
+ * Measure the compiler, root and schema from both source and the distribution.
  *
  * The compiler budget measures what a host pays to *compile*: the entry tree
- * shaken down to `compileSchematic`. That is the figure the README quotes and
- * the one a real consumer ships.
+ * shaken down to `compileSchematic`. A consumer that imports only the
+ * compiler should never pay for unrelated tools.
  *
  * The package budget measures the whole public entry with nothing shaken away —
  * what registry size tools such as Bundlephobia report, because they bundle
@@ -243,7 +243,12 @@ async function measure({ module, entry }) {
 }
 
 const failures = [];
-for (const budget of BUDGETS) {
+const packed = BUDGETS.map((budget) => ({
+	...budget,
+	label: 'Built ' + budget.label,
+	module: budget.module.replace('../src/', '../dist/').replace(/\.ts$/, '.js')
+}));
+for (const budget of process.argv.includes('--built') ? [...BUDGETS, ...packed] : BUDGETS) {
 	const { minifiedBytes, gzipBytes, brotliBytes } = await measure(budget);
 	const headroom = budget.maxGzipBytes - gzipBytes;
 	if (brotliBytes > budget.maxBrotliBytes) {

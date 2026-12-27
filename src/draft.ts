@@ -53,6 +53,7 @@ const RINGS = 8;
  * @param waiting - Components placed by a relation that is resolved after this
  *   pass; they have no position yet, so nothing is measured from them.
  * @param connections - Validated connections, in source order.
+ * @internal
  */
 export function draftPlacements(
 	components: readonly SchematicComponent[],

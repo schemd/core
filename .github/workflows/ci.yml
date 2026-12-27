@@ -86,7 +86,7 @@ jobs:
         run: bun run contract
 
       - name: Enforce compiler size budget
-        run: bun run size
+        run: bun run size --built
 
       - name: Fuzz the compile and diagnose contract
         run: bun run test:fuzz:contract

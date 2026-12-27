@@ -1,5 +1,7 @@
+/** @internal */
 export const UNIT = 1000;
 
+/** @internal */
 export interface IPoint {
 	readonly x: number;
 	readonly y: number;
@@ -12,25 +14,31 @@ export interface IRect {
 	readonly maxY: number;
 }
 
+/** @internal */
 export type Turn = 0 | 1 | 2 | 3;
 
+/** @internal */
 export function roundDiv(numerator: number, denominator: number): number {
 	const rounded = Math.floor(Math.abs(numerator) / denominator + 0.5);
 	return numerator < 0 ? -rounded : rounded;
 }
 
+/** @internal */
 export function toMilli(value: number): number {
 	return Number.isInteger(value) ? value * UNIT + 0 : roundDiv(value * UNIT, 1);
 }
 
+/** @internal */
 export function fromMilli(value: number): number {
 	return value / UNIT;
 }
 
+/** @internal */
 export function fmt(value: number): string {
 	return value === 0 ? '0' : String(value / UNIT);
 }
 
+/** @internal */
 export function bsearch(length: number, before: (index: number) => boolean, low = 0): number {
 	let high = length;
 	while (low < high) {
@@ -41,6 +49,7 @@ export function bsearch(length: number, before: (index: number) => boolean, low 
 	return low;
 }
 
+/** @internal */
 export function lowerBound(values: ArrayLike<number>, target: number, low = 0): number {
 	let high = values.length;
 	while (low < high) {
@@ -51,9 +60,12 @@ export function lowerBound(values: ArrayLike<number>, target: number, low = 0): 
 	return low;
 }
 
+/** @internal */
 export const epKey = (e: { readonly componentId: string; readonly port: string }): string => `${e.componentId}.${e.port}`;
+/** @internal */
 export const indexById = <T extends { readonly id: string }>(items: readonly T[]): Map<string, T> => new Map(items.map((item) => [item.id, item]));
 
+/** @internal */
 export interface MutableRect {
 	minX: number;
 	minY: number;
@@ -61,8 +73,10 @@ export interface MutableRect {
 	maxY: number;
 }
 
+/** @internal */
 export const emptyRect = (): MutableRect => ({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
 
+/** @internal */
 export function growRect(r: MutableRect, x0: number, y0: number, x1 = x0, y1 = y0): void {
 	if (x0 < r.minX) r.minX = x0;
 	if (y0 < r.minY) r.minY = y0;
@@ -70,6 +84,7 @@ export function growRect(r: MutableRect, x0: number, y0: number, x1 = x0, y1 = y
 	if (y1 > r.maxY) r.maxY = y1;
 }
 
+/** @internal */
 export function spanOf(a: IPoint, b: IPoint): IRect {
 	return {
 		minX: a.x < b.x ? a.x : b.x,
@@ -79,12 +94,14 @@ export function spanOf(a: IPoint, b: IPoint): IRect {
 	};
 }
 
+/** @internal */
 export function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 	const list = map.get(key);
 	if (list === undefined) map.set(key, [value]);
 	else list.push(value);
 }
 
+/** @internal */
 export function unions(count: number): { find(index: number): number; tie(map: Map<string, number>, key: string, index: number): void } {
 	const parent = new Int32Array(count);
 	for (let i = 0; i < count; i += 1) parent[i] = i;
@@ -109,30 +126,36 @@ export function unions(count: number): { find(index: number): number; tie(map: M
 	};
 }
 
+/** @internal */
 export function rotate(point: IPoint, turn: Turn): IPoint {
 	const x = point.x + 0;
 	const y = point.y + 0;
 	return turn === 0 ? { x, y } : turn === 1 ? { x: 0 - y, y: x } : turn === 2 ? { x: 0 - x, y: 0 - y } : { x: y, y: 0 - x };
 }
 
+/** @internal */
 export function overlaps(l: IRect, r: IRect): boolean {
 	return l.minX < r.maxX && l.maxX > r.minX && l.minY < r.maxY && l.maxY > r.minY;
 }
 
+/** @internal */
 export function contains(outer: IRect, inner: IRect): boolean {
 	return outer.minX <= inner.minX && outer.minY <= inner.minY && outer.maxX >= inner.maxX && outer.maxY >= inner.maxY;
 }
 
+/** @internal */
 export function inflate(rect: IRect, margin: number): IRect {
 	return { minX: rect.minX - margin, minY: rect.minY - margin, maxX: rect.maxX + margin, maxY: rect.maxY + margin };
 }
 
+/** @internal */
 export function axisSegmentEntersRect(a: IPoint, b: IPoint, rect: IRect): boolean {
 	return a.y === b.y
 		? a.y > rect.minY && a.y < rect.maxY && Math.max(a.x, b.x) > rect.minX && Math.min(a.x, b.x) < rect.maxX
 		: a.x > rect.minX && a.x < rect.maxX && Math.max(a.y, b.y) > rect.minY && Math.min(a.y, b.y) < rect.maxY;
 }
 
+/** @internal */
 export function segmentEntersRect(a: IPoint, b: IPoint, rect: IRect): boolean {
 	if (a.y === b.y || a.x === b.x) return axisSegmentEntersRect(a, b, rect);
 	const dx = b.x - a.x;
@@ -146,6 +169,7 @@ export function segmentEntersRect(a: IPoint, b: IPoint, rect: IRect): boolean {
 	return low < high && high > 0 && low < 1;
 }
 
+/** @internal */
 export function orientation(a: IPoint, b: IPoint, c: IPoint): number {
 	const abx = b.x - a.x;
 	const aby = b.y - a.y;
@@ -164,6 +188,7 @@ function onSegment(a: IPoint, b: IPoint, p: IPoint): boolean {
 	return Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y);
 }
 
+/** @internal */
 export function segmentContact(a: IPoint, b: IPoint, c: IPoint, d: IPoint): 'cross' | 'touch' | undefined {
 	const o1 = orientation(a, b, c);
 	const o2 = orientation(a, b, d);
@@ -176,6 +201,7 @@ export function segmentContact(a: IPoint, b: IPoint, c: IPoint, d: IPoint): 'cro
 	return undefined;
 }
 
+/** @internal */
 export function parseMilli(text: string): number {
 	const point = text.indexOf('.');
 	if (point < 0) {

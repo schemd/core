@@ -19,7 +19,7 @@ function npm(args, cwd) {
 try {
   assert.ok(existsSync(join(root, 'dist/index.js')), 'Build the package before checking its tarball.');
   const [packed] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root));
-  const limit = 300 * 1024;
+  const limit = 230 * 1024;
   assert.ok(packed.unpackedSize < limit, `npm package must be below ${limit} B unpacked, got ${packed.unpackedSize} B`);
   assert.ok(!packed.files.some(({ path }) => path.includes('schemd-contract.json')), 'Publish the contract separately.');
   console.log(`npm package: ${packed.unpackedSize} B unpacked (${limit - packed.unpackedSize} B below limit).`);
@@ -34,7 +34,15 @@ try {
   let typeCheck = `${imports}\n`;
   if (manifest.name === '@schemd/core') {
     typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, TRANSFORMER_CORES, TRANSFORMER_DOTS, type RenderSchematicOptions, type TransformerComponent, type TransformerCore, type TransformerDots } from '@schemd/core';
-import type { ComponentBase } from '@schemd/core/types';
+import type { ComponentBase, AnnotationBase } from '@schemd/core/types';
+import type { SchematicAnnotation, AnnotationBase as RootAnnotationBase } from '@schemd/core';
+declare const reference: SchematicAnnotation;
+const base: AnnotationBase = reference;
+const shared: RootAnnotationBase = base;
+// @ts-expect-error Consumers cannot change validated reference metadata.
+shared.line = 5;
+// @ts-expect-error A private declaration alias must never become a root export.
+import type { Z } from '@schemd/core';
 // @ts-expect-error ComponentBase belongs only to the types subpath.
 import type { ComponentBase as RootBase } from '@schemd/core';
 import { renderSchematicSized } from '@schemd/core/renderer';
@@ -88,7 +96,7 @@ const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100)
   writeFileSync(join(scratch, 'consumer.mjs'), smoke);
   execFileSync(process.execPath, [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });
   execFileSync('bun', [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });
-  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--strict',
+  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--strict', '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess',
     '--noEmit', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext',
     join(scratch, 'consumer.mts')], { cwd: scratch, stdio: 'inherit' });
   console.log(`Verified ${specifiers.length} public entries from ${packed.filename} in Node, Bun, and TypeScript.`);

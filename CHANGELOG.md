@@ -2,6 +2,20 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [Unreleased]
+
+### Performance
+
+- Reduce the unpacked npm package from 254.18 KiB to under 230 KiB. All 16
+  entry points remain available. The release checks now measure compressed
+  bundles from the built JavaScript as well as the TypeScript source.
+- Share schema definitions and allocate a pin set only when validating IC pins.
+
+### Documented
+
+- Keep the runnable example in the README and move detailed usage, limitations
+  and migration notes to the [authoring guide](https://github.com/schemd/core/blob/main/docs/guide.md).
+
 ## [1.10.0] - 2026-12-27
 
 ### Added

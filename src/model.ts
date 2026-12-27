@@ -669,7 +669,7 @@ export const ANNOTATION_POSITIONS = /* @__PURE__ */ w('before mid after');
 export type AnnotationPosition = (typeof ANNOTATION_POSITIONS)[number];
 
 /** Validated directed voltage or current reference annotation. */
-interface AnnotationBase {
+export interface AnnotationBase {
 	/** Micro-math text, or an empty string for an unlabelled reference. */
 	readonly label: string;
 	/** Reference start terminal (`+` for voltage, arrow tail for current). */
