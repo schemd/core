@@ -38,7 +38,7 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   144,487 B minified, 48,660 B brotli-11 and 55,569 B gzip (239 B under the
   55,808 B budget), while the schema entry is 10,674 B minified, 3,867 B
   brotli-11 and 4,398 B gzip (210 B under the 4,608 B budget). The unpacked npm
-  package is 257,291 B (49,909 B below limit) across 16 verified public entries.
+  package is 260,277 B (46,923 B below limit) across 16 verified public entries.
 - All 1,330 tests pass across 43 suites with 100% statement, branch, function
   and line coverage; 215/215 mutants are killed; 10/10 Playwright visual tests
   pass; and the contract is verified for `1.10.0` (`115 kinds, 21 vectors`,

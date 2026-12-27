@@ -32,7 +32,9 @@ independent. An optional colour follows the endpoints and defaults to `#slate`.
 Use `side=auto` (default), `top`, `bottom`, `left` or `right` in brackets.
 Sides are sheet-relative, and must lie beside the reference: a horizontal one
 takes `top` or `bottom`, a vertical one `left` or `right`, and most
-diagonals any of the four.
+diagonals any of the four. An edit that reroutes a wire can turn the stretch
+under a current reference, and a fixed side may then be rejected. `side=auto`
+follows the new direction.
 
 Explicit placements reserve space first. References never overlap one another.
 They also keep clear of part symbols, part text, wire labels and wires where
