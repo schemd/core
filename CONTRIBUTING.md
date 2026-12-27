@@ -18,7 +18,7 @@ even if you skip the rest — they are what a pull request is measured against.
    is fine because the locale is pinned, a bare one is not); coordinates reach the output through the
    three-decimal writer, never as raw interpolated numbers; and where a tie must be broken, break it
    on something in the document — usually source order — and pin the choice with a test.
-4. **The size budgets hold.** Run `bun run size`. Read the numbers from `scripts/check-bundle-size.mjs`
+4. **The size budgets hold.** Run `bun run build && bun run size --built`. Read the numbers from `scripts/check-bundle-size.mjs`
    rather than from prose, including this file, which is why none are quoted here.
 5. **Coverage stays at 100%** on statements, branches, functions, and lines. Enforced by
    `vitest.config.ts`, not by convention.
@@ -43,7 +43,7 @@ If `release:check` fails on a fresh clone, that is a bug worth an issue.
 bun run check          # tsc --noEmit
 bun run test           # all suites
 bun run test -- parser # one suite while iterating
-bun run size           # after anything that could move bytes
+bun run build && bun run size --built  # check source and built JavaScript
 ```
 
 ## The gates
@@ -54,14 +54,14 @@ whether your change should be updating it.
 | Command | Protects | In CI |
 | --- | --- | --- |
 | `bun run check` | Types across the repo, tests included | yes |
-| `bun run test` | Behaviour; 20 suites under `tests/` | via coverage |
+| `bun run test` | Behaviour across all suites under `tests/` | via coverage |
 | `bun run test:coverage` | 100% on all four axes | yes |
 | `bun run test:fuzz` | Bounded fuzzing — no hang, no unhandled throw | via `test` |
-| `bun run test:mutation` | 102 named mutants, all of which must die | yes |
+| `bun run test:mutation` | Every named mutant must be caught | yes |
 | `bun run test:visual` | Chromium pixel goldens | yes |
 | `bun run contract` after build | [Portable contract](docs/contract.md), terminal examples and semantic vectors | yes |
-| `node scripts/check-package.mjs` after build | Unpacked npm size and installed consumers | yes |
-| `bun run size` | gzip and brotli-11 budgets for the compile path and the package | yes |
+| `node scripts/check-package.mjs` after build | Unpacked npm size (<242 KiB) and installed consumers | yes |
+| `bun run size --built` after build | gzip and brotli-11 budgets for compiler, root and schema | yes |
 | `node scripts/benchmark.mjs` | Latency ceilings and per-component scaling | no — local only |
 
 The benchmark stays out of CI because shared runners are too noisy for latency numbers to mean

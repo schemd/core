@@ -19,7 +19,7 @@ function npm(args, cwd) {
 try {
   assert.ok(existsSync(join(root, 'dist/index.js')), 'Build the package before checking its tarball.');
   const [packed] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root));
-  const limit = 300 * 1024;
+  const limit = 242 * 1024;
   assert.ok(packed.unpackedSize < limit, `npm package must be below ${limit} B unpacked, got ${packed.unpackedSize} B`);
   assert.ok(!packed.files.some(({ path }) => path.includes('schemd-contract.json')), 'Publish the contract separately.');
   console.log(`npm package: ${packed.unpackedSize} B unpacked (${limit - packed.unpackedSize} B below limit).`);
@@ -34,7 +34,13 @@ try {
   let typeCheck = `${imports}\n`;
   if (manifest.name === '@schemd/core') {
     typeCheck += `import { compileSchematic, parseSchematic, renderSchematic, TRANSFORMER_CORES, TRANSFORMER_DOTS, type RenderSchematicOptions, type TransformerComponent, type TransformerCore, type TransformerDots } from '@schemd/core';
-import type { ComponentBase } from '@schemd/core/types';
+import type { ComponentBase, AnnotationBase } from '@schemd/core/types';
+import type { SchematicAnnotation, AnnotationBase as RootAnnotationBase } from '@schemd/core';
+declare const reference: SchematicAnnotation;
+const base: AnnotationBase = reference;
+const shared: RootAnnotationBase = base;
+// @ts-expect-error Consumers cannot change validated reference metadata.
+shared.line = 5;
 // @ts-expect-error ComponentBase belongs only to the types subpath.
 import type { ComponentBase as RootBase } from '@schemd/core';
 import { renderSchematicSized } from '@schemd/core/renderer';
@@ -61,6 +67,15 @@ const _tPorts: readonly string[] = describeComponentPorts('transformer');
 void _mapped; void _docs; void _iec; void _core; void _dots; void _xfmr; void _vbt; void _tPorts;\n`;
   }
   writeFileSync(join(scratch, 'consumer.mts'), typeCheck);
+  const tsFiles = [join(scratch, 'consumer.mts')];
+  if (manifest.name === '@schemd/core') {
+    const readme = readFileSync(join(root, 'README.md'), 'utf8');
+    const match = /```ts\r?\n([\s\S]*?)\r?\n```/.exec(readme);
+    assert.ok(match, 'README.md must contain a TypeScript quickstart fence.');
+    const examplePath = join(scratch, 'readme-example.mts');
+    writeFileSync(examplePath, match[1] + '\n');
+    tsFiles.push(examplePath);
+  }
 
   let smoke = `import assert from 'node:assert/strict';\n${imports}\n`;
   if (manifest.name === '@schemd/core') {
@@ -88,9 +103,10 @@ const result = entry0.compileSchematic('resistor:R1 "1 k\\\\Omega" at (160, 100)
   writeFileSync(join(scratch, 'consumer.mjs'), smoke);
   execFileSync(process.execPath, [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });
   execFileSync('bun', [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });
-  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--strict',
+  if (tsFiles.length > 1) execFileSync(process.execPath, [tsFiles[1]], { cwd: scratch, stdio: 'inherit' });
+  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--strict', '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess',
     '--noEmit', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext',
-    join(scratch, 'consumer.mts')], { cwd: scratch, stdio: 'inherit' });
+    ...tsFiles], { cwd: scratch, stdio: 'inherit' });
   console.log(`Verified ${specifiers.length} public entries from ${packed.filename} in Node, Bun, and TypeScript.`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

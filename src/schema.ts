@@ -92,12 +92,14 @@ export interface SchematicComponentSchema {
 	readonly conflicts?: readonly (readonly [string, string])[];
 }
 
-const orientation: SchematicEnumOption = { name: 'orientation', type: 'enum', values: SCHEMATIC_ORIENTATIONS, default: 'right' };
-const labelsOpt: SchematicEnumOption = { name: 'labels', type: 'enum', values: SCHEMATIC_LABEL_MODES, default: 'both' };
-const labelPosOpt: SchematicEnumOption = { name: 'label-pos', type: 'enum', values: SCHEMATIC_LABEL_POSITIONS, default: 'auto' };
+const choice = (name: string, values: readonly string[], fallback: string): SchematicEnumOption =>
+	({ name, type: 'enum', values, default: fallback });
+const orientation: SchematicEnumOption = choice('orientation', SCHEMATIC_ORIENTATIONS, 'right');
+const labelsOpt: SchematicEnumOption = choice('labels', SCHEMATIC_LABEL_MODES, 'both');
+const labelPosOpt: SchematicEnumOption = choice('label-pos', SCHEMATIC_LABEL_POSITIONS, 'auto');
 const fit: SchematicEnumOption = { name: 'fit', type: 'enum', values: ['wires'] };
 const FIT_CONFLICT = [['fit', 'orientation']] as const;
-const variant = (values: readonly string[], fallback = values[0]!): SchematicEnumOption => ({ name: 'type', type: 'enum', values, default: fallback });
+const variant = (values: readonly string[], fallback = values[0]!): SchematicEnumOption => choice('type', values, fallback);
 const count = (name: string, fallback: number, min = 1, max = 32, defaultsByType?: Readonly<Record<string, number>>): SchematicNumberOption => ({
 	name,
 	type: 'integer',
@@ -106,7 +108,7 @@ const count = (name: string, fallback: number, min = 1, max = 32, defaultsByType
 	default: fallback,
 	...(defaultsByType === undefined ? {} : { defaultsByType })
 });
-const busWidth = (fallback: number, min: number): SchematicNumberOption => ({ name: 'width', type: 'integer', min, max: 256, default: fallback });
+const busWidth = (fallback: number, min: number): SchematicNumberOption => count('width', fallback, min, 256);
 const dimension = (name: string): SchematicNumberOption => ({ name, type: 'number', min: 24, max: 2048 });
 const rows = (name: string): SchematicRowsOption => ({ name, type: 'rows', maxItems: 64, maxLength: 256 });
 const pins = (name: string): SchematicPinsOption => ({ name, type: 'pins', maxItems: 64, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$', reserved: ['in', 'out'] });
@@ -119,16 +121,16 @@ const define = (kinds: readonly string[], family: SchematicComponentFamily, opti
 };
 
 define(['port'], 'electrical', [busWidth(1, 1), orientation]);
-define(['ground'], 'electrical', [{ name: 'style', type: 'enum', values: GROUND_STYLES, default: 'signal' }, orientation]);
+define(['ground'], 'electrical', [choice('style', GROUND_STYLES, 'signal'), orientation]);
 define(['junction', 'testpoint'], 'electrical', []);
 define(['connector'], 'electrical', [orientation]);
-const standardOpt: SchematicEnumOption = { name: 'standard', type: 'enum', values: SCHEMATIC_STANDARDS, default: 'ieee' };
+const standardOpt: SchematicEnumOption = choice('standard', SCHEMATIC_STANDARDS, 'ieee');
 const inductorStandardOpt: SchematicEnumOption = { ...standardOpt, valuesByType: { coupled: ['ieee'], transformer: ['ieee'] } };
 define(['resistor'], 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
 define(['inductor'], 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
 define(['transformer'], 'electrical', [
-	{ name: 'core', type: 'enum', values: TRANSFORMER_CORES, default: 'iron' },
-	{ name: 'dots', type: 'enum', values: TRANSFORMER_DOTS, default: 'none' },
+	choice('core', TRANSFORMER_CORES, 'iron'),
+	choice('dots', TRANSFORMER_DOTS, 'none'),
 	orientation
 ]);
 for (const [kind, values] of [
@@ -157,24 +159,35 @@ for (const kind of CLASSICAL_GATE_KINDS) {
 define(['buffer'], 'digital', [variant(BUFFER_TYPES), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
 define(['logic'], 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);
 define(['clock'], 'digital', [count('outputs', 1, 1, 1), orientation]);
-const block = (kind: string, inputs: SchematicNumberOption, outputs: SchematicNumberOption, pre: SchematicOptionSchema[] = [], post: SchematicOptionSchema[] = []) =>
-	define([kind], 'digital', [...pre, inputs, outputs, orientation, fit, ...post], { conflicts: FIT_CONFLICT });
-block('flipflop', count('inputs', 3), count('outputs', 2), [variant(FLIPFLOP_TYPES, 'd')]);
+const block = (
+	kind: string,
+	inputs: number | SchematicNumberOption,
+	outputs: number | SchematicNumberOption,
+	pre: SchematicOptionSchema[] = [],
+	post: SchematicOptionSchema[] = []
+) =>
+	define([kind], 'digital', [
+		...pre,
+		typeof inputs === 'number' ? count('inputs', inputs) : inputs,
+		typeof outputs === 'number' ? count('outputs', outputs) : outputs,
+		orientation, fit, ...post
+	], { conflicts: FIT_CONFLICT });
+block('flipflop', 3, 2, [variant(FLIPFLOP_TYPES, 'd')]);
 block('mux', count('inputs', 2, 1, 32, { demux: 1 }), count('outputs', 1, 1, 32, { demux: 2 }), [variant(MUX_TYPES)]);
-block('encoder', count('inputs', 4), count('outputs', 2));
-block('decoder', count('inputs', 2), count('outputs', 4));
-block('register', count('inputs', 3), count('outputs', 2), [], [busWidth(8, 1)]);
-block('counter', count('inputs', 3), count('outputs', 2));
-block('adder', count('inputs', 2, 1, 32, { full: 3 }), count('outputs', 2), [variant(ADDER_TYPES)]);
-block('comparator', count('inputs', 2), count('outputs', 3));
-block('bus', count('inputs', 1), count('outputs', 2, 1, 32, { joiner: 1 }), [variant(BUS_TYPES, 'splitter')], [busWidth(8, 2)]);
+block('encoder', 4, 2);
+block('decoder', 2, 4);
+block('register', 3, 2, [], [busWidth(8, 1)]);
+block('counter', 3, 2);
+block('adder', count('inputs', 2, 1, 32, { full: 3 }), 2, [variant(ADDER_TYPES)]);
+block('comparator', 2, 3);
+block('bus', 1, count('outputs', 2, 1, 32, { joiner: 1 }), [variant(BUS_TYPES, 'splitter')], [busWidth(8, 2)]);
 
 const qFit = (kinds: readonly string[], opts: readonly SchematicOptionSchema[]) =>
 	define(kinds, 'quantum', [...opts, orientation, fit], { conflicts: FIT_CONFLICT });
 define(['hadamard', 'measure', 'reset', 'prepare', 'classical-bit'], 'quantum', [orientation]);
 define(['qgate', ...NAMED_QUANTUM_GATE_KINDS], 'quantum', [text('parameter'), text('phase'), text('matrix'), orientation]);
 qFit(['cnot'], []);
-const controlOpt: SchematicEnumOption = { name: 'control', type: 'enum', values: ['positive', 'negative', 'classical'], default: 'positive' };
+const controlOpt: SchematicEnumOption = choice('control', ['positive', 'negative', 'classical'], 'positive');
 define(['control'], 'quantum', [controlOpt, orientation]);
 qFit(['controlled'], [controlOpt, text('operator'), count('controls', 1), count('targets', 1)]);
 qFit(['cz', 'cphase'], [count('controls', 1), count('targets', 1)]);
@@ -257,8 +270,7 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 	}
 
 	const vals: Record<string, number> = {};
-	const icPins: string[] = [];
-	const seenPins = new Set<string>();
+	let pins: Set<string> | undefined;
 	for (const opt of schema.options) {
 		const raw = options[opt.name];
 		switch (opt.type) {
@@ -291,33 +303,31 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 					err(`${opt.name} must contain ${opt.minLength} through ${opt.maxLength} characters.`);
 				}
 				break;
-			case 'pins':
-				if (raw !== undefined && raw.trim() !== '') {
-					const list = raw.split(',').map((p) => p.trim());
-					if (list.length > opt.maxItems) err(`${opt.name} supports at most ${opt.maxItems} IC pins.`);
-					for (const pin of list) {
-						if (!PIN_RE.test(pin)) err(`Invalid IC pin name ${pin || '(empty)'}.`);
-						if (opt.reserved.includes(pin)) err(`IC pin ${pin} collides with the reserved ${pin} alias. Use ${pin}1 or another pin name.`);
-						if (seenPins.has(pin)) err(`Duplicate IC pin ${pin}.`);
-						seenPins.add(pin);
-						icPins.push(pin);
-					}
-				}
-				break;
 			case 'rows':
-				if (raw !== undefined && raw.trim() !== '') {
-					const list = raw.split(';').map((r) => r.trim());
-					if (list.length > opt.maxItems) err(`${opt.name} supports at most ${opt.maxItems} rows.`);
-					for (const r of list) {
-						if (r === '' || r.length > opt.maxLength) err(`${opt.name} rows must contain 1 through ${opt.maxLength} characters.`);
+			case 'pins': {
+				if (raw === undefined || raw.trim() === '') break;
+				const isPins = opt.type === 'pins';
+				const list = raw.split(isPins ? ',' : ';');
+				if (list.length > opt.maxItems) err(`${opt.name} supports at most ${opt.maxItems} ${isPins ? 'IC pins' : 'rows'}.`);
+				for (const item of list) {
+					const value = item.trim();
+					if (!isPins) {
+						if (!value || value.length > opt.maxLength) err(`${opt.name} rows must contain 1 through ${opt.maxLength} characters.`);
+						continue;
 					}
+					if (!PIN_RE.test(value)) err(`Invalid IC pin name ${value || '(empty)'}.`);
+					if (opt.reserved.includes(value)) err(`IC pin ${value} collides with the reserved ${value} alias. Use ${value}1 or another pin name.`);
+					pins ??= new Set<string>();
+					if (pins.has(value)) err(`Duplicate IC pin ${value}.`);
+					pins.add(value);
 				}
 				break;
+			}
 		}
 	}
 	if (kind === 'ic') {
-		if (icPins.length === 0) err('An IC must declare at least one pin.');
-		return icPins;
+		if (!pins) return err('An IC must declare at least one pin.');
+		return [...pins];
 	}
 	if (schema.family === 'uml') return ['left', 'right', 'top', 'bottom'];
 	const fixed = FIXED_PORTS[kind];

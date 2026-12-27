@@ -161,12 +161,19 @@ export const SCHEMATIC_LANGUAGE_DESCRIPTOR: SchematicLanguageDescriptor = F({
 
 const quotedList = (items: readonly string[]): string => items.map((item) => `"${item}"`).join(' | ');
 
+const EBNF_ENDPOINT = 'ident , "." , port-ident';
+const EBNF_ARROW = ' , [ ws ] , "->" , [ ws ] , ';
+const EBNF_REFERENCE = ` , ws , endpoint${EBNF_ARROW}endpoint , [ ws , color ] , [ ws , `;
+const GBNF_PAIR = 'ident "." port-ident ws? "->" ws? ident "." port-ident';
+const GBNF_REFERENCE = ` ws ${GBNF_PAIR} (ws color)? (ws "[" ws? `;
+const EBNF_CONNECTORS = 'expose-stmt | annotation | connection | component | empty ) ;';
+
 /** Build a deterministic EBNF grammar for the `schemd` DSL. */
 export function buildSchemdEbnf(): string {
 	return [
 		`(* schemd DSL grammar v${SCHEMATIC_GRAMMAR_VERSION} *)`,
 		'document        = { line , newline } , [ line ] ;',
-		'line            = [ ws ] , ( comment | subcircuit-def | expose-stmt | annotation | connection | component | empty ) ;',
+		`line            = [ ws ] , ( comment | subcircuit-def | ${EBNF_CONNECTORS}`,
 		'comment         = ( "//" | "#" ) , { any-char-except-newline } ;',
 		'fence           = "schemd" , { ws , fence-attr } ;',
 		'fence-attr      = "bounds=\\"" , ( "auto" | uint , "x" , uint ) , "\\""',
@@ -176,10 +183,10 @@ export function buildSchemdEbnf(): string {
 		'',
 		'subcircuit-def  = "subcircuit" , ws , ident , [ ws , "[" , param-list , "]" ] , ws , "{" , newline ,',
 		'                  { subcircuit-line , newline } , [ ws ] , "}" ;',
-		'subcircuit-line = [ ws ] , ( comment | expose-stmt | annotation | connection | component | empty ) ;',
+		`subcircuit-line = [ ws ] , ( comment | ${EBNF_CONNECTORS}`,
 		'param-list      = param-item , { ws , param-item } ;',
 		'param-item      = ident , [ "=" , quoted ] ;',
-		'expose-stmt     = "expose" , ws , port-ident , ws , "=" , ws , ident , "." , port-ident ;',
+		`expose-stmt     = "expose" , ws , port-ident , ws , "=" , ws , ${EBNF_ENDPOINT} ;`,
 		'',
 		'component       = kind , ":" , ident , [ ws , quoted ] , [ ws , placement ] , ws , color , [ ws , comp-options ] ;',
 		'placement       = absolute-pos | relative-pos ;',
@@ -193,16 +200,16 @@ export function buildSchemdEbnf(): string {
 		'comp-options    = "[" , comp-attr , { ws , comp-attr } , "]" ;',
 		'comp-attr       = opt-key , "=" , ( quoted | bare-value ) ;',
 		'',
-		'connection      = ident , "." , port-ident , [ ws ] , "->" , [ ws ] , ident , "." , port-ident , ws , color , [ ws , conn-options ] ;',
+		`connection      = ${EBNF_ENDPOINT}${EBNF_ARROW}${EBNF_ENDPOINT} , ws , color , [ ws , conn-options ] ;`,
 		'conn-options    = "[" , [ conn-token , { ws , conn-token } ] , "]" ;',
 		'conn-token      = curve | stroke-style | signal-kind | uml-relation | "trunk" | "arrow" | "dot"',
 		'                | "marker-start=" , marker | "marker-end=" , marker',
 		'                | "relation=" , uml-relation | "signal=" , signal-kind',
 		'                | "label=" , ( quoted | bare-value ) | "net=" , ident | "width=" , uint ;',
 		'',
-		'annotation      = "voltage" , [ ws , quoted ] , ws , "across" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , voltage-options ]',
-		'                | "current" , [ ws , quoted ] , ws , "along" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , current-options ] ;',
-		'endpoint        = ident , "." , port-ident ;',
+		`annotation      = "voltage" , [ ws , quoted ] , ws , "across"${EBNF_REFERENCE}voltage-options ]`,
+		`                | "current" , [ ws , quoted ] , ws , "along"${EBNF_REFERENCE}current-options ] ;`,
+		`endpoint        = ${EBNF_ENDPOINT} ;`,
 		'voltage-options = "[" , voltage-opt , { ws , voltage-opt } , "]" ;',
 		'voltage-opt     = "side=" , annotation-side | "style=" , annotation-style ;',
 		'current-options = "[" , current-opt , { ws , current-opt } , "]" ;',
@@ -244,10 +251,10 @@ export function buildSchemdGbnf(): string {
 		`alignment ::= ${quotedList(SCHEMATIC_PLACEMENT_SCHEMA.alignments)}`,
 		'comp-opts ::= "[" ws? comp-attr (ws comp-attr)* ws? "]"',
 		'comp-attr ::= opt-key "=" (quoted | bare)',
-		'connection ::= ident "." port-ident ws? "->" ws? ident "." port-ident ws color (ws conn-opts)?',
+		`connection ::= ${GBNF_PAIR} ws color (ws conn-opts)?`,
 		'conn-opts ::= "[" ws? (conn-tok (ws conn-tok)*)? ws? "]"',
 		'conn-tok ::= curve | "solid" | "dashed" | signal-kind | uml-relation | "trunk" | "arrow" | "dot" | ("marker-start=" | "marker-end=") marker | "relation=" uml-relation | "signal=" signal-kind | "label=" (quoted | bare) | "net=" ident | "width=" uint',
-		'annotation ::= ("voltage" (ws quoted)? ws "across" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? voltage-opt (ws voltage-opt)* ws? "]")? | "current" (ws quoted)? ws "along" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? current-opt (ws current-opt)* ws? "]")?)',
+		`annotation ::= ("voltage" (ws quoted)? ws "across"${GBNF_REFERENCE}voltage-opt (ws voltage-opt)* ws? "]")? | "current" (ws quoted)? ws "along"${GBNF_REFERENCE}current-opt (ws current-opt)* ws? "]")?)`,
 		'voltage-opt ::= "side=" annotation-side | "style=" annotation-style',
 		'current-opt ::= "side=" annotation-side | "pos=" annotation-pos',
 		`annotation-side ::= ${quotedList(ANNOTATION_SIDES)}`,

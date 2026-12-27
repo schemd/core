@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, normalizePath } from 'vite';
+import { compactJs, forwardRoot } from './compact.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -59,6 +60,13 @@ execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '
 });
 
 const distDir = join(root, 'dist');
+for (const file of readdirSync(distDir)) {
+	if (!file.endsWith('.js')) continue;
+	const path = join(distDir, file);
+	const code = readFileSync(path, 'utf8');
+	writeFileSync(path, file === 'index.js' ? forwardRoot(code) : compactJs(file, code));
+}
+
 const keepDts = new Set();
 const queue = entries.map((name) => resolve(distDir, `${name}.d.ts`));
 const refRe = /(?:from|import\()\s*['"](\.[^'"]+)['"]/g;

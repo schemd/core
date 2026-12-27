@@ -17,8 +17,10 @@ import {
 	type SchematicStandard
 } from './types.js';
 
+/** @internal */
 export const fmtCount = (n: number): string => n.toLocaleString('en-US');
 
+/** @internal */
 export function fail(
 	message: string,
 	line?: number,
@@ -90,6 +92,7 @@ export const MAX_SCHEMATIC_ANNOTATIONS = 512;
  * asserting on it gives every caller the snapshot it wanted anyway.
  *
  * @param subject - Names the caller in the diagnostic: `Schematic` or `Render`.
+ * @internal
  */
 export function normalizeSchematicBounds(
 	width: unknown,
@@ -116,6 +119,7 @@ export function normalizeSchematicBounds(
  * `'auto'` or left out.
  *
  * @param subject - Names the caller in the diagnostic: `Schematic` or `Render`.
+ * @internal
  */
 export function normalizeSchematicCanvas(raw: unknown, subject: string): SchematicBounds | 'auto' {
 	if (raw === undefined || raw === 'auto') return 'auto';
@@ -126,13 +130,14 @@ export function normalizeSchematicCanvas(raw: unknown, subject: string): Schemat
 	return normalizeSchematicBounds(fields.width, fields.height, subject);
 }
 
-/** Longest accessible diagram title accepted from a fence or a host. */
+/** Longest accessible diagram title accepted from a fence or a host. @internal */
 export const MAX_TITLE_LENGTH = 512;
 
 /**
  * Validate one accessible diagram title.
  *
  * @param subject - Names the caller in the diagnostic: `Schematic` or `Render`.
+ * @internal
  */
 export function normalizeSchematicTitle(value: unknown, subject: string): string {
 	if (typeof value !== 'string' || !value.trim()) {
@@ -146,7 +151,7 @@ export function normalizeSchematicTitle(value: unknown, subject: string): string
 	return value;
 }
 
-/** Validate a fence- or render-level component label visibility mode. */
+/** Validate a fence- or render-level component label visibility mode. @internal */
 export function normalizeSchematicLabels(raw: unknown, subject: string): SchematicLabelMode {
 	if (raw === undefined) return 'both';
 	if (!(SCHEMATIC_LABEL_MODES as readonly unknown[]).includes(raw)) {
@@ -155,7 +160,7 @@ export function normalizeSchematicLabels(raw: unknown, subject: string): Schemat
 	return raw as SchematicLabelMode;
 }
 
-/** Validate a fence- or compile-level drafting standard (`ieee` or `iec`). */
+/** Validate a fence- or compile-level drafting standard (`ieee` or `iec`). @internal */
 export function normalizeSchematicStandard(raw: unknown, subject: string): SchematicStandard {
 	if (raw === undefined) return 'ieee';
 	if (!(SCHEMATIC_STANDARDS as readonly unknown[]).includes(raw)) {
@@ -258,6 +263,7 @@ export function resolveSchematicLimits(value: unknown): SchematicResolvedLimits 
 	return resolved;
 }
 
+/** @internal */
 export function normalizeSchematicFence(
 	value: unknown,
 	subject: string,
