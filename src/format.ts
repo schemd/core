@@ -26,6 +26,7 @@ import {
 	type PassiveComponent,
 	type QuantumGateComponent,
 	type QuantumSpecialComponent,
+	type SchematicAnnotation,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicConnection,
@@ -202,6 +203,18 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 	return `${epKey(connection.from)} -> ${epKey(connection.to)} ${formatSchematicColor(connection.color)}${optPart}`;
 }
 
+/** Format one parsed annotation into a canonical `schemd` declaration line. */
+export function formatAnnotationDeclaration(annotation: SchematicAnnotation): string {
+	const prep = annotation.quantity === 'voltage' ? 'across' : 'along';
+	const opts: string[] = [];
+	if (annotation.side !== 'auto') opts.push(`side=${annotation.side}`);
+	if (annotation.quantity === 'voltage' && annotation.style !== undefined && annotation.style !== 'arrow') opts.push(`style=${annotation.style}`);
+	if (annotation.quantity === 'current' && annotation.pos !== undefined && annotation.pos !== 'mid') opts.push(`pos=${annotation.pos}`);
+	const colorPart = annotation.color.kind === 'token' && annotation.color.value === 'slate' ? '' : ` ${formatSchematicColor(annotation.color)}`;
+	const optPart = opts.length === 0 ? '' : ` [${opts.join(' ')}]`;
+	return `${annotation.quantity} "${annotation.label}" ${prep} ${epKey(annotation.from)} -> ${epKey(annotation.to)}${colorPart}${optPart}`;
+}
+
 /** Serialize a validated {@link SchematicDocument} to canonical, newline-terminated `schemd` DSL. */
 export function formatSchematicDocument(document: SchematicDocument): string;
 export function formatSchematicDocument(document: SchematicDocument, options?: FormatSchematicOptions): string;
@@ -209,7 +222,8 @@ export function formatSchematicDocument(document: SchematicDocument, options?: F
 	const fmtOpts: FormatSchematicOptions = { standard: optStandard(options) ?? document.standard ?? 'ieee' };
 	const comps = document.components.map((c) => formatComponentDeclaration(c, fmtOpts));
 	const conns = document.connections.map(formatConnectionDeclaration);
-	const blocks = [comps.join('\n'), conns.join('\n')].filter((b) => b.length > 0);
+	const annos = (document.annotations ?? []).map(formatAnnotationDeclaration);
+	const blocks = [comps.join('\n'), conns.join('\n'), annos.join('\n')].filter((b) => b.length > 0);
 	return blocks.length === 0 ? '' : `${blocks.join('\n\n')}\n`;
 }
 
@@ -267,7 +281,7 @@ export function materializePlacements(
 	const lines = source.split('\n');
 	walkTopLevel(lines, (i, _raw, indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl === undefined || decl.form === 'connection' || decl.form === 'absolute') return;
+		if (decl === undefined || decl.form === 'connection' || decl.form === 'annotation' || decl.form === 'absolute') return;
 		if (decl.form === 'relative' && !includeRelative) return;
 		const placed = byId.get(decl.id.text);
 		if (placed === undefined) return;
@@ -326,7 +340,7 @@ const findComponentLine = (lines: readonly string[], id: string): number => {
 	let found = -1;
 	walkTopLevel(lines, (i, _raw, _indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl !== undefined && decl.form !== 'connection' && decl.id.text === id) {
+		if (decl !== undefined && decl.form !== 'connection' && decl.form !== 'annotation' && decl.id.text === id) {
 			found = i;
 			return true;
 		}
@@ -375,7 +389,7 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 				if (edit.removeConnections !== false) {
 					for (let i = lines.length - 1; i >= 0; i -= 1) {
 						const decl = scanDeclaration(lines[i]!.trim(), false);
-						if (decl?.form === 'connection' && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) lines.splice(i, 1);
+						if ((decl?.form === 'connection' || decl?.form === 'annotation') && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) lines.splice(i, 1);
 					}
 				}
 				break;
@@ -383,14 +397,14 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 			case 'move-component': {
 				const idx = requireComponentLine(lines, edit.id);
 				const [indent, trimmed] = splitIndent(lines[idx]!);
-				const decl = scanDeclaration(trimmed, false) as Exclude<DeclarationSyntax, { form: 'connection' }>;
+				const decl = scanDeclaration(trimmed, false) as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>;
 				lines[idx] = `${indent}${decl.kind.text}:${edit.id}${fmtLabel(decl.label?.text)}${fmtAt(edit.x, edit.y)} ${decl.tail.text}`;
 				break;
 			}
 			case 'set-label': {
 				const idx = requireComponentLine(lines, edit.id);
 				const [indent, trimmed] = splitIndent(lines[idx]!);
-				const decl = scanDeclaration(trimmed, true) as Exclude<DeclarationSyntax, { form: 'connection' }>;
+				const decl = scanDeclaration(trimmed, true) as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>;
 				const headEnd = decl.id.end;
 				lines[idx] = `${indent}${trimmed.slice(0, headEnd)}${fmtLabel(edit.label)}${trimmed.slice(decl.label !== undefined ? decl.label.end + 1 : headEnd)}`;
 				break;

@@ -68,12 +68,27 @@ export interface RecoveredConnection {
 	readonly trunk?: boolean;
 }
 
+/** One recovered directed voltage or current annotation. */
+export interface RecoveredAnnotation {
+	readonly quantity: 'voltage' | 'current';
+	readonly label: string;
+	readonly from: string;
+	readonly to: string;
+	readonly line: number;
+	readonly side: string;
+	readonly style?: string;
+	readonly pos?: string;
+	readonly color: SchematicColor;
+}
+
 /** The result of reading a compiled diagram back into declarations. */
 export interface SchematicRecovery {
 	/** Components in the order the markup carried them, which is source order. */
 	readonly components: readonly RecoveredComponent[];
 	/** Connections in source order. */
 	readonly connections: readonly RecoveredConnection[];
+	/** Directed voltage and current annotations in source order; omitted when empty. */
+	readonly annotations?: readonly RecoveredAnnotation[];
 	/** Canonical DSL, ready to paste into a playground. */
 	readonly source: string;
 	/**
@@ -91,6 +106,7 @@ export interface SchematicRecovery {
 const NODE_GROUP =
 	/<g class="schematic-component"([^<>]*)transform="translate\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)"/g;
 const WIRE_GROUP = /<g class="schematic-wire[^<>"]*"([^<>]*)>/g;
+const ANNO_GROUP = /<g class="schematic-annotation"([^<>]*)>/g;
 
 const ATTR_RE = new Map<string, RegExp>();
 
@@ -334,6 +350,34 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		});
 	}
 
+	const annotations: RecoveredAnnotation[] = [];
+	for (const match of svg.matchAll(ANNO_GROUP)) {
+		const attributes = match[1]!;
+		const body = groupBody(svg, match.index! + match[0].length);
+		const quantity = attribute(attributes, 'data-annotation-quantity');
+		const from = attribute(attributes, 'data-annotation-from');
+		const to = attribute(attributes, 'data-annotation-to');
+		const label = attribute(attributes, 'data-annotation-label');
+		const line = attribute(attributes, 'data-source-line');
+		if ((quantity !== 'voltage' && quantity !== 'current') || from === undefined || to === undefined || label === undefined || line === undefined) {
+			continue;
+		}
+		const side = attribute(attributes, 'data-annotation-side') ?? 'auto';
+		const style = attribute(attributes, 'data-annotation-style');
+		const pos = attribute(attributes, 'data-annotation-pos');
+		annotations.push({
+			quantity,
+			label: unescapeXml(label),
+			from: unescapeXml(from),
+			to: unescapeXml(to),
+			line: Number(line),
+			side,
+			...(style === undefined ? {} : { style }),
+			...(pos === undefined ? {} : { pos }),
+			color: recoverColor(body)
+		});
+	}
+
 	/*
 	 * Losses are reported per class, once, rather than per declaration: a reader
 	 * needs to know that variants did not survive, not to be told so forty times.
@@ -377,9 +421,21 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		);
 	}
 
+	if (annotations.length > 0) lines.push('');
+	for (const a of annotations) {
+		const prep = a.quantity === 'voltage' ? 'across' : 'along';
+		const opts: string[] = [];
+		if (a.side !== 'auto') opts.push(`side=${a.side}`);
+		if (a.quantity === 'voltage' && a.style !== undefined && a.style !== 'arrow') opts.push(`style=${a.style}`);
+		if (a.quantity === 'current' && a.pos !== undefined && a.pos !== 'mid') opts.push(`pos=${a.pos}`);
+		const col = a.color.kind === 'token' && a.color.value === 'slate' ? '' : ` ${colorSyntax(a.color)}`;
+		lines.push(`${a.quantity} "${a.label}" ${prep} ${a.from} -> ${a.to}${col}${opts.length === 0 ? '' : ` [${opts.join(' ')}]`}`);
+	}
+
 	return {
 		components,
 		connections,
+		...(annotations.length === 0 ? {} : { annotations }),
 		source: lines.join('\n'),
 		lost
 	};

@@ -57,6 +57,11 @@ export const SCHEMATIC_DIAGNOSTIC_SUBCODES = [
 	'unknown-component',
 	'invalid-port',
 	'self-connection',
+	'self-annotation',
+	'missing-current-branch',
+	'ambiguous-current-branch',
+	'competing-annotation',
+	'annotation-limit',
 	'duplicate-id',
 	'duplicate-option',
 	'malformed-option',
@@ -162,6 +167,11 @@ const RULES: readonly (readonly [RegExp, (m: RegExpExecArray, c?: ReadonlyMap<st
 			validPorts === undefined ? `Inspect valid ports for ${m[3]}.` : `Valid ports for ${m[1]} (${m[3]}): ${validPorts.join(', ')}.`);
 	}],
 	[/^(\S+) cannot connect to itself/, (m) => hit('self-connection', { endpoint: m[1]! }, 'Connect two distinct terminals.')],
+	[/^(\S+) cannot annotate itself/, (m) => hit('self-annotation', { endpoint: m[1]! }, 'Annotate two distinct terminals.')],
+	[/^Current annotation along (\S+) -> (\S+) requires a direct connection/, (m) => hit('missing-current-branch', { from: m[1]!, to: m[2]! }, `Connect ${m[1]} and ${m[2]}, or annotate a single component's ports.`)],
+	[/^Current annotation along (\S+) -> (\S+) is ambiguous: (\d+) connections/, (m) => hit('ambiguous-current-branch', { from: m[1]!, to: m[2]!, count: +m[3]! }, `Remove duplicate connections between ${m[1]} and ${m[2]}.`)],
+	[/^Competing (voltage|current) annotation on (\S+) -> (\S+) duplicates line (\d+)/, (m) => hit('competing-annotation', { quantity: m[1]!, from: m[2]!, to: m[3]!, duplicateLine: +m[4]! }, 'Use a different side or pos, or remove the duplicate annotation.')],
+	[/^Schematic exceeds the ([\d,]+) annotation limit/, (m) => hit('annotation-limit', { limit: parseNum(m[1]!) }, 'Reduce annotation count or raise limits.maxAnnotations.')],
 	[/^Duplicate component ID (\S+)\.$/, (m) => hit('duplicate-id', { componentId: m[1]! }, `Rename the duplicate ${m[1]} declaration to a unique ID.`)],
 	[/^Duplicate option (\S+)\.$/, (m) => hit('duplicate-option', { option: m[1]! }, `Remove the repeated ${m[1]} option.`)],
 	[/^A declaration color is required\.$/, () => hit('missing-color', {}, `Add a color token such as ${TOKENS_HINT}.`)],
@@ -221,7 +231,7 @@ const scanComponentKinds = (source: string): Map<string, DiagnosticComponentCont
 		const trimmed = lines[i]!.trim();
 		if (trimmed === '' || trimmed.startsWith('//') || trimmed.startsWith('#')) continue;
 		const decl = scanDeclaration(trimmed, false);
-		if (decl === undefined || decl.form === 'connection') continue;
+		if (decl === undefined || decl.form === 'connection' || decl.form === 'annotation') continue;
 		let options: Record<string, string> | undefined;
 		try {
 			const tail = splitDeclarationTail(decl.tail.text, i + 1, true);

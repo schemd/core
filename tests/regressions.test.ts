@@ -605,7 +605,8 @@ resistor:R1 "R" at (300,120) #amber`;
 			wireCrossings: 32_768,
 			svgOutputBytes: 268_435_456,
 			placementDepth: 64,
-			routingAttempts: 12
+			routingAttempts: 12,
+			maxAnnotations: 512
 		});
 		expect(Object.isFrozen(SCHEMATIC_LIMITS)).toBe(true);
 	});

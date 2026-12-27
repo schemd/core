@@ -139,8 +139,17 @@ const BUDGETS = [
 		 * from 49,088 B to 49,487 B gzip (+399 B) and 43,004 B to 43,265 B brotli-11
 		 * (+261 B) against 1.8.2.
 		 */
-		maxGzipBytes: 48.5 * 1024,
-		maxBrotliBytes: 42.5 * 1024
+		/*
+		 * 50.5 KiB from 48.5, and 44.5 KiB brotli-11 from 42.5, for directed
+		 * voltage and current annotations (#38): standalone `voltage ... across`
+		 * and `current ... along` syntax, AST, endpoint/branch/duplicate/limit
+		 * validation with diagnostics, orientation-aware placement and `bounds="auto"`
+		 * measurement, arrow/signs rendering, and `full`-mode hooks. Partially
+		 * offset by centralizing symbol option parsing and hoisting constant port
+		 * tables (-408 B minified / -67 B gzip prior to #38).
+		 */
+		maxGzipBytes: 50.5 * 1024,
+		maxBrotliBytes: 44.5 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -167,8 +176,12 @@ const BUDGETS = [
 		   two-winding transformers (#37) plus `TRANSFORMER_CORES` and
 		   `TRANSFORMER_DOTS` exported from the package entry (52,488 B to 52,923 B
 		   gzip, 45,894 B to 46,273 B brotli-11 against 1.8.2). */
-		maxGzipBytes: 52 * 1024,
-		maxBrotliBytes: 45.5 * 1024
+		/* 54 KiB and 47.5 KiB brotli-11 for directed voltage and current
+		   annotations (#38) plus `ANNOTATION_QUANTITIES`, `ANNOTATION_SIDES`,
+		   `ANNOTATION_STYLES`, `ANNOTATION_POSITIONS`, and `MAX_SCHEMATIC_ANNOTATIONS`
+		   exported from the package entry. */
+		maxGzipBytes: 54 * 1024,
+		maxBrotliBytes: 47.5 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

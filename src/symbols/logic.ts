@@ -12,7 +12,7 @@ import {
 	type ClassicalGateComponent,
 	type DigitalComponent
 } from '../types.js';
-import { byName, C, count, distributed, enumOption, fit, gateLabel, indexed, mapKinds, n, only, orientation, P, R, T, u, width, type KindDef, type LocalPort } from './common.js';
+import { byName, C, count, distributed, enumOption, fit, gateLabel, indexed, mapKinds, n, only, P, R, T, u, width, type KindDef, type LocalPort } from './common.js';
 
 export const gateHeight = (c: ClassicalGateComponent): number => Math.max(48, Math.max(c.inputs, c.outputs) * 16);
 
@@ -52,18 +52,16 @@ function boundary(c: ClassicalGateComponent, output: boolean, y: number): number
 }
 
 const gate: KindDef<ClassicalGateComponent> = {
-	parse(kind, common, options, line) {
-		only(options, 'inputs outputs standard orientation', line);
+	parse(common, options, line) {
+		only(options, 'inputs outputs standard', line);
 		const standard = options.get('standard') ?? 'ieee';
 		if (standard !== 'ieee' && standard !== 'iec') fail('standard must be ieee or iec.', line);
 		return {
-			kind: kind as ClassicalGateComponent['kind'],
 			...common,
-			inputs: count(options.get('inputs'), kind === 'not' ? 1 : 2, 'inputs', line),
+			inputs: count(options.get('inputs'), common.kind === 'not' ? 1 : 2, 'inputs', line),
 			outputs: count(options.get('outputs'), 1, 'outputs', line),
-			standard,
-			...orientation(options, line)
-		};
+			standard
+		} as ClassicalGateComponent;
 	},
 	extents: (c) => [48_000, gateHeight(c) * 500],
 	ports(c) {
@@ -170,9 +168,9 @@ function digitalPorts(c: DigitalComponent): LocalPort[] {
 }
 
 const digital: KindDef<DigitalComponent> = {
-	parse(kind, common, options, line) {
-		const k = kind as DigitalComponent['kind'];
-		only(options, 'type inputs outputs width orientation fit', line);
+	parse(common, options, line) {
+		const k = common.kind as DigitalComponent['kind'];
+		only(options, 'type inputs outputs width fit', line);
 		const fixed = k === 'buffer' || k === 'logic' || k === 'clock';
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
@@ -196,17 +194,15 @@ const digital: KindDef<DigitalComponent> = {
 		if ((k === 'buffer' && (inputs !== 1 || outputs !== 1)) || ((k === 'logic' || k === 'clock') && outputs !== 1)) {
 			fail(`${k} has fixed terminal counts.`, line);
 		}
-		const comp: DigitalComponent = {
-			kind: k,
+		const comp = {
 			...common,
 			inputs: k === 'logic' || k === 'clock' ? 0 : inputs,
 			outputs,
 			width: bits,
 			bodyWidth: fixed ? 56 : 84,
 			bodyHeight: Math.max(52, Math.max(inputs, outputs) * 16 + 20),
-			...orientation(options, line),
 			...fit(options, line)
-		};
+		} as DigitalComponent;
 		if (v !== undefined) comp.variant = v as NonNullable<DigitalComponent['variant']>;
 		return comp;
 	},

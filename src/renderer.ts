@@ -1,4 +1,4 @@
-import { epKey, fmt, rotate } from './geom.js';
+import { epKey, fmt, indexById, rotate } from './geom.js';
 import {
 	componentTextLayout,
 	connectionLabelPoint,
@@ -7,6 +7,7 @@ import {
 	isQuantumSpecial,
 	isUmlComponent,
 	PORT_HOTSPOT_RADIUS,
+	resolveAnnotationGeometry,
 	validateSchematicGeometry,
 	type RoutedConnection
 } from './layout.js';
@@ -306,7 +307,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const reusableSymbols = new Map<string, string>();
 	let extra = 0;
 	const chk = (s: string, mult = 1): string => {
-		if (NON_ASCII.test(s)) {
+		if (s.length !== 0 && NON_ASCII.test(s)) {
 			const r = utf8Fix(s);
 			extra += r.extra * mult;
 			return r.text;
@@ -325,12 +326,19 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	let symDefs = '';
 	const vecPaint = `class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${pal !== undefined ? '' : ' style="stroke:var(--schematic-vector,currentColor)"'}`;
 	const ndPaint = `class="schematic-token schematic-node-fill" ${TEXT_PAINT}${pal !== undefined ? '' : ' style="fill:var(--schematic-vector,currentColor)"'}`;
+	const annos = document.annotations;
+	const nAnno = annos?.length ?? 0;
 	let markerDefs = '';
-	if (nConn > 0) {
+	if (nConn > 0 || nAnno > 0) {
 		const usedMarkers = new Set<SchematicSignalMarker>();
 		for (const c of document.connections) {
 			usedMarkers.add(c.markerStart);
 			usedMarkers.add(c.markerEnd);
+		}
+		if (annos !== undefined) {
+			for (const a of annos) {
+				if (a.quantity === 'current' || a.style !== 'signs') usedMarkers.add('arrow');
+			}
 		}
 		for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
 			if (usedMarkers.has(name)) {
@@ -399,7 +407,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		const inner = def.inner === undefined ? '' : chk(def.inner(c, pal));
 		let extLabels = '';
-		if (!isUmlComponent(c)) {
+		if (!isUmlComponent(c) && (c.labels ?? norm.labels) !== 'none') {
 			const t = componentTextLayout(c, norm.labels, false, false);
 			if (t.id || t.lb) {
 				const ta = t.a === undefined ? '' : ` text-anchor="${t.a}"`;
@@ -420,6 +428,25 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${svgNumber(c.x)} ${svgNumber(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
 		checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
+	}
+	if (annos !== undefined && nAnno > 0) {
+		const byId = indexById(document.components);
+		for (const a of annos) {
+			const g = resolveAnnotationGeometry(a, byId, document.connections, routedConnections, norm.labels);
+			const paint = colorAttributes(a.color, `schematic-annotation--${a.quantity}`, pal);
+			const { p0, p1 } = g;
+			const d =
+				a.quantity === 'voltage' && a.style === 'signs'
+					? `M ${fmt(p0.x - 4_000)} ${fmt(p0.y)} H ${fmt(p0.x + 4_000)} M ${fmt(p0.x)} ${fmt(p0.y - 4_000)} V ${fmt(p0.y + 4_000)} M ${fmt(p1.x - 4_000)} ${fmt(p1.y)} H ${fmt(p1.x + 4_000)}"`
+					: `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p1.x)} ${fmt(p1.y)}" marker-end="url(#${safePrefix}-marker-arrow)"`;
+			const fk = epKey(a.from);
+			const tk = epKey(a.to);
+			const meta = hooks
+				? ` data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity} ${mathLabelText(a.label)} ${a.quantity === 'voltage' ? 'across' : 'along'} ${fk} to ${tk}`))}"`
+				: '';
+			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} /><text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text></g>`;
+			checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
+		}
 	}
 	const defs = `${embeddedDefs}${markerDefs}${symDefs}`;
 	const rootColor = pal?.ink === undefined ? '' : ` color="${escapeXml(pal.ink)}"`;

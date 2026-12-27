@@ -233,8 +233,8 @@ const mutants = [
 	{
 		name: "port aliases resolve to one canonical terminal",
 		file: "src/parser.ts",
-		from: "cn.from.port = checkEnd(cn.from, false);",
-		to: "checkEnd(cn.from, false);",
+		from: "from.port = checkEnd(from, false);",
+		to: "checkEnd(from, false);",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -373,8 +373,8 @@ const mutants = [
 	{
 		name: "the router heap prefers the deeper of two equal estimates",
 		file: "src/route.ts",
-		from: "f1 < f2 || (f1 === f2 && (g1 > g2 || (g1 === g2 && s1 < s2)));",
-		to: "f1 < f2 || (f1 === f2 && s1 < s2);",
+		from: "g1 > g2 || (g1 === g2 && s1 < s2);",
+		to: "s1 < s2;",
 		tests: ["tests/route.test.ts","tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
@@ -408,9 +408,30 @@ const mutants = [
 	{
 		name: "an unknown endpoint is reported at its token",
 		file: "src/parser.ts",
-		from: "fail(`Unknown component ${ep.componentId}.`, cn.line, connSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');",
-		to: "fail(`Unknown component ${ep.componentId}.`, cn.line, undefined, 'reference');",
+		from: "fail(`Unknown component ${ep.componentId}.`, lineNum, epSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');",
+		to: "fail(`Unknown component ${ep.componentId}.`, lineNum, undefined, 'reference');",
 		tests: ["tests/diagnose.test.ts"]
+	},
+	{
+		name: "voltage arrow points from negative reference toward positive reference",
+		file: "src/layout.ts",
+		from: "p0 = isSigns ? ptFrom : ptTo;\n\t\t\tp1 = isSigns ? ptTo : ptFrom;",
+		to: "p0 = ptFrom;\n\t\t\tp1 = ptTo;",
+		tests: ["tests/annotations.test.ts"]
+	},
+	{
+		name: "cross-component current annotation requires a direct wire",
+		file: "src/parser.ts",
+		from: "if (matches === 0) {",
+		to: "if (false && matches === 0) {",
+		tests: ["tests/annotations.test.ts"]
+	},
+	{
+		name: "competing duplicate annotations on the same target and slot are rejected",
+		file: "src/parser.ts",
+		from: "if (prev !== undefined) {",
+		to: "if (false && prev !== undefined) {",
+		tests: ["tests/annotations.test.ts"]
 	},
 	{
 		name: "a failed component is not blamed again by its wires",

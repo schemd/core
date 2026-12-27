@@ -55,18 +55,34 @@ export interface ConnectionSyntax {
 	readonly tail: Token;
 }
 
-export type DeclarationSyntax = AbsoluteComponentSyntax | RelativeComponentSyntax | UnplacedComponentSyntax | ConnectionSyntax;
+export interface AnnotationSyntax {
+	readonly form: 'annotation';
+	readonly quantity: Token;
+	readonly label: Token;
+	readonly prep: Token;
+	readonly fromId: Token;
+	readonly fromPort: Token;
+	readonly toId: Token;
+	readonly toPort: Token;
+	readonly tail: Token;
+}
+
+export type DeclarationSyntax = AbsoluteComponentSyntax | RelativeComponentSyntax | UnplacedComponentSyntax | ConnectionSyntax | AnnotationSyntax;
 
 const ID = '[A-Za-z][A-Za-z0-9_-]*';
 const PORT = '[A-Za-z][A-Za-z0-9_+-]*';
 const DEC = '-?\\d+(?:\\.\\d+)?';
 const COMP_SRC = `^(${ID}):(${ID})(?:\\s+"([^"]+)")?\\s+at\\s+\\((${DEC}),\\s*(${DEC})\\)\\s+(.+)$`;
 const CONN_SRC = `^(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})\\s+(.+)$`;
+const ANNO_SRC = `^(voltage|current)\\s+"([^"]*)"\\s+(across|along)\\s+(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})(?:\\s+(.*))?$`;
 const COMP_FAST = new RegExp(COMP_SRC);
 const CONN_FAST = new RegExp(CONN_SRC);
+const ANNO_FAST = new RegExp(ANNO_SRC);
 const COMPONENT = new RegExp(COMP_SRC, 'd');
 const HEAD = new RegExp(`^(${ID}):(${ID})(?:\\s+"([^"]+)")?\\s+(.+)$`, 'd');
 const CONNECTION = new RegExp(CONN_SRC, 'd');
+const ANNOTATION = new RegExp(ANNO_SRC, 'd');
+const ANNO_LEAD = /^(?:voltage|current)\s/;
 const DIRECTION = new RegExp(`(right-of|left-of|above|below)\\s+(${ID})(?:\\.(${PORT}))?(?:\\s+by\\s+(${DEC}))?(?:\\s+|$)`, 'yd');
 const ALIGNMENT = new RegExp(`(aligned-x|aligned-y)\\s+with\\s+(${ID})(?:\\.(${PORT}))?(?:\\s+at\\s+(${PORT}))?(?:\\s+|$)`, 'yd');
 const PLACEMENT_WORD = /^(?:at|by|with|right-of|left-of|above|below|aligned-x|aligned-y)(?:\s|$)/;
@@ -81,6 +97,22 @@ const tok = (m: RegExpExecArray, g: number): Token => {
 const optTok = (m: RegExpExecArray, g: number): Token | undefined => (m[g] === undefined ? undefined : tok(m, g));
 
 export function scanDeclaration(text: string, spans = true): DeclarationSyntax | undefined {
+	if (ANNO_LEAD.test(text)) {
+		const a = (spans ? ANNOTATION : ANNO_FAST).exec(text);
+		return a === null
+			? undefined
+			: {
+					form: 'annotation',
+					quantity: tok(a, 1),
+					label: tok(a, 2),
+					prep: tok(a, 3),
+					fromId: tok(a, 4),
+					fromPort: tok(a, 5),
+					toId: tok(a, 6),
+					toPort: tok(a, 7),
+					tail: a[8] === undefined ? { text: '', start: text.length, end: text.length } : tok(a, 8)
+				};
+	}
 	const dot = text.indexOf('.');
 	const col = dot > 0 ? text.indexOf(':') : 0;
 	if (dot > 0 && (col < 0 || dot < col)) {

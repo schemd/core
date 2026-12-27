@@ -78,6 +78,8 @@ export const MAX_SCHEMATIC_PLACEMENT_DEPTH = 64;
 export const MAX_SCHEMATIC_ROUTING_ATTEMPTS = 12;
 /** Maximum UTF-8 bytes the bounded SVG writer may emit. */
 export const MAX_SCHEMATIC_SVG_OUTPUT_BYTES = 268_435_456;
+/** Maximum directed voltage/current annotations accepted in one document. */
+export const MAX_SCHEMATIC_ANNOTATIONS = 512;
 
 /**
  * Validate one canvas and return it as a fresh, data-only record.
@@ -178,6 +180,8 @@ export interface SchematicResolvedLimits {
 	readonly placementDepth: number;
 	/** Maximum routing passes; `1` disables rip-up retries. */
 	readonly routingAttempts: number;
+	/** Maximum directed voltage/current annotations. */
+	readonly maxAnnotations: number;
 }
 
 /**
@@ -195,7 +199,8 @@ const LIMIT_DEFAULTS: SchematicResolvedLimits = Object.freeze({
 	wireCrossings: MAX_SCHEMATIC_WIRE_CROSSINGS,
 	svgOutputBytes: MAX_SCHEMATIC_SVG_OUTPUT_BYTES,
 	placementDepth: MAX_SCHEMATIC_PLACEMENT_DEPTH,
-	routingAttempts: MAX_SCHEMATIC_ROUTING_ATTEMPTS
+	routingAttempts: MAX_SCHEMATIC_ROUTING_ATTEMPTS,
+	maxAnnotations: MAX_SCHEMATIC_ANNOTATIONS
 });
 
 /** The names a caller may override, derived so the two cannot drift apart. */

@@ -284,3 +284,52 @@ test('IEC inductors and two-winding transformers render crisply in embedded-css 
 		}
 	}
 });
+
+test('directed voltage and current annotations paint visibly without clipping in embedded-css and dark palette modes', async ({ page }) => {
+	const src = [
+		'source:V1 "12 V" at (100, 160) #blue [type=voltage-dc]',
+		'resistor:R1 "1 k\\Omega" at (300, 160) #amber',
+		'resistor:R2 "2 k\\Omega" at (480, 260) #amber [orientation=down]',
+		'ground:G1 at (480, 420) #slate',
+		'V1.positive -> R1.in #blue [ortho]',
+		'R1.out -> R2.in #amber [ortho]',
+		'R2.out -> G1.in #slate [ortho]',
+		'voltage "V_R" across R1.in -> R1.out #amber [side=top style=arrow]',
+		'voltage "V_{out}" across R2.in -> G1.in #emerald [side=right style=signs]',
+		'current "I_1" along V1.positive -> R1.in #cyan [side=bottom pos=mid]'
+	].join('\n');
+	for (const opts of [
+		{ mode: 'embedded-css' as const, idPrefix: 'anno-css' },
+		{ mode: 'default' as const, standalone: true, palette: 'dark' as const, idPrefix: 'anno-dark' }
+	]) {
+		const { svg, sheet } = compileSchematic(src, { title: 'Directed annotations', ...opts });
+		await page.setContent(`<!doctype html><body>${svg}</body>`);
+		const boxes = await page.locator('svg g.schematic-annotation').evaluateAll((els) =>
+			els.map((el) => {
+				const b = (el as SVGGElement).getBBox();
+				const txt = el.querySelector('text') as SVGTextElement | null;
+				const path = el.querySelector('path') as SVGPathElement | null;
+				return {
+					x: b.x,
+					y: b.y,
+					w: b.width,
+					h: b.height,
+					text: txt?.textContent?.trim() ?? '',
+					fill: txt ? getComputedStyle(txt).fill : 'none',
+					stroke: path ? getComputedStyle(path).stroke : 'none'
+				};
+			})
+		);
+		expect(boxes, opts.idPrefix).toHaveLength(3);
+		for (const box of boxes) {
+			expect(box.w, `${opts.idPrefix} ${box.text}`).toBeGreaterThan(0);
+			expect(box.h, `${opts.idPrefix} ${box.text}`).toBeGreaterThan(0);
+			expect(box.fill, `${opts.idPrefix} ${box.text}`).not.toBe('none');
+			expect(box.stroke, `${opts.idPrefix} ${box.text}`).not.toBe('none');
+			expect(box.x, `${opts.idPrefix} ${box.text}`).toBeGreaterThanOrEqual(sheet.x);
+			expect(box.y, `${opts.idPrefix} ${box.text}`).toBeGreaterThanOrEqual(sheet.y);
+			expect(box.x + box.w, `${opts.idPrefix} ${box.text}`).toBeLessThanOrEqual(sheet.x + sheet.width);
+			expect(box.y + box.h, `${opts.idPrefix} ${box.text}`).toBeLessThanOrEqual(sheet.y + sheet.height);
+		}
+	}
+});

@@ -14,8 +14,12 @@ import { DRAFT_BAND_WIDTH, DRAFT_CLEARANCE, DRAFT_ORIGIN, DRAFT_PIN_GAP } from '
 import { MAX_SCHEMATIC_BOUND, MAX_TITLE_LENGTH, MIN_SCHEMATIC_BOUND, SCHEMATIC_LIMITS } from './limits.js';
 import { MATH_SYMBOLS } from './math-label.js';
 import { PLACEMENT_HORIZONTAL_GAP, PLACEMENT_VERTICAL_GAP } from './placement.js';
-import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicComponentSchema } from './schema.js';
+import { SCHEMATIC_ANNOTATION_SCHEMA, SCHEMATIC_COMPONENT_SCHEMAS, type SchematicComponentSchema } from './schema.js';
 import {
+	ANNOTATION_POSITIONS,
+	ANNOTATION_QUANTITIES,
+	ANNOTATION_SIDES,
+	ANNOTATION_STYLES,
 	COMPONENT_KINDS,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
@@ -99,6 +103,8 @@ export const SCHEMATIC_CONNECTION_SCHEMA = F({
 	})
 });
 
+export { SCHEMATIC_ANNOTATION_SCHEMA };
+
 /** Unified JSON-serializable descriptor for the entire `schemd` DSL. */
 export interface SchematicLanguageDescriptor {
 	readonly version: number;
@@ -115,6 +121,7 @@ export interface SchematicLanguageDescriptor {
 	readonly fence: typeof SCHEMATIC_FENCE_SCHEMA;
 	readonly placement: typeof SCHEMATIC_PLACEMENT_SCHEMA;
 	readonly connection: typeof SCHEMATIC_CONNECTION_SCHEMA;
+	readonly annotation: typeof SCHEMATIC_ANNOTATION_SCHEMA;
 	readonly subcircuit: {
 		readonly header: string;
 		readonly expose: string;
@@ -141,6 +148,7 @@ export const SCHEMATIC_LANGUAGE_DESCRIPTOR: SchematicLanguageDescriptor = F({
 	fence: SCHEMATIC_FENCE_SCHEMA,
 	placement: SCHEMATIC_PLACEMENT_SCHEMA,
 	connection: SCHEMATIC_CONNECTION_SCHEMA,
+	annotation: SCHEMATIC_ANNOTATION_SCHEMA,
 	subcircuit: F({
 		header: 'subcircuit <name> [param="default" ...] {',
 		expose: 'expose <terminal> = <component>.<port>',
@@ -158,7 +166,7 @@ export function buildSchemdEbnf(): string {
 	return [
 		`(* schemd DSL grammar v${SCHEMATIC_GRAMMAR_VERSION} *)`,
 		'document        = { line , newline } , [ line ] ;',
-		'line            = [ ws ] , ( comment | subcircuit-def | expose-stmt | connection | component | empty ) ;',
+		'line            = [ ws ] , ( comment | subcircuit-def | expose-stmt | annotation | connection | component | empty ) ;',
 		'comment         = ( "//" | "#" ) , { any-char-except-newline } ;',
 		'fence           = "schemd" , { ws , fence-attr } ;',
 		'fence-attr      = "bounds=\\"" , ( "auto" | uint , "x" , uint ) , "\\""',
@@ -168,7 +176,7 @@ export function buildSchemdEbnf(): string {
 		'',
 		'subcircuit-def  = "subcircuit" , ws , ident , [ ws , "[" , param-list , "]" ] , ws , "{" , newline ,',
 		'                  { subcircuit-line , newline } , [ ws ] , "}" ;',
-		'subcircuit-line = [ ws ] , ( comment | expose-stmt | connection | component | empty ) ;',
+		'subcircuit-line = [ ws ] , ( comment | expose-stmt | annotation | connection | component | empty ) ;',
 		'param-list      = param-item , { ws , param-item } ;',
 		'param-item      = ident , [ "=" , quoted ] ;',
 		'expose-stmt     = "expose" , ws , port-ident , ws , "=" , ws , ident , "." , port-ident ;',
@@ -192,6 +200,17 @@ export function buildSchemdEbnf(): string {
 		'                | "relation=" , uml-relation | "signal=" , signal-kind',
 		'                | "label=" , ( quoted | bare-value ) | "net=" , ident | "width=" , uint ;',
 		'',
+		'annotation      = "voltage" , ws , quoted , ws , "across" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , voltage-options ]',
+		'                | "current" , ws , quoted , ws , "along" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , current-options ] ;',
+		'endpoint        = ident , "." , port-ident ;',
+		'voltage-options = "[" , voltage-opt , { ws , voltage-opt } , "]" ;',
+		'voltage-opt     = "side=" , annotation-side | "style=" , annotation-style ;',
+		'current-options = "[" , current-opt , { ws , current-opt } , "]" ;',
+		'current-opt     = "side=" , annotation-side | "pos=" , annotation-pos ;',
+		`annotation-side = ${quotedList(ANNOTATION_SIDES)} ;`,
+		`annotation-style = ${quotedList(ANNOTATION_STYLES)} ;`,
+		`annotation-pos  = ${quotedList(ANNOTATION_POSITIONS)} ;`,
+		'',
 		'color           = "#" , semantic-color | hex-color | css-color | "#" , alias-ident ;',
 		`semantic-color  = ${quotedList(SEMANTIC_COLORS)} ;`,
 		`curve           = ${quotedList(SCHEMATIC_CURVE_KINDS)} ;`,
@@ -212,7 +231,7 @@ export function buildSchemdGbnf(): string {
 	return [
 		`# schemd GBNF grammar v${SCHEMATIC_GRAMMAR_VERSION}`,
 		'root ::= line ("\\n" line)* "\\n"?',
-		'line ::= ws? (comment | subcircuit-open | subcircuit-close | expose | connection | component)?',
+		'line ::= ws? (comment | subcircuit-open | subcircuit-close | expose | annotation | connection | component)?',
 		'comment ::= "//" [^\\n]*',
 		'subcircuit-open ::= "subcircuit" ws ident (ws "[" ws? param-item (ws param-item)* ws? "]")? ws "{"',
 		'subcircuit-close ::= "}"',
@@ -228,6 +247,12 @@ export function buildSchemdGbnf(): string {
 		'connection ::= ident "." port-ident ws? "->" ws? ident "." port-ident ws color (ws conn-opts)?',
 		'conn-opts ::= "[" ws? (conn-tok (ws conn-tok)*)? ws? "]"',
 		'conn-tok ::= curve | "solid" | "dashed" | signal-kind | uml-relation | "trunk" | "arrow" | "dot" | ("marker-start=" | "marker-end=") marker | "relation=" uml-relation | "signal=" signal-kind | "label=" (quoted | bare) | "net=" ident | "width=" uint',
+		'annotation ::= ("voltage" ws quoted ws "across" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? voltage-opt (ws voltage-opt)* ws? "]")? | "current" ws quoted ws "along" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? current-opt (ws current-opt)* ws? "]")?)',
+		'voltage-opt ::= "side=" annotation-side | "style=" annotation-style',
+		'current-opt ::= "side=" annotation-side | "pos=" annotation-pos',
+		`annotation-side ::= ${quotedList(ANNOTATION_SIDES)}`,
+		`annotation-style ::= ${quotedList(ANNOTATION_STYLES)}`,
+		`annotation-pos ::= ${quotedList(ANNOTATION_POSITIONS)}`,
 		'color ::= "#" semantic-color | "#" [0-9a-fA-F]{6} | "#" [0-9a-fA-F]{3}',
 		`semantic-color ::= ${quotedList(SEMANTIC_COLORS)}`,
 		`curve ::= ${quotedList(SCHEMATIC_CURVE_KINDS)}`,
@@ -264,6 +289,7 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 	const bound = sInt(MIN_SCHEMATIC_BOUND, MAX_SCHEMATIC_BOUND);
 	const compArr = sRef('component', 1);
 	const connArr = sRef('connection');
+	const annoArr = sRef('annotation');
 	const id = sPat(ID_PAT);
 	const port = sPat(PORT_PAT);
 	const ep = sPat(EP_PAT);
@@ -294,7 +320,8 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 					)
 				},
 				components: compArr,
-				connections: connArr
+				connections: connArr,
+				annotations: annoArr
 			},
 			['components']
 		),
@@ -329,6 +356,19 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 					label: text
 				},
 				['from', 'to']
+			),
+			annotation: sObj(
+				{
+					quantity: sEnum(ANNOTATION_QUANTITIES),
+					label: text,
+					from: ep,
+					to: ep,
+					color: sStr(1),
+					side: sEnum(ANNOTATION_SIDES),
+					style: sEnum(ANNOTATION_STYLES),
+					pos: sEnum(ANNOTATION_POSITIONS)
+				},
+				['quantity', 'label', 'from', 'to']
 			)
 		}
 	};

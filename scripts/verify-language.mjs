@@ -9,7 +9,7 @@ const first = 'resistor:A at (500,500) #amber';
 const pair = first + '\nresistor:B at (900,500) #blue';
 const wire = (attrs = '') => parseSchematic(pair + '\nA.out -> B.in #blue' + attrs, options).connections[0];
 
-export function verifyLanguage({ limits, fence, placement, connection, colors }) {
+export function verifyLanguage({ limits, fence, placement, connection, annotation, colors }) {
 	for (const [key, value] of Object.entries(SCHEMATIC_LIMITS)) {
 		assert.equal(limits[key], value === Infinity ? 'unbounded' : value, key);
 	}
@@ -62,5 +62,15 @@ export function verifyLanguage({ limits, fence, placement, connection, colors })
 	for (const relation of connection.relations) assert.equal(wire(' [relation=' + relation + ']').relation, relation);
 	for (const marker of connection.markers) {
 		assert.equal(wire(' [marker-end=' + marker + ']').markerEnd, marker);
+	}
+	const anno = (line) => parseSchematic(pair + '\nA.out -> B.in #blue\n' + line, options).annotations[0];
+	for (const side of annotation.sides) {
+		assert.equal(anno('voltage "V" across A.in -> A.out [side=' + side + ']').side, side);
+	}
+	for (const style of annotation.styles) {
+		assert.equal(anno('voltage "V" across A.in -> A.out [style=' + style + ']').style, style);
+	}
+	for (const pos of annotation.positions) {
+		assert.equal(anno('current "I" along A.in -> A.out [pos=' + pos + ']').pos, pos);
 	}
 }

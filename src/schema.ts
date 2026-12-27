@@ -1,6 +1,10 @@
 import {
 	ADDER_TYPES,
 	AMPLIFIER_TYPES,
+	ANNOTATION_POSITIONS,
+	ANNOTATION_QUANTITIES,
+	ANNOTATION_SIDES,
+	ANNOTATION_STYLES,
 	BUFFER_TYPES,
 	BUS_TYPES,
 	CLASSICAL_GATE_KINDS,
@@ -191,6 +195,16 @@ define(UML_COMPONENT_KINDS.filter((k) => schemas[k] === undefined), 'uml', []);
 export const SCHEMATIC_COMPONENT_SCHEMAS: Readonly<Record<ComponentKind, SchematicComponentSchema>> = Object.freeze(
 	Object.fromEntries(COMPONENT_KINDS.map((kind) => [kind, Object.freeze({ kind, ...schemas[kind]! })]))
 ) as Readonly<Record<ComponentKind, SchematicComponentSchema>>;
+
+/** Formal contract for directed voltage and current annotation declarations. */
+export const SCHEMATIC_ANNOTATION_SCHEMA = Object.freeze({
+	quantities: ANNOTATION_QUANTITIES,
+	prepositions: Object.freeze({ voltage: 'across', current: 'along' }),
+	sides: ANNOTATION_SIDES,
+	styles: ANNOTATION_STYLES,
+	positions: ANNOTATION_POSITIONS,
+	defaults: Object.freeze({ color: 'slate', side: 'auto', style: 'arrow', pos: 'mid' })
+});
 
 const range = (prefix: string, total: number): string[] => Array.from({ length: total }, (_, i) => `${prefix}${i + 1}`);
 const GATES = new Set<string>(CLASSICAL_GATE_KINDS);

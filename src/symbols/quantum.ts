@@ -2,7 +2,7 @@ import { fail } from '../limits.js';
 import { mathLabelTextWidthAt, renderMathLabelTspans } from '../math-label.js';
 import { NAMED_QUANTUM_GATE_KINDS, QUANTUM_SPECIAL_KINDS, type QuantumGateComponent, type QuantumSpecialComponent } from '../types.js';
 import { toMilli } from '../geom.js';
-import { byName, C, colorAttributes, count, enumOption, fit, fitText, gateLabel, includesValue, indexed, mapKinds, n, only, orientation, P, port, R, T, u, width, type KindDef, type LocalPort } from './common.js';
+import { byName, C, colorAttributes, count, enumOption, fit, fitText, gateLabel, includesValue, indexed, mapKinds, n, only, P, port, R, T, u, width, type KindDef, type LocalPort } from './common.js';
 
 export const trackSpan = (tracks: number): number => Math.max(16_000, (tracks - 1) * 18_000);
 export const trackCoordinate = (index: number, tracks: number): number => (tracks <= 1 ? 0 : -trackSpan(tracks) / 2 + (index * trackSpan(tracks)) / (tracks - 1));
@@ -29,10 +29,11 @@ function gatePorts(c: QuantumGateComponent): LocalPort[] {
 }
 
 const operator: KindDef<QuantumGateComponent> = {
-	parse(kind, common, options, line) {
+	parse(common, options, line) {
+		const kind = common.kind;
 		const detailed = kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind);
-		only(options, detailed ? 'parameter matrix phase orientation' : kind === 'cnot' ? 'orientation fit' : 'orientation', line);
-		const comp: QuantumGateComponent = { kind: kind as QuantumGateComponent['kind'], ...common, ...orientation(options, line), ...fit(options, line) };
+		only(options, detailed ? 'parameter matrix phase' : kind === 'cnot' ? 'fit' : '', line);
+		const comp = { ...common, ...fit(options, line) } as QuantumGateComponent;
 		if (detailed) {
 			for (const k of ['parameter', 'matrix', 'phase'] as const) {
 				const v = options.get(k);
@@ -123,8 +124,9 @@ function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
 }
 
 const special: KindDef<QuantumSpecialComponent> = {
-	parse(kind, common, options, line) {
-		only(options, 'control operator controls targets wires width orientation fit', line);
+	parse(common, options, line) {
+		const kind = common.kind;
+		only(options, 'control operator controls targets wires width fit', line);
 		if (options.has('fit') && !MULTI.has(kind)) fail(`Option fit is not supported for ${kind}; it lines up the rails of a gate that spans several qubits.`, line);
 		const disallow = (k: string, ok: boolean) => {
 			if (options.has(k) && !ok) fail(`Option ${k} is not supported for ${kind}.`, line);
@@ -136,16 +138,14 @@ const special: KindDef<QuantumSpecialComponent> = {
 		disallow('width', kind === 'classical-register');
 		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
 		const ctrl = CONTROLLED.has(kind);
-		const comp: QuantumSpecialComponent = {
-			kind: kind as QuantumSpecialComponent['kind'],
+		const comp = {
 			...common,
 			controls: count(options.get('controls'), kind === 'toffoli' ? 2 : ctrl ? 1 : 0, 'controls', line),
 			targets: count(options.get('targets'), kind === 'swap' ? 2 : ctrl ? 1 : 0, 'targets', line),
 			wires: count(options.get('wires'), kind === 'barrier' || kind === 'delay' ? 2 : 1, 'wires', line),
 			width: width(options.get('width'), kind === 'classical-register' ? 8 : 1, line),
-			...orientation(options, line),
 			...fit(options, line)
-		};
+		} as QuantumSpecialComponent;
 		if (kind === 'classical-register' && comp.width < 2) fail('Classical register width must be at least 2.', line);
 		if (kind === 'control' || kind === 'controlled') comp.controlType = controlType;
 		const op = options.get('operator');

@@ -182,6 +182,8 @@ export interface SchematicLimitOptions {
 	readonly placementDepth?: number;
 	/** Maximum routing passes; `1` disables rip-up retries. */
 	readonly routingAttempts?: number;
+	/** Maximum directed voltage/current annotations. Default: `512`. */
+	readonly maxAnnotations?: number;
 }
 
 /**
@@ -646,12 +648,56 @@ export interface SchematicConnection {
 	line: number;
 }
 
+/** Physical quantity represented by a directed branch or terminal-pair annotation. */
+export const ANNOTATION_QUANTITIES = /* @__PURE__ */ w('voltage current');
+/** Validated annotation quantity (`'voltage'` or `'current'`). */
+export type AnnotationQuantity = (typeof ANNOTATION_QUANTITIES)[number];
+
+/** Side where an annotation places its arrow, signs, and label relative to its target. */
+export const ANNOTATION_SIDES = /* @__PURE__ */ w('auto top bottom left right');
+/** Validated annotation side placement. */
+export type AnnotationSide = (typeof ANNOTATION_SIDES)[number];
+
+/** Visual treatment for a directed voltage reference. */
+export const ANNOTATION_STYLES = /* @__PURE__ */ w('arrow signs');
+/** Validated voltage annotation style (`'arrow'` or `'signs'`). */
+export type AnnotationStyle = (typeof ANNOTATION_STYLES)[number];
+
+/** Longitudinal anchor for a directed current arrow along its branch. */
+export const ANNOTATION_POSITIONS = /* @__PURE__ */ w('before mid after');
+/** Validated current annotation position (`'before'`, `'mid'`, or `'after'`). */
+export type AnnotationPosition = (typeof ANNOTATION_POSITIONS)[number];
+
+/** Validated directed voltage or current reference annotation. */
+export interface SchematicAnnotation {
+	/** Whether this annotation marks a voltage difference or a branch current. */
+	readonly quantity: AnnotationQuantity;
+	/** Micro-math label text rendered beside the reference arrow or signs. */
+	readonly label: string;
+	/** Reference start terminal (`+` for voltage, arrow tail for current). */
+	from: SchematicEndpoint;
+	/** Reference end terminal (`-` for voltage, arrow head for current). */
+	to: SchematicEndpoint;
+	/** Sanitized annotation colour. */
+	readonly color: SchematicColor;
+	/** Side placement relative to the annotated branch or terminal pair. */
+	readonly side: AnnotationSide;
+	/** Voltage display style (`'arrow'` or `'signs'`); present only on voltage annotations. */
+	readonly style?: AnnotationStyle;
+	/** Longitudinal current arrow position; present only on current annotations. */
+	readonly pos?: AnnotationPosition;
+	/** One-based source line that declared this annotation. */
+	readonly line: number;
+}
+
 /** Frozen parser result consumed by layout and rendering passes. */
 export interface SchematicDocument {
 	/** Components in deterministic source order. */
 	readonly components: readonly SchematicComponent[];
 	/** Connections in deterministic source order. */
 	readonly connections: readonly SchematicConnection[];
+	/** Directed voltage and current annotations in source order; omitted when empty. */
+	readonly annotations?: readonly SchematicAnnotation[];
 	/** Non-default sheet drafting standard (`'iec'`); absence means `'ieee'`. */
 	readonly standard?: SchematicStandard;
 }
