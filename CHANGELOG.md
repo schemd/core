@@ -2,6 +2,26 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [1.11.0] - Unreleased
+
+### Fixed
+
+- **Wires written to a test point meet at its centre, from any side**
+  ([#49](https://github.com/schemd/core/issues/49)). Its node was treated as a
+  pin with a lead pointing left, so a wire to a part on its right, above it or
+  below it left by the left and turned back, a short chain through a test point
+  had no route, and of three wires only one reached it. It now has no lead, as a
+  junction has none since 1.0. Other nets still go around its circle, and a wire
+  from above or below still goes around its text.
+
+### Changed
+
+- **Drawings with a wired test point can change**, and some documents that failed
+  now compile. Four wires can meet there. A fifth joins its net beside the test
+  point, but one with an arrowhead there cannot, so a test point with all four
+  sides taken refuses it, as a junction does. Drawings without a wired test point
+  are the same, byte for byte.
+
 ## [1.10.1] - 2026-12-27
 
 ### Performance

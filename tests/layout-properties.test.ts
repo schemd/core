@@ -188,11 +188,12 @@ function violations(document: SchematicDocument, routes: readonly RoutedConnecti
 		}
 		for (const component of document.components) {
 			const body = componentObstacleRectangle(component, 0);
-			/* A junction is where its net's wires meet, so its own net may pass straight through its dot. */
-			const meeting = component.kind === 'junction' && document.connections.some((c, j) => net[j] === net[i] && (c.from.componentId === component.id || c.to.componentId === component.id));
-			const own = meeting || component.id === connection.from.componentId || component.id === connection.to.componentId;
+			/* A junction or a test point is where its net's wires meet, so its own net may pass through it, if it meets the centre. */
+			const meeting = (component.kind === 'junction' || component.kind === 'testpoint') && document.connections.some((c, j) => net[j] === net[i] && (c.from.componentId === component.id || c.to.componentId === component.id));
+			const centred = meeting && a.some((s) => onSegment(component, s));
+			const own = component.id === connection.from.componentId || component.id === connection.to.componentId;
 			a.forEach((s, k) => {
-				if (enters(s, body) && !(own && (meeting || k === 0 || k === a.length - 1))) problems.push(`wire ${i} runs through ${component.id}`);
+				if (enters(s, body) && !(centred || (!meeting && own && (k === 0 || k === a.length - 1)))) problems.push(`wire ${i} runs through ${component.id}`);
 			});
 			for (const port of enumerateComponentPorts(component)) {
 				if (wired.has(`${component.id}.${port.id}`)) continue;

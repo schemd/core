@@ -765,23 +765,37 @@ const mutants = [
 	{
 		name: "a junction has no lead: its wires leave the node itself",
 		file: "src/layout.ts",
-		from: "\t\tif (comp.kind === 'junction') {\n\t\t\tconst res = { placed, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
+		from: "\t\tif (isMeetingPoint(comp)) {\n\t\t\tconst res = { placed, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
 		to: "",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a junction's body never stands in its own wires' way",
 		file: "src/layout.ts",
-		from: "kind: c.kind === 'junction' ? 'node' : 'body', rect: body }",
+		from: "kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }",
 		to: "kind: 'body', rect: body }",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a wire written to a junction part is drawn to it",
 		file: "src/layout.ts",
-		from: "\t\t\tmeetTo: components.get(c.to.componentId)!.kind === 'junction',",
+		from: "\t\t\tmeetTo: isMeetingPoint(components.get(c.to.componentId)!),",
 		to: "\t\t\tmeetTo: false,",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "a wire written from a junction or a test point is drawn from it",
+		file: "src/layout.ts",
+		from: "\t\t\tmeetFrom: isMeetingPoint(components.get(c.from.componentId)!),",
+		to: "\t\t\tmeetFrom: false,",
+		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "wires meet at a test point as they do at a junction",
+		file: "src/layout.ts",
+		from: "c.kind === 'junction' || c.kind === 'testpoint';",
+		to: "c.kind === 'junction';",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a junction's text sits beside its dot",
