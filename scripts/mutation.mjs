@@ -791,6 +791,48 @@ const mutants = [
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
+		name: "a net enters the circle of a test point along the lines through its centre alone",
+		file: "src/layout.ts",
+		from: "if (c.kind === 'testpoint' && wired.has(node)) {",
+		to: "if (false) {",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a test point that nothing is wired to moves no wire",
+		file: "src/layout.ts",
+		from: "if (c.kind === 'testpoint' && wired.has(node)) {",
+		to: "if (c.kind === 'testpoint') {",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a run is left outside an open marker at a test point",
+		file: "src/layout.ts",
+		from: "marked.has(node) ? 2_000 : 0",
+		to: "0",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a wire that cannot join its net takes a side of a crowded point first",
+		file: "src/route.ts",
+		from: "(needsSide(b, bf, bw) - needsSide(a, af, aw) ||",
+		to: "(",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "four wires or fewer at a point keep their order",
+		file: "src/route.ts",
+		from: "adj[at]!.length > 4",
+		to: "adj[at]!.length > 0",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the wires of a pin keep their order, however many",
+		file: "src/route.ts",
+		from: "+(meetIds.has(at) && adj[at]",
+		to: "+(adj[at]",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
 		name: "wires meet at a test point as they do at a junction",
 		file: "src/layout.ts",
 		from: "c.kind === 'junction' || c.kind === 'testpoint';",

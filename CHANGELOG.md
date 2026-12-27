@@ -11,16 +11,22 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   pin with a lead pointing left, so a wire to a part on its right, above it or
   below it left by the left and turned back, a short chain through a test point
   had no route, and of three wires only one reached it. It now has no lead, as a
-  junction has none since 1.0. Other nets still go around its circle, and a wire
-  from above or below still goes around its text.
+  junction has none since 1.0. Its own net enters its circle along the two lines
+  through the centre alone, other nets still go around it, and a wire from above
+  or below still goes around its text.
+- **An arrowhead no longer leaves a junction with more than four wires without a
+  route.** A wire with an arrowhead at a junction cannot join its net beside it,
+  so it needs one of the four sides, but plain wires could take all of them
+  first. Where more than four wires meet, at a junction or a test point, the
+  ones with an arrowhead there now go first.
 
 ### Changed
 
 - **Drawings with a wired test point can change**, and some documents that failed
-  now compile. Four wires can meet there. A fifth joins its net beside the test
-  point, but one with an arrowhead there cannot, so a test point with all four
-  sides taken refuses it, as a junction does. Drawings without a wired test point
-  are the same, byte for byte.
+  now compile. Four wires can meet there, and a fifth joins its net beside the
+  test point. Five with an arrowhead there are refused, as at a junction. Other
+  drawings change only where more than four wires, one of them with an arrowhead,
+  meet at a junction.
 
 ## [1.10.1] - 2026-12-27
 

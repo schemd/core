@@ -437,6 +437,9 @@ function orthogonalPathData(
 	return { d, extrema };
 }
 
+/** @internal Whether `m` is hollow, so its wire stops at its back. */
+export const isOpenMarker = (m: string): boolean => m === 'open-arrow' || m === 'triangle' || m === 'diamond';
+
 /** Whether wires meet `c` at its centre, from any side: its one port is there, and has no lead. */
 const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
 
@@ -470,11 +473,20 @@ export function routeSchematicConnections(
 			set.add(fromKeys[i]!).add(toKeys[i]!);
 		}
 	}
+	const marked = new Set(connections.flatMap((c, i) => [isOpenMarker(c.markerStart) && fromKeys[i], isOpenMarker(c.markerEnd) && toKeys[i]]));
 	for (let i = 0; i < list.length; i += 1) {
 		const c = list[i]!;
 		owners.set(c.id, i);
 		const body = preBodies?.[i] ?? bodyRect(c, 0);
 		obstacles.push({ owner: i, kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
+		/* The net of a test point enters its circle along the lines through its centre alone, with a run left outside an open marker. */
+		const node = `${c.id}.node`;
+		if (c.kind === 'testpoint' && wired.has(node)) {
+			const circle = inflate(body, marked.has(node) ? 2_000 : 0);
+			for (const x of [circle.minX, circle.maxX]) {
+				for (const y of [circle.minY, circle.maxY]) obstacles.push({ owner: i, kind: 'body', rect: spanOf({ x: toMilli(c.x), y: toMilli(c.y) }, { x, y }) });
+			}
+		}
 		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
 		for (const rect of labelRects(c, defaultLabels)) {
 			if (hasNonOrtho) occupied.add({ owner: c.id, rect }, rect);

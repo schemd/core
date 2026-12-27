@@ -975,6 +975,83 @@ X1.node -> C1.in #slate [ortho]`,
 		}
 	});
 
+	test('a fifth wire with an arrowhead takes a side, and a plain one gives it up', () => {
+		/* The four plain wires took the sides first, though each can join its net beside the point; whichever is written first. */
+		const lines = ['testpoint:X1 at (340, 220) #slate [labels=none]', ...Object.values(PARTS), 'resistor:RE "e" at (520, 350) #amber'];
+		const wires = [...Object.values(WIRES), 'RE.in -> X1.node #amber [ortho arrow]'];
+		const drawn = traces(draw([...lines, ...wires]).svg);
+		expect(drawn).toHaveLength(5);
+		expect(drawn[4]).toMatch(/^M 478 350 .*(H 340|V 220)$/);
+		expect(traces(draw([...lines, ...wires.reverse()]).svg).sort()).toEqual([...drawn].sort());
+	});
+
+	test('a test point that nothing is wired to moves no wire', () => {
+		/* Found by the layout search: the lines through its centre are for its own net, and this one took them. */
+		const result = compileSchematic(
+			`flipflop:C0 "Microcontroller" at (780, 220) #slate [type=d orientation=down]
+testpoint:C2 "1 k\\Omega" at (880, 280) #cyan
+amplifier:C6 "x" at (700, 340) #blue [type=opamp]
+C0.clock -> C6.out #blue [ortho label="bus"]`,
+			{ bounds: { width: 1000, height: 550 }, title: 'loose', mode: 'full' }
+		);
+		expect(traces(result.svg)).toEqual(['M 730 220 H 640 V 408 H 760 V 340 H 748']);
+	});
+
+	test('only where more than four wires meet does an arrowhead change the order they are drawn in', () => {
+		/* Both found by the layout search, and both drawn as in 1.10.1: three wires at a junction, and five at a pin, which has one side. */
+		const three = compileSchematic(
+			`junction:C0 "x" at (700, 100) #blue
+transistor:C1 "R" at (280, 240) #slate [type=nmos orientation=left]
+mux:C2 "R" at (840, 80) #amber [inputs=4 orientation=up]
+C2.in1 -> C0.node #blue [ortho]
+C2.in4 -> C0.node #blue [ortho net=N0 arrow]
+C1.gate -> C0.node #blue [bezier]`,
+			{ bounds: { width: 1200, height: 400 }, title: 'three', mode: 'full' }
+		);
+		expect(traces(three.svg).slice(0, 2)).toEqual(['M 814.8 138 V 150 H 700 V 100', 'M 865.2 138 V 168 H 695 V 100 H 700']);
+		const five = compileSchematic(
+			`not:C0 "Microcontroller" at (840, 360) #amber [orientation=left]
+not:C1 "Q" at (380, 180) #amber [orientation=up]
+cnot:C2 "Q" at (540, 240) #blue [orientation=down]
+C0.in1 -> C1.in1 #blue [ortho label="bus"]
+C2.in1 -> C1.in1 #blue [ortho net=N0]
+C0.in1 -> C1.in1 #blue [ortho arrow]
+C2.in1 -> C1.in1 #blue [ortho]
+C1.in1 -> C2.target #blue [ortho]`,
+			{ bounds: { width: 1000, height: 700 }, title: 'five', mode: 'full' }
+		);
+		expect(traces(five.svg)[4]).toBe('M 380 228 V 256 H 396 V 240 H 531');
+	});
+
+	test.each([-11, -6, -1, 1, 6, 11])('a wire of its own net passes a test point %s units off its centre outside the circle', (offset) => {
+		/* It cut through the circle, and the wire of X joined it outside. */
+		const result = draw(['resistor:A at (100, 200) #blue', 'resistor:B at (500, 200) #blue', `testpoint:X at (300, ${200 + offset}) #slate`, 'A.out -> B.in #blue [ortho]', 'X.node -> B.in #blue [ortho]']);
+		const y = 200 + offset;
+		for (const [x0, y0, x1, y1] of traces(result.svg).flatMap(segmentsOf)) {
+			const outside = Math.max(x0, x1) <= 288 || Math.min(x0, x1) >= 312 || Math.max(y0, y1) <= y - 12 || Math.min(y0, y1) >= y + 12;
+			expect(outside || (x0 === 300 && x1 === 300) || (y0 === y && y1 === y), `${x0},${y0} to ${x1},${y1}`).toBe(true);
+		}
+	});
+
+	test.each([4, 11, 12, 13])('an open marker at a test point %s units off the wire is entered from its back', (offset) => {
+		/* The last run was no longer than the marker, so nothing of it was left and the wire entered the diamond from its side. */
+		const [route] = traces(draw(['resistor:A at (100, 200) #blue', `testpoint:X at (300, ${200 + offset}) #slate`, 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+		const [x0, y0, x1, y1] = segmentsOf(route!).at(-1)!;
+		expect(Math.abs(x1 - x0) + Math.abs(y1 - y0), route).toBeGreaterThan(0);
+		expect([[288, 200 + offset], [300, 188 + offset], [300, 212 + offset], [312, 200 + offset]], route).toContainEqual([x1, y1]);
+		/* It runs on towards the centre. */
+		expect(x0 === x1 ? x1 === 300 : y1 === 200 + offset, route).toBe(true);
+	});
+
+	test('three wires meet at a test point with its text, though the one from above goes round it', () => {
+		const result = star(['left', 'right', 'above'], 'testpoint:X1 "T" at (340, 220) #slate');
+		const [left, right, above] = traces(result.svg);
+		expect(left).toBe(STRAIGHT.left);
+		expect(right).toMatch(/^M 340 220 .* H 478$/);
+		expect(above).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+		expect(result.svg).not.toContain('schematic-junction');
+	});
+
 	test('a wire from above goes round the text of a test point and still ends at its centre', () => {
 		const [route] = traces(star(['above'], 'testpoint:X1 "T" at (340, 220) #slate').svg);
 		expect(route).not.toBe(STRAIGHT.above);

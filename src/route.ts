@@ -1154,6 +1154,11 @@ export function routeWires(input: RouterInput): RouterResult {
 		}
 		const meetIdx = meetIds.size > 0 ? groupAxes(meetIds, pts) : undefined;
 		const cuBox = emptyRect();
+		/* Where more than four wires meet, one that cannot join its net beside the point needs a side of it. */
+		const needsSide = (entry: number, from: boolean, w: RouterWire): number => {
+			const at = (from ? wFrom : wTo)[entry >>> 1]!;
+			return +(meetIds.has(at) && adj[at]!.length > 4 && !(from ? w.joinFrom : w.joinTo));
+		};
 		const fLt = (a: number, b: number): boolean => {
 			const af = (a & 1) === 1;
 			const bf = (b & 1) === 1;
@@ -1166,7 +1171,8 @@ export function routeWires(input: RouterInput): RouterResult {
 			const aA = af ? aw.from : aw.to;
 			const bA = bf ? bw.from : bw.to;
 			return (
-				(cmpPt(aF.escape, bF.escape) ||
+				(needsSide(b, bf, bw) - needsSide(a, af, aw) ||
+					cmpPt(aF.escape, bF.escape) ||
 					cmpPt(aA.escape, bA.escape) ||
 					cmpPt(aF.point, bF.point) ||
 					cmpPt(aA.point, bA.point) ||
