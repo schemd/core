@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
-## [Unreleased]
+## [1.10.1] - 2026-12-27
 
 ### Performance
 
