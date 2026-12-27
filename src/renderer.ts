@@ -438,7 +438,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 			if (hooks) {
 				const fk = epKey(a.from);
 				const tk = epKey(a.to);
-				meta = ` data-annotation-index="${i}" data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity} ${mathLabelText(a.label)} ${a.quantity === 'voltage' ? `positive at ${fk}, negative at ${tk}` : `from ${fk} to ${tk}`}`))}"`;
+				meta = ` data-annotation-index="${i}" data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity}${a.label && ` ${mathLabelText(a.label)}`} ${a.quantity === 'voltage' ? `positive at ${fk}, negative at ${tk}` : `from ${fk} to ${tk}`}`))}"`;
 			}
 			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} />${a.label && `<text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text>`}</g>`;
 			checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);

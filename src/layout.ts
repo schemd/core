@@ -987,7 +987,6 @@ export function resolveAnnotationGeometry(
 		const dx = to.x - from.x;
 		const dy = to.y - from.y;
 		const len = Math.hypot(dx, dy);
-		if (len === 0) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');
 		ux = dx / len;
 		uy = dy / len;
 		at = { x: from.x + dx * frac, y: from.y + dy * frac };
@@ -1005,6 +1004,7 @@ export function resolveAnnotationGeometry(
 			slack = 2_000;
 		}
 	}
+	if (!Number.isFinite(ux)) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');
 	const first = Math.abs(ux) >= Math.abs(uy) ? 0 : 2;
 	const k = a.side === 'auto' ? first + Number(reach[first + 1]! <= reach[first]! + (first ? -1 : slack) !== flip) : SIDES.indexOf(a.side);
 	const side = SIDES[k]!;

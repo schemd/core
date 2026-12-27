@@ -1503,6 +1503,13 @@ const mutants = [
 		from: "const own = (k: string) => (Object.hasOwn(palette, k) ? palette[k] : undefined);",
 		to: "const own = (k: string) => palette[k];",
 		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "coincident wire endpoints are rejected before emitting NaN current arrows",
+		file: "src/layout.ts",
+		from: "if (!Number.isFinite(ux)) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');",
+		to: "",
+		tests: ["tests/annotation-regressions.test.ts"]
 	}
 ];
 

@@ -205,3 +205,19 @@ test('removing a wire also removes currents that name it through an alias or an 
 	const broken = wired + '\nresistor:R3 at (300,100) #blue\ncurrent along R2.in -> R1.out';
 	expect(remove(broken, 'R1.out', 'R2.in')).not.toContain('current');
 });
+
+test('a current along a zero-length direct wire is rejected and unlabelled aria-labels carry single spaces', () => {
+	const touching = 'resistor:R1 "a" at (100,100) #amber\nresistor:R2 "b" at (184,100) #blue';
+	for (const curve of ['line', 'bezier']) {
+		const source = `${touching}\nR1.out -> R2.in #amber [${curve}]\ncurrent "I" along R1.out -> R2.in`;
+		expect(() => compileSchematic(source, options), curve).toThrow(
+			expect.objectContaining({ code: 'geometry', line: 4, message: 'Line 4: Annotation terminals coincide. Move the parts apart.' })
+		);
+	}
+	const { svg } = compileSchematic(
+		part + '\nvoltage across R1.in -> R1.out [style=signs]\ncurrent along R1.in -> R1.out [pos=before]',
+		{ ...options, mode: 'full' }
+	);
+	expect(svg).toContain('aria-label="voltage positive at R1.in, negative at R1.out"');
+	expect(svg).toContain('aria-label="current from R1.in to R1.out"');
+});
