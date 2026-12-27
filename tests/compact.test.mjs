@@ -18,6 +18,14 @@ test('pooling respects local bindings, delete operands, tagged templates, escape
 	expect((await load(optimized)).read(1, 2, 3)).toEqual((await load(source)).read(1, 2, 3));
 });
 
+test('pooling leaves substitution-free template delete operands alone', async () => {
+	const source = 'export const x=[delete `someLongToken`,' + '`someLongToken`,'.repeat(15) + '];';
+	const optimized = compactJs('format.js', source);
+	expect(optimized.length).toBeLessThan(source.length);
+	expect(optimized).toContain('delete `someLongToken`');
+	expect((await load(optimized)).x).toEqual((await load(source)).x);
+});
+
 test('_types.js restores the no-side-effects hint and throws if the helper shape drifts', () => {
 	const input = 'var e=e=>e.split(` `),t=e(`a b`);';
 	expect(compactJs('_types.js', input)).toBe('var e=/*#__NO_SIDE_EFFECTS__*/e=>e.split(` `),t=e(`a b`);');

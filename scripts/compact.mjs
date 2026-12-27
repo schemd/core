@@ -54,7 +54,7 @@ export function compactJs(file, text) {
 		const { type, start, end } = node;
 		if (type === 'TaggedTemplateExpression') return false;
 		if (type !== 'UnaryExpression' && type !== 'TemplateLiteral') return;
-		if (type === 'UnaryExpression' && parent?.type === 'UnaryExpression' && parent.operator === 'delete') return;
+		if (parent?.type === 'UnaryExpression' && parent.operator === 'delete') return;
 		if (type === 'TemplateLiteral' && (!tools.has(file) || node.expressions.length)) return;
 		const token = text.slice(start, end);
 		if (type === 'UnaryExpression' ? token !== 'void 0' : token.length < 4) return;

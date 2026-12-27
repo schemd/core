@@ -6,11 +6,11 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ### Performance
 
-- Reduce the unpacked npm package from 254.18 KiB to 240.85 KiB (and the
-  tarball from 92,780 B to 89,264 B) while keeping all 16 public entry points
+- Reduce the unpacked npm package from 254.18 KiB to 240.95 KiB (and the
+  tarball from 92,780 B to 89,312 B) while keeping all 16 public entry points
   and readable TypeScript declarations. Mark internal-only helpers `@internal`
   so they are omitted from shipped declarations, forward the root barrel
-  directly, pool repeated literals in tool chunks, and enforce both a 250 KiB
+  directly, pool repeated literals in tool chunks, and enforce both a 242 KiB
   unpacked limit and built-distribution bundle checks (`bun run size --built`).
 - Share schema definitions and grammar productions, and allocate a pin set only
   when validating IC pins.

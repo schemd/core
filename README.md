@@ -19,9 +19,9 @@ npm install @schemd/core # or bun add / pnpm add / yarn add
 ## Compile
 
 ```ts
-import { compileSchematic } from "@schemd/core";
+import { buildNetlist, compileSchematic, verifyNetlist } from "@schemd/core";
 
-const { svg, netlist, diagnostics } = compileSchematic(
+const { svg, document } = compileSchematic(
   `source:VIN "AC" at (90, 150) #blue [type=voltage-ac]
 resistor:R1 "1 k\\Omega" at (280, 150) #amber
 junction:VOUT "V_{out}" at (470, 150) #cyan
@@ -31,6 +31,9 @@ R1.out -> VOUT.node #amber [line]
 VOUT.node -> C1.in #cyan [ortho]`,
   { title: "RC low-pass filter", mode: "full" },
 );
+
+const netlist = buildNetlist(document);
+const diagnostics = verifyNetlist(netlist);
 ```
 
 Pass `render: false` to validate, place, and route without emitting SVG. Use `diagnoseSchematic` to collect every line- and column-accurate diagnostic at once.
