@@ -6,15 +6,20 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ### Performance
 
-- Reduce the unpacked npm package from 254.18 KiB to under 230 KiB. All 16
-  entry points remain available. The release checks now measure compressed
-  bundles from the built JavaScript as well as the TypeScript source.
-- Share schema definitions and allocate a pin set only when validating IC pins.
+- Reduce the unpacked npm package from 254.18 KiB to 240.85 KiB (and the
+  tarball from 92,780 B to 89,264 B) while keeping all 16 public entry points
+  and readable TypeScript declarations. Mark internal-only helpers `@internal`
+  so they are omitted from shipped declarations, forward the root barrel
+  directly, pool repeated literals in tool chunks, and enforce both a 250 KiB
+  unpacked limit and built-distribution bundle checks (`bun run size --built`).
+- Share schema definitions and grammar productions, and allocate a pin set only
+  when validating IC pins.
 
 ### Documented
 
-- Keep the runnable example in the README and move detailed usage, limitations
-  and migration notes to the [authoring guide](https://github.com/schemd/core/blob/main/docs/guide.md).
+- Keep the logo, runnable example, syntax summary, subpath overview and key
+  limitations in the README, and move extended examples and migration history
+  to the [authoring guide](https://github.com/schemd/core/blob/main/docs/guide.md).
 
 ## [1.10.0] - 2026-12-27
 

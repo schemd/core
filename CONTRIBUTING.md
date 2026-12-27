@@ -60,7 +60,7 @@ whether your change should be updating it.
 | `bun run test:mutation` | Every named mutant must be caught | yes |
 | `bun run test:visual` | Chromium pixel goldens | yes |
 | `bun run contract` after build | [Portable contract](docs/contract.md), terminal examples and semantic vectors | yes |
-| `node scripts/check-package.mjs` after build | Unpacked npm size (<230 KiB) and installed consumers | yes |
+| `node scripts/check-package.mjs` after build | Unpacked npm size (<250 KiB) and installed consumers | yes |
 | `bun run size --built` after build | gzip and brotli-11 budgets for compiler, root and schema | yes |
 | `node scripts/benchmark.mjs` | Latency ceilings and per-component scaling | no — local only |
 

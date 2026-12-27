@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, normalizePath } from 'vite';
-import { compactJs, compactTypes, forwardRoot } from './compact.mjs';
+import { compactJs, forwardRoot } from './compact.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -136,7 +136,7 @@ while (queue.length > 0) {
 			out = out.replace(literal, `export const ${name}:${tupleType}`);
 		}
 	}
-	writeFileSync(file, compactTypes(basename(file), out));
+	writeFileSync(file, out);
 }
 const prune = (dir) => {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
