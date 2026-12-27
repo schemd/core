@@ -1,8 +1,9 @@
-import type { RoutedConnection, SchematicRoutingReport } from './layout.js';
+import type { ResolvedAnnotation, RoutedConnection, SchematicRoutingReport } from './layout.js';
 import type { SchematicPlacement } from './placement.js';
 import type { SchematicBounds, SchematicDocument, SchematicLabelMode, SchematicSheet } from './types.js';
 
 interface CachedDoc {
+	readonly marks: readonly ResolvedAnnotation[] | undefined;
 	readonly key: string;
 	readonly routes: readonly RoutedConnection[];
 	readonly sheet: SchematicSheet;
@@ -22,16 +23,17 @@ export function cacheParsedSchematic(
 	sheet: SchematicSheet,
 	placements: readonly SchematicPlacement[],
 	routing: SchematicRoutingReport,
-	labels: SchematicLabelMode = 'both'
+	labels: SchematicLabelMode = 'both',
+	marks?: readonly ResolvedAnnotation[]
 ): void {
-	cache.set(document, { key: canvasKey(bounds, labels), routes, sheet, placements, routing });
+	cache.set(document, { key: canvasKey(bounds, labels), routes, sheet, placements, routing, marks });
 }
 
 export function parsedSchematicGeometry(
 	document: SchematicDocument,
 	bounds: SchematicBounds | 'auto',
 	labels: SchematicLabelMode = 'both'
-): { readonly routes: readonly RoutedConnection[]; readonly sheet: SchematicSheet } | undefined {
+): CachedDoc | undefined {
 	const entry = cache.get(document);
 	return entry?.key === canvasKey(bounds, labels) ? entry : undefined;
 }

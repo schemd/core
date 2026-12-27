@@ -162,7 +162,7 @@ option must fail loudly.** A budget a host believes it set and did not is worse 
 - Sections: `Fixed`, `Added`, `Removed`, `Changed`, `Verified`, `Performance`, `Documented`.
 - **State the defect, not the patch** — what a user could observe, why it happened, and what now
   makes it impossible.
-- Dates are actual npm publication dates; unpublished versions use `Unreleased`.
+- Use `Unreleased` during development. Date the entry when preparing the version bump so the merged commit can be tagged directly.
 - Breaking changes say `Breaking` and say who is affected, by name.
 - If your change moves a budget, say so and say what paid for it.
 

@@ -8,9 +8,10 @@
  * @packageDocumentation
  */
 import { epKey } from './geom.js';
+import { parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
-import { DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
+import { annotationLine, DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
 import {
 	CLASSICAL_GATE_KINDS,
 	DIGITAL_COMPONENT_KINDS,
@@ -26,6 +27,7 @@ import {
 	type PassiveComponent,
 	type QuantumGateComponent,
 	type QuantumSpecialComponent,
+	type SchematicAnnotation,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicConnection,
@@ -202,6 +204,11 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 	return `${epKey(connection.from)} -> ${epKey(connection.to)} ${formatSchematicColor(connection.color)}${optPart}`;
 }
 
+/** Format one parsed annotation into a canonical `schemd` declaration line. */
+export function formatAnnotationDeclaration(annotation: SchematicAnnotation): string {
+	return annotationLine(annotation, epKey(annotation.from), epKey(annotation.to), formatSchematicColor(annotation.color));
+}
+
 /** Serialize a validated {@link SchematicDocument} to canonical, newline-terminated `schemd` DSL. */
 export function formatSchematicDocument(document: SchematicDocument): string;
 export function formatSchematicDocument(document: SchematicDocument, options?: FormatSchematicOptions): string;
@@ -209,7 +216,8 @@ export function formatSchematicDocument(document: SchematicDocument, options?: F
 	const fmtOpts: FormatSchematicOptions = { standard: optStandard(options) ?? document.standard ?? 'ieee' };
 	const comps = document.components.map((c) => formatComponentDeclaration(c, fmtOpts));
 	const conns = document.connections.map(formatConnectionDeclaration);
-	const blocks = [comps.join('\n'), conns.join('\n')].filter((b) => b.length > 0);
+	const annos = (document.annotations ?? []).map(formatAnnotationDeclaration);
+	const blocks = [comps.join('\n'), conns.join('\n'), annos.join('\n')].filter((b) => b.length > 0);
 	return blocks.length === 0 ? '' : `${blocks.join('\n\n')}\n`;
 }
 
@@ -220,6 +228,21 @@ export interface MaterializePlacementsOptions {
 }
 
 const isSubcircuitOpen = (trimmed: string): boolean => /^subcircuit\s+[A-Za-z][A-Za-z0-9_-]*\b.*\{\s*$/.test(trimmed);
+
+/**
+ * Lines of the current references bound to one wire. The parser resolves port
+ * aliases and exposed terminals. A source that does not compile cannot resolve
+ * them, so there the endpoints are compared as written.
+ */
+const currentsAlong = (lines: readonly string[], wire: number, written: readonly number[]): readonly number[] => {
+	try {
+		const { connections, annotations } = parseSchematic(lines.join('\n'), { title: 'patch' });
+		const index = connections.findIndex((c) => c.line === wire + 1);
+		return annotations!.filter((a) => a.quantity === 'current' && a.connectionIndex === index).map((a) => a.line - 1);
+	} catch {
+		return written;
+	}
+};
 
 const splitIndent = (raw: string): readonly [string, string] => {
 	const len = raw.length - raw.trimStart().length;
@@ -267,7 +290,7 @@ export function materializePlacements(
 	const lines = source.split('\n');
 	walkTopLevel(lines, (i, _raw, indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl === undefined || decl.form === 'connection' || decl.form === 'absolute') return;
+		if (decl === undefined || decl.form === 'connection' || decl.form === 'annotation' || decl.form === 'absolute') return;
 		if (decl.form === 'relative' && !includeRelative) return;
 		const placed = byId.get(decl.id.text);
 		if (placed === undefined) return;
@@ -326,7 +349,7 @@ const findComponentLine = (lines: readonly string[], id: string): number => {
 	let found = -1;
 	walkTopLevel(lines, (i, _raw, _indent, trimmed) => {
 		const decl = scanDeclaration(trimmed, false);
-		if (decl !== undefined && decl.form !== 'connection' && decl.id.text === id) {
+		if (decl !== undefined && decl.form !== 'connection' && decl.form !== 'annotation' && decl.id.text === id) {
 			found = i;
 			return true;
 		}
@@ -373,24 +396,26 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 			case 'remove-component': {
 				lines.splice(requireComponentLine(lines, edit.id), 1);
 				if (edit.removeConnections !== false) {
-					for (let i = lines.length - 1; i >= 0; i -= 1) {
-						const decl = scanDeclaration(lines[i]!.trim(), false);
-						if (decl?.form === 'connection' && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) lines.splice(i, 1);
-					}
+					const removed: number[] = [];
+					walkTopLevel(lines, (i, _raw, _indent, text) => {
+						const d = scanDeclaration(text, false);
+						if ((d?.form === 'connection' || d?.form === 'annotation') && (d.fromId.text === edit.id || d.toId.text === edit.id)) removed.push(i);
+					});
+					for (const i of removed.reverse()) lines.splice(i, 1);
 				}
 				break;
 			}
 			case 'move-component': {
 				const idx = requireComponentLine(lines, edit.id);
 				const [indent, trimmed] = splitIndent(lines[idx]!);
-				const decl = scanDeclaration(trimmed, false) as Exclude<DeclarationSyntax, { form: 'connection' }>;
+				const decl = scanDeclaration(trimmed, false) as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>;
 				lines[idx] = `${indent}${decl.kind.text}:${edit.id}${fmtLabel(decl.label?.text)}${fmtAt(edit.x, edit.y)} ${decl.tail.text}`;
 				break;
 			}
 			case 'set-label': {
 				const idx = requireComponentLine(lines, edit.id);
 				const [indent, trimmed] = splitIndent(lines[idx]!);
-				const decl = scanDeclaration(trimmed, true) as Exclude<DeclarationSyntax, { form: 'connection' }>;
+				const decl = scanDeclaration(trimmed, true) as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>;
 				const headEnd = decl.id.end;
 				lines[idx] = `${indent}${trimmed.slice(0, headEnd)}${fmtLabel(edit.label)}${trimmed.slice(decl.label !== undefined ? decl.label.end + 1 : headEnd)}`;
 				break;
@@ -410,12 +435,25 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 				lines.push(`${edit.from} -> ${edit.to} ${edit.color}${edit.options === undefined ? '' : fmtBracket(edit.options)}`);
 				break;
 			case 'remove-connection': {
-				const idx = lines.findIndex((line) => {
-					const decl = scanDeclaration(line.trim(), false);
-					return decl?.form === 'connection' && `${decl.fromId.text}.${decl.fromPort.text}` === edit.from && `${decl.toId.text}.${decl.toPort.text}` === edit.to;
+				let idx = -1;
+				let crossPart = false;
+				const written: number[] = [];
+				walkTopLevel(lines, (i, _raw, _indent, text) => {
+					const d = scanDeclaration(text, false);
+					if (d?.form !== 'connection' && d?.form !== 'annotation') return;
+					const from = `${d.fromId.text}.${d.fromPort.text}`;
+					const to = `${d.toId.text}.${d.toPort.text}`;
+					const forward = from === edit.from && to === edit.to;
+					if (d.form === 'connection') {
+						if (idx < 0 && forward) idx = i;
+					} else if (d.quantity.text === 'current' && d.fromId.text !== d.toId.text) {
+						crossPart = true;
+						if (forward || (from === edit.to && to === edit.from)) written.push(i);
+					}
 				});
 				if (idx < 0) refErr(`Unknown connection ${edit.from} -> ${edit.to}.`);
-				lines.splice(idx, 1);
+				const removed = [idx, ...(crossPart ? currentsAlong(lines, idx, written) : [])];
+				for (const i of removed.sort((l, r) => r - l)) lines.splice(i, 1);
 				break;
 			}
 		}

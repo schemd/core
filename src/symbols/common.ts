@@ -3,7 +3,6 @@ import { fmt, roundDiv, toMilli } from '../geom.js';
 import { mathLabelTextWidthAt } from '../math-label.js';
 import { escapeXml } from '../xml.js';
 import {
-	SCHEMATIC_ORIENTATIONS,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicFit,
@@ -21,6 +20,7 @@ export interface LocalPort {
 }
 
 export interface CommonFields {
+	readonly kind: string;
 	readonly id: string;
 	readonly label: string;
 	readonly x: number;
@@ -30,7 +30,7 @@ export interface CommonFields {
 }
 
 export interface KindDef<C extends SchematicComponent = SchematicComponent> {
-	readonly parse: (kind: string, common: CommonFields, options: ReadonlyMap<string, string>, line: number) => C;
+	readonly parse: (common: CommonFields, options: ReadonlyMap<string, string>, line: number, rotation?: { orientation: SchematicOrientation }) => C;
 	readonly extents: (component: C) => readonly [number, number];
 	readonly ports: (component: C) => readonly LocalPort[];
 	readonly resolve: (component: C, name: string) => LocalPort | undefined;
@@ -108,19 +108,9 @@ function intRange(value: string | undefined, fallback: number, max: number, name
 export const count = (value: string | undefined, fallback: number, name: string, line: number): number => intRange(value, fallback, 32, name, line);
 export const width = (value: string | undefined, fallback: number, line: number): number => intRange(value, fallback, 256, 'width', line);
 
-export function orientation(options: ReadonlyMap<string, string>, line: number): { orientation?: SchematicOrientation } {
-	const value = options.get('orientation');
-	return value === undefined ? {} : { orientation: enumOption(value, SCHEMATIC_ORIENTATIONS, line, 'orientation') };
-}
-
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
 	const value = options.get('fit');
-	if (value === undefined) return {};
-	const chosen = enumOption(value, SCHEMATIC_FITS, line, 'fit');
-	if (options.has('orientation')) {
-		fail('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', line, undefined, 'option');
-	}
-	return { fit: chosen };
+	return value === undefined ? {} : { fit: enumOption(value, SCHEMATIC_FITS, line, 'fit') };
 }
 
 export function indexed(name: string, inputs: number, outputs: number): { output: boolean; index: number } | undefined {

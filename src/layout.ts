@@ -41,11 +41,13 @@ import {
 	DIGITAL_COMPONENT_KINDS,
 	QUANTUM_SPECIAL_KINDS,
 	UML_COMPONENT_KINDS,
+	type AnnotationSide,
 	type ClassicalGateComponent,
 	type DigitalComponent,
 	type IntegratedCircuitComponent,
 	type QuantumGateComponent,
 	type QuantumSpecialComponent,
+	type SchematicAnnotation,
 	type SchematicBounds,
 	type SchematicComponent,
 	type SchematicConnection,
@@ -215,7 +217,7 @@ export function componentTextAnchors(component: SchematicComponent, centred = fa
 }
 
 export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false): readonly SchematicRectangle[] {
-	if (UML.has(c.kind)) return [];
+	if (UML.has(c.kind) || (c.labels ?? defaultLabels) === 'none') return [];
 	const t = componentTextLayout(c, defaultLabels, centred);
 	if (!t.id && !t.lb) return [];
 	const row = (w: number, base: number): IRect => {
@@ -253,24 +255,32 @@ export function componentExtent(c: SchematicComponent, centred = false, defaultL
 
 export const componentRectangle = (c: SchematicComponent): SchematicRectangle => rectUnits(componentExtent(c));
 
-function midpoint(points: readonly IPoint[]): IPoint {
+// Wires are single lines or right-angled, so axis distance keeps their label
+// arithmetic in integers. Only a flattened cubic needs true segment lengths.
+function samplePolyline(pts: readonly IPoint[], frac: number, curved = false): { readonly pt: IPoint; readonly ux: number; readonly uy: number } {
+	const size = (i: number): number => {
+		const dx = pts[i]!.x - pts[i - 1]!.x;
+		const dy = pts[i]!.y - pts[i - 1]!.y;
+		return curved ? Math.hypot(dx, dy) : Math.abs(dx) + Math.abs(dy);
+	};
 	let total = 0;
-	for (let i = 1; i < points.length; i += 1) {
-		total += Math.abs(points[i]!.x - points[i - 1]!.x) + Math.abs(points[i]!.y - points[i - 1]!.y);
-	}
-	let rem = total / 2;
-	for (let i = 1; i < points.length; i += 1) {
-		const a = points[i - 1]!;
-		const b = points[i]!;
-		const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
-		if (rem <= len) {
-			return { x: a.x + roundDiv((b.x - a.x) * rem, len || 1), y: a.y + roundDiv((b.y - a.y) * rem, len || 1) };
+	for (let i = 1; i < pts.length; i += 1) total += size(i);
+	let rem = total * frac;
+	for (let i = 1; ; i += 1) {
+		const len = size(i);
+		// A degenerate route has no length anywhere, so the last segment always answers.
+		if ((len > 0 && rem <= len) || i === pts.length - 1) {
+			const a = pts[i - 1]!;
+			const dx = pts[i]!.x - a.x;
+			const dy = pts[i]!.y - a.y;
+			const mag = Math.hypot(dx, dy);
+			return { pt: { x: a.x + roundDiv(dx * rem, len || 1), y: a.y + roundDiv(dy * rem, len || 1) }, ux: dx / mag, uy: dy / mag };
 		}
 		rem -= len;
 	}
-	/* v8 ignore next -- a route always contains its own half-length point. */
-	return points[points.length - 1]!;
 }
+
+const midpoint = (points: readonly IPoint[]): IPoint => samplePolyline(points, 0.5).pt;
 
 export function connectionLabelPoint(route: RoutedConnection): SchematicPoint {
 	if (route.curve === 'bezier' && route.points.length >= 4) {
@@ -345,6 +355,12 @@ function flattenCubic(a: IPoint, b: IPoint, c: IPoint, d: IPoint): IPoint[] {
 	}
 	return out;
 }
+
+// The two interior cubic points are controls, never points on the trace.
+const tracePoints = (route: RoutedConnection): readonly IPoint[] => {
+	const pts = route.points.map((p) => ({ x: toMilli(p.x), y: toMilli(p.y) }));
+	return route.curve === 'bezier' ? flattenCubic(pts[0]!, pts[1]!, pts[2]!, pts[3]!) : pts;
+};
 
 const MARKER_SIZES: Readonly<Record<string, readonly [number, number]>> = {
 	dot: [4, 4], arrow: [8, 4], 'open-arrow': [9, 5], triangle: [12, 6], diamond: [12, 6], 'diamond-filled': [12, 6]
@@ -497,6 +513,7 @@ export function routeSchematicConnections(
 		const reach = spanOf(start, end);
 		const candidates = occupied.query(reach, true);
 		const isBez = c.curve === 'bezier';
+		const routeKind = isBez ? 'Bézier' : 'Line';
 		const mx = roundDiv(start.x + end.x, 2);
 		const cA = { x: mx, y: start.y };
 		const cB = { x: mx, y: end.y };
@@ -507,7 +524,7 @@ export function routeSchematicConnections(
 				e.owner !== c.to.componentId &&
 				(isBez ? cubicEntersRect([start, cA, cB, end], e.rect) : segmentEntersRect(start, end, e.rect))
 			) {
-				fail(`${isBez ? 'Bézier' : 'Line'} route intersects ${e.owner}; use an orthogonal route or move the obstacle.`, c.line, undefined, 'routing');
+				fail(`${routeKind} route intersects ${e.owner}; use an orthogonal route or move the obstacle.`, c.line, undefined, 'routing');
 			}
 		}
 		if (isBez) {
@@ -525,6 +542,7 @@ export function routeSchematicConnections(
 		}
 		checkMarkers(c, points[i]!, occupied);
 		const myNet = netTerminals.get(identity[i]!)!;
+		// checkMarkers reuses the bucket query buffer, invalidating candidates.
 		for (const e of occupied.query(reach, true)) {
 			const comp = e.comp;
 			if (comp === undefined || comp.id === c.from.componentId || comp.id === c.to.componentId) continue;
@@ -535,7 +553,7 @@ export function routeSchematicConnections(
 				for (let s = 1; s < chords.length; s += 1) {
 					if (segmentContact(chords[s - 1]!, chords[s]!, at, at) !== undefined) {
 						fail(
-							`${isBez ? 'Bézier' : 'Line'} route passes through ${comp.id}.${p.id}, which it does not connect; use an orthogonal route or move ${comp.id}.`,
+							`${routeKind} route passes through ${comp.id}.${p.id}, which it does not connect; use an orthogonal route or move ${comp.id}.`,
 							c.line,
 							undefined,
 							'routing'
@@ -923,7 +941,209 @@ const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: 
 	return c.kind !== 'junction' && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
 };
 
-function measureSheet(document: SchematicDocument, routes: readonly RoutedConnection[], rects: readonly IRect[], defaultLabels: SchematicLabelMode): SchematicSheet {
+/** Coordinates and extents are in thousandths of a sheet unit. */
+export interface ResolvedAnnotation {
+	readonly side: Exclude<AnnotationSide, 'auto'>;
+	readonly p0: Readonly<SchematicPoint>;
+	readonly p1: Readonly<SchematicPoint>;
+	readonly labelPt: Readonly<SchematicPoint>;
+	readonly anchor?: 'start' | 'end';
+	/** Extent of the whole reference. */
+	readonly rect: IRect;
+	/** Painted areas alone. A diagonal arrow leaves the corners of `rect` empty. */
+	readonly boxes: readonly IRect[];
+}
+
+const SIDES = ['top', 'bottom', 'right', 'left'] as const;
+
+export function resolveAnnotationGeometry(
+	a: SchematicAnnotation,
+	byId: ReadonlyMap<string, SchematicComponent>,
+	connections: readonly SchematicConnection[],
+	routes: readonly RoutedConnection[],
+	defaultLabels: SchematicLabelMode = 'both',
+	offset = 0,
+	flip = false
+): ResolvedAnnotation {
+	const part = byId.get(a.from.componentId)!;
+	const isSigns = a.style === 'signs';
+	const isVoltage = a.quantity === 'voltage';
+	const frac = a.pos === 'before' ? 0.25 : a.pos === 'after' ? 0.75 : 0.5;
+	// The stroke runs `half` each way from `at` along (ux, uy), then moves `reach` to one side.
+	let at: IPoint;
+	let ux: number;
+	let uy: number;
+	let half = 12_000;
+	let reach = [12_000, 12_000, 12_000, 12_000];
+	let slack = -1;
+	if (!isVoltage && a.connectionIndex !== undefined) {
+		const forward = connections[a.connectionIndex]!.from.componentId === a.from.componentId;
+		const route = routes[a.connectionIndex]!;
+		({ pt: at, ux, uy } = samplePolyline(tracePoints(route), forward ? frac : 1 - frac, route.curve === 'bezier'));
+		if (!forward) half = -half;
+	} else {
+		const from = resolvePlaced(part, a.from.port)!.point;
+		const to = resolvePlaced(byId.get(a.to.componentId)!, a.to.port)!.point;
+		const dx = to.x - from.x;
+		const dy = to.y - from.y;
+		const len = Math.hypot(dx, dy);
+		ux = dx / len;
+		uy = dy / len;
+		at = { x: from.x + dx * frac, y: from.y + dy * frac };
+		half = isVoltage ? len / 2 - Math.min(8_000, len * 0.15) : Math.min(12_000, Math.max(6_000, len * 0.22));
+		// A voltage arrow points at its positive end.
+		if (isVoltage && !isSigns) half = -half;
+		reach = [18_000, 18_000, 18_000, 18_000];
+		if (a.from.componentId === a.to.componentId) {
+			const box = bodyRect(part, 0);
+			for (const r of labelRects(part, defaultLabels)) includeRect(box, r);
+			const x = toMilli(part.x);
+			const y = toMilli(part.y);
+			reach = [y - box.minY, box.maxY - y, box.maxX - x, x - box.minX].map((r) => r + 10_000);
+			// Prefer below, where the value line reaches barely further than the designator above.
+			slack = 2_000;
+		}
+	}
+	if (!Number.isFinite(ux)) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');
+	const first = Math.abs(ux) >= Math.abs(uy) ? 0 : 2;
+	const k = a.side === 'auto' ? first + Number(reach[first + 1]! <= reach[first]! + (first ? -1 : slack) !== flip) : SIDES.indexOf(a.side);
+	const side = SIDES[k]!;
+	const nx = k < 2 ? 0 : 5 - 2 * k;
+	const ny = k < 2 ? 2 * k - 1 : 0;
+	if (Math.abs(nx ? uy : ux) < 0.5) {
+		fail(`side=${side} runs along this annotation. Use ${nx ? 'top or bottom' : 'left or right'}.`, a.line, undefined, 'geometry');
+	}
+	const away = reach[k]! + offset;
+	const mid = { x: at.x + nx * away, y: at.y + ny * away };
+	const p0 = { x: Math.round(mid.x - ux * half), y: Math.round(mid.y - uy * half) };
+	const p1 = { x: Math.round(mid.x + ux * half), y: Math.round(mid.y + uy * half) };
+	const sx = Math.abs(p1.x - p0.x);
+	const sy = Math.abs(p1.y - p0.y);
+	const anchor = nx ? (nx < 0 ? 'end' : 'start') : undefined;
+	const boxes: IRect[] = [];
+	const stroke = (s: number, e: number): void => {
+		const point = (t: number): IPoint => ({ x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t });
+		boxes.push(inflate(spanOf(point(s), point(e)), 5_000));
+	};
+	if (isSigns) {
+		stroke(0, 0);
+		stroke(1, 1);
+	} else {
+		const n = sx && sy ? Math.min(64, Math.ceil(Math.abs(half) / 5_000)) : 1;
+		for (let i = 0; i < n; i += 1) stroke(i / n, (i + 1) / n);
+	}
+	const label = (x: number, y: number): IPoint => ({ x: Math.round(mid.x + nx * x), y: Math.round(mid.y + (nx ? 4_000 : y)) });
+	let labelPt = label(-4_000, 4_000);
+	if (a.label) {
+		const lw = toMilli(mathLabelTextWidthAt(a.label, 11));
+		const area = (): IRect => {
+			const left = labelPt.x - (nx ? (nx < 0 ? lw : 0) : lw / 2);
+			return { minX: left - 3_000, minY: labelPt.y - 11_000, maxX: left + lw + 3_000, maxY: labelPt.y + 4_000 };
+		};
+		// Signs keep the label between them while it fits. Everything else sits
+		// outside the stroke, clear of its slope.
+		if (!isSigns || boxes.some((b) => overlaps(b, area()))) {
+			const lean = nx ? (8_000 * sx) / sy : (Math.min(lw + 6_000, sx) / 2) * (sy / sx) + (isSigns ? 2_000 : 0);
+			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - lean : 15_000 + lean);
+		}
+		boxes.push(area());
+	}
+	const rect = emptyRect();
+	for (const b of boxes) includeRect(rect, b);
+	return { side, p0, p1, labelPt, ...(anchor && { anchor }), rect, boxes };
+}
+
+// Resolve once per canvas. Reserve explicit positions first, keeping the
+// returned array in declaration order for source mapping and SVG recovery.
+function placeAnnotations(
+	document: SchematicDocument, routes: readonly RoutedConnection[], labels: SchematicLabelMode,
+	byId: ReadonlyMap<string, SchematicComponent>, bounds: SchematicBounds | 'auto'
+): ResolvedAnnotation[] {
+	const marks = document.annotations!;
+	const placed: ResolvedAnnotation[] = [];
+	const sheet = bounds === 'auto' ? undefined : { minX: 0, minY: 0, maxX: toMilli(bounds.width), maxY: toMilli(bounds.height) };
+	const taken = new Buckets<{ rect: IRect; line: number }>();
+	const obstacles = new Buckets<{ rect: IRect; solid: boolean; a: IPoint | undefined; b: IPoint | undefined }>();
+	const block = (rect: IRect, solid: boolean, a?: IPoint, b?: IPoint): void => obstacles.add({ rect, solid, a, b }, rect);
+	for (const c of document.components) {
+		if (!CONTAINERS.has(c.kind)) block(bodyRect(c, 0), true);
+		for (const rect of labelRects(c, labels)) block(rect, false);
+	}
+	routes.forEach((route, i) => {
+		const text = wireLabelRect(document.connections[i]!, route);
+		if (text) block(text, false);
+		const pts = tracePoints(route);
+		for (let s = 1; s < pts.length; s += 1) {
+			const a = pts[s - 1]!;
+			const b = pts[s]!;
+			block(spanOf(a, b), true, a, b);
+		}
+	});
+	for (const auto of [false, true]) {
+		for (let i = 0; i < marks.length; i++) {
+			const a = marks[i]!;
+			if ((a.side === 'auto') !== auto) continue;
+			let best: ResolvedAnnotation | undefined;
+			let bestCost = Infinity;
+			let clash: number | undefined;
+			let outside = false;
+			const passed = [0, 0];
+			// Nearest band first, trying the opposite side before moving out. The
+			// first clear position wins, otherwise the one that hits least.
+			for (let step = 0; step < 14; step += 1) {
+				const flip = step % 2;
+				if ((flip && !auto) || passed[flip]! >= bestCost) continue;
+				const g = resolveAnnotationGeometry(a, byId, document.connections, routes, labels, (step >> 1) * 15_000, flip > 0);
+				if (sheet && !contains(sheet, g.rect)) {
+					outside = true;
+					continue;
+				}
+				let cost = passed[flip]!;
+				let free = true;
+				for (const box of g.boxes) {
+					for (const t of taken.query(box)) {
+						if (overlaps(t.rect, box)) {
+							free = false;
+							clash = t.line;
+						}
+					}
+					for (const o of obstacles.query(box)) {
+						if (!overlaps(o.rect, box) || (o.a && !segmentEntersRect(o.a, o.b!, box))) continue;
+						cost += 1;
+						// Beyond another part or wire, a reference would read as belonging
+						// to it. Only a voltage between two parts may step over one.
+						if (o.solid && (a.quantity === 'current' || a.from.componentId === a.to.componentId)) passed[flip] = 1_000;
+					}
+				}
+				if (free && cost < bestCost) {
+					best = g;
+					bestCost = cost;
+				}
+			}
+			if (!best) {
+				fail(
+					outside
+						? `Annotation exceeds the declared ${(bounds as SchematicBounds).width}x${(bounds as SchematicBounds).height} bounds. Use bounds="auto" or change side.`
+						: `Annotation overlaps line ${clash}. Change side or position.`,
+					a.line,
+					undefined,
+					'geometry'
+				);
+			}
+			placed[i] = best;
+			for (const rect of best.boxes) taken.add({ rect, line: a.line }, rect);
+		}
+	}
+	return placed;
+}
+
+function measureSheet(
+	document: SchematicDocument,
+	routes: readonly RoutedConnection[],
+	rects: readonly IRect[],
+	defaultLabels: SchematicLabelMode,
+	marks?: readonly ResolvedAnnotation[]
+): SchematicSheet {
 	const box = emptyRect();
 	for (const r of rects) includeRect(box, r);
 	for (let i = 0; i < document.components.length; i += 1) {
@@ -938,6 +1158,7 @@ function measureSheet(document: SchematicDocument, routes: readonly RoutedConnec
 		const cn = document.connections[i]!;
 		if (cn.label !== undefined) includeRect(box, wireLabelRect(cn, route)!);
 	}
+	if (marks) for (const g of marks) includeRect(box, g.rect);
 	const margin = SCHEMATIC_SHEET_MARGIN * 1000;
 	let x = Math.floor((box.minX - margin) / 1000);
 	let y = Math.floor((box.minY - margin) / 1000);
@@ -965,7 +1186,7 @@ export function validateSchematicGeometry(
 	fence: SchematicFence,
 	routedConnections?: readonly RoutedConnection[],
 	byId?: ReadonlyMap<string, SchematicComponent>
-): { readonly routes: readonly RoutedConnection[]; readonly report: SchematicRoutingReport; readonly sheet: SchematicSheet } {
+): { readonly routes: readonly RoutedConnection[]; readonly report: SchematicRoutingReport; readonly sheet: SchematicSheet; readonly marks?: readonly ResolvedAnnotation[] } {
 	const comps = document.components;
 	const n = comps.length;
 	const rects: IRect[] = new Array(n);
@@ -1009,10 +1230,12 @@ export function validateSchematicGeometry(
 						rects,
 						comps
 					);
-	if (bounds === 'auto') {
-		const routed = route();
-		return { ...routed, sheet: measureSheet(document, routed.routes, rects, defaultLabels) };
-	}
+	const finish = (routed: ReturnType<typeof route>) => {
+		const marks = document.annotations && placeAnnotations(document, routed.routes, defaultLabels, byId ?? indexById(comps), bounds);
+		const sheet = bounds === 'auto' ? measureSheet(document, routed.routes, rects, defaultLabels, marks) : { x: 0, y: 0, ...bounds };
+		return marks ? { ...routed, sheet, marks } : { ...routed, sheet };
+	};
+	if (bounds === 'auto') return finish(route());
 	const width = toMilli(bounds.width);
 	const height = toMilli(bounds.height);
 	for (let i = 0; i < n; i += 1) {
@@ -1045,7 +1268,7 @@ export function validateSchematicGeometry(
 			fail('Connection trace exceeds the declared schematic bounds.', document.connections[i]!.line, undefined, 'routing');
 		}
 	}
-	return { ...routed, sheet: { x: 0, y: 0, width: bounds.width, height: bounds.height } };
+	return finish(routed);
 }
 
 export const validateDocumentGeometry = (

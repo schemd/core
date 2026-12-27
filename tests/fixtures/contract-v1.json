@@ -179,5 +179,34 @@
     "fence": { "title": "Reject legacy in alias on transformer", "bounds": "auto" },
     "source": "source:VS at (120,200) #blue\ntransformer:T1 at (360,200) #purple\nVS.positive -> T1.in #blue [ortho]",
     "expect": { "error": { "code": "reference", "line": 3 } }
+  },
+  {
+    "id": "directed-annotations-preserve-netlist",
+    "fence": { "title": "Directed voltage and current annotations", "bounds": "auto" },
+    "source": "source:V1 at (120,200) #blue [type=voltage-dc]\nresistor:R1 at (320,200) #amber\nground:G1 at (520,300) #slate\nV1.positive -> R1.in #blue [ortho net=VIN]\nR1.out -> G1.in #slate [ortho net=GND]\nvoltage \"V_R\" across R1.in -> R1.out [side=top style=arrow]\nvoltage \"V_S\" across V1.negative -> V1.positive [side=bottom style=signs]\ncurrent \"I_1\" along V1.positive -> R1.in [pos=mid]",
+    "expect": {
+      "nodes": {
+        "V1": { "kind": "source", "type": "voltage-dc", "ports": ["negative", "positive"] },
+        "R1": { "kind": "resistor", "type": "fixed", "standard": "ieee", "ports": ["in", "out"] },
+        "G1": { "kind": "ground", "style": "signal", "ports": ["in"] }
+      },
+      "nets": [
+        ["G1.in", "R1.out"],
+        ["R1.in", "V1.positive"],
+        ["V1.negative"]
+      ],
+      "netNames": ["GND", "VIN", null],
+      "annotations": [
+        { "quantity": "voltage", "from": "R1.in", "to": "R1.out", "label": "V_R", "side": "top", "style": "arrow" },
+        { "quantity": "voltage", "from": "V1.negative", "to": "V1.positive", "label": "V_S", "side": "bottom", "style": "signs" },
+        { "quantity": "current", "from": "V1.positive", "to": "R1.in", "label": "I_1", "side": "auto", "pos": "mid" }
+      ]
+    }
+  },
+  {
+    "id": "current-annotation-missing-branch-rejected",
+    "fence": { "title": "Reject cross-component current annotation without direct wire", "bounds": "auto" },
+    "source": "resistor:R1 at (120,200) #amber\nresistor:R2 at (320,200) #blue\ncurrent \"I\" along R1.out -> R2.in",
+    "expect": { "error": { "code": "reference", "line": 3 } }
   }
 ]

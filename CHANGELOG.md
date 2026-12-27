@@ -1,6 +1,48 @@
 # Changelog
 
-All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
+All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
+
+## [1.10.0] - 2026-12-27
+
+### Added
+
+- Draw voltage polarity and current direction independently of wiring, including
+  inside subcircuits ([#38](https://github.com/schemd/core/issues/38)). The first
+  terminal is positive for voltage. Current points toward the second terminal.
+  Omit the label to draw just the arrow or signs.
+- Grammar revision 2 describes both references, and the portable contract adds
+  directed-annotation conformance vectors (115 kinds, 21 vectors). Formatting,
+  SVG recovery, source maps and accessible descriptions preserve reference
+  direction. JSON authors can use `@schemd/json` 0.2.0 or later.
+- References keep clear of parts, text and wires where there is room, and stay
+  beside the part or wire they measure. `checkLabelOverlaps` and
+  `auditSchematic` report any collision left over with the role `annotation`.
+
+### Changed
+
+- Resolve each current branch during parsing and reuse its measured path for
+  placement, including reversed and Bézier routes. Validation reports ambiguous
+  branches, coincident or zero-length wire terminals, invalid side choices,
+  placement conflicts and fixed-sheet overflow even when rendering is disabled.
+- Removing a wire with `patchSchematicSource` also removes the currents drawn
+  along it, including those written with a port alias or an exposed terminal.
+- Raise the compiler budget from 48.5 to 50.75 KiB gzip (42.5 to 44.5 KiB
+  brotli-11) and the package budget from 52 to 54.5 KiB gzip (45.5 to 47.75 KiB
+  brotli-11) to cover directed references and their placement search. The schema
+  budget stays at 4.5 KiB gzip and 4 KiB brotli-11.
+
+### Verified
+
+- The compiler bundle measures 134,875 B minified, 45,296 B brotli-11 and
+  51,782 B gzip (186 B under the 51,968 B budget). The package bundle measures
+  144,487 B minified, 48,660 B brotli-11 and 55,569 B gzip (239 B under the
+  55,808 B budget), while the schema entry is 10,674 B minified, 3,867 B
+  brotli-11 and 4,398 B gzip (210 B under the 4,608 B budget). The unpacked npm
+  package is 260,277 B (46,923 B below limit) across 16 verified public entries.
+- All 1,330 tests pass across 43 suites with 100% statement, branch, function
+  and line coverage; 215/215 mutants are killed; 10/10 Playwright visual tests
+  pass; and the contract is verified for `1.10.0` (`115 kinds, 21 vectors`,
+  `905c6b5a98427e49e93fc66b94949509bdb7813a6f7a3134186ea06c8c0ee774`).
 
 ## [1.9.0] - 2026-12-20
 

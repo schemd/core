@@ -32,6 +32,7 @@ export {
 	type MathLabelSegmentKind
 } from './math-label.js';
 export {
+	MAX_SCHEMATIC_ANNOTATIONS,
 	MAX_SCHEMATIC_BOUND,
 	MAX_SCHEMATIC_WIRE_CROSSINGS,
 	MIN_SCHEMATIC_BOUND,

@@ -306,7 +306,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const reusableSymbols = new Map<string, string>();
 	let extra = 0;
 	const chk = (s: string, mult = 1): string => {
-		if (NON_ASCII.test(s)) {
+		if (s.length !== 0 && NON_ASCII.test(s)) {
 			const r = utf8Fix(s);
 			extra += r.extra * mult;
 			return r.text;
@@ -325,13 +325,16 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	let symDefs = '';
 	const vecPaint = `class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${pal !== undefined ? '' : ' style="stroke:var(--schematic-vector,currentColor)"'}`;
 	const ndPaint = `class="schematic-token schematic-node-fill" ${TEXT_PAINT}${pal !== undefined ? '' : ' style="fill:var(--schematic-vector,currentColor)"'}`;
+	const annos = document.annotations;
+	const nAnno = annos?.length ?? 0;
 	let markerDefs = '';
-	if (nConn > 0) {
+	if (nConn > 0 || nAnno > 0) {
 		const usedMarkers = new Set<SchematicSignalMarker>();
 		for (const c of document.connections) {
 			usedMarkers.add(c.markerStart);
 			usedMarkers.add(c.markerEnd);
 		}
+		if (annos?.some(a => a.style !== 'signs')) usedMarkers.add('arrow');
 		for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
 			if (usedMarkers.has(name)) {
 				markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
@@ -399,7 +402,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		const inner = def.inner === undefined ? '' : chk(def.inner(c, pal));
 		let extLabels = '';
-		if (!isUmlComponent(c)) {
+		if (!isUmlComponent(c) && (c.labels ?? norm.labels) !== 'none') {
 			const t = componentTextLayout(c, norm.labels, false, false);
 			if (t.id || t.lb) {
 				const ta = t.a === undefined ? '' : ` text-anchor="${t.a}"`;
@@ -420,6 +423,26 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${svgNumber(c.x)} ${svgNumber(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
 		checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
+	}
+	if (annos !== undefined && nAnno > 0) {
+		for (let i = 0; i < nAnno; i++) {
+			const a = annos[i]!;
+			const g = geometry.marks![i]!;
+			const paint = colorAttributes(a.color, `schematic-annotation--${a.quantity}`, pal);
+			const { p0, p1 } = g;
+			const d =
+				a.style === 'signs'
+					? `M ${fmt(p0.x - 4_000)} ${fmt(p0.y)} H ${fmt(p0.x + 4_000)} M ${fmt(p0.x)} ${fmt(p0.y - 4_000)} V ${fmt(p0.y + 4_000)} M ${fmt(p1.x - 4_000)} ${fmt(p1.y)} H ${fmt(p1.x + 4_000)}"`
+					: `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p1.x)} ${fmt(p1.y)}" marker-end="url(#${safePrefix}-marker-arrow)"`;
+			let meta = '';
+			if (hooks) {
+				const fk = epKey(a.from);
+				const tk = epKey(a.to);
+				meta = ` data-annotation-index="${i}" data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity}${a.label && ` ${mathLabelText(a.label)}`} ${a.quantity === 'voltage' ? `positive at ${fk}, negative at ${tk}` : `from ${fk} to ${tk}`}`))}"`;
+			}
+			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} />${a.label && `<text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text>`}</g>`;
+			checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
+		}
 	}
 	const defs = `${embeddedDefs}${markerDefs}${symDefs}`;
 	const rootColor = pal?.ink === undefined ? '' : ` color="${escapeXml(pal.ink)}"`;

@@ -154,7 +154,8 @@ function smallShape(c: UmlActorComponent | UmlPseudostateComponent, p: string, n
 }
 
 const uml: KindDef<UmlComponent> = {
-	parse(kind, common: CommonFields, options, line): UmlComponent {
+	parse(common: CommonFields, options, line): UmlComponent {
+		const kind = common.kind;
 		const dim = (base: number, name = 'width') => Math.max(base, dimension(options.get(name), base, name, line));
 		if (CLASS_KINDS.has(kind)) {
 			only(options, 'attributes operations stereotype width', line);
@@ -162,34 +163,33 @@ const uml: KindDef<UmlComponent> = {
 			const operations = rows(options.get('operations'), 'operations', line);
 			const stereotype = options.get('stereotype') ?? (kind === 'interface' || kind === 'enumeration' || kind === 'datatype' ? kind : undefined);
 			if (stereotype !== undefined && (stereotype === '' || stereotype.length > 128)) fail('stereotype must contain 1 through 128 characters.', line);
-			const comp: UmlClassComponent = {
-				kind: kind as UmlClassComponent['kind'],
+			const comp = {
 				...common,
 				attributes,
 				operations,
 				bodyWidth: dim(Math.max(120, widest(common.label, [...attributes, ...operations], stereotype) + 24)),
 				bodyHeight: 36 + Math.max(24, attributes.length * ROW + 8) + Math.max(24, operations.length * ROW + 8) + (stereotype === undefined ? 0 : 14)
-			};
+			} as UmlClassComponent;
 			if (stereotype !== undefined) comp.stereotype = stereotype;
 			return comp;
 		}
 		if (kind === 'state') {
 			only(options, 'details width', line);
 			const details = rows(options.get('details'), 'details', line);
-			return { kind: 'state', ...common, details, bodyWidth: dim(Math.max(112, widest(common.label, details) + 28)), bodyHeight: 40 + details.length * ROW };
+			return { ...common, details, bodyWidth: dim(Math.max(112, widest(common.label, details) + 28)), bodyHeight: 40 + details.length * ROW } as UmlStateComponent;
 		}
 		if (kind === 'history') {
 			only(options, 'type', line);
-			return { kind: 'history', ...common, variant: enumOption(options.get('type'), ['shallow', 'deep'] as const, line) };
+			return { ...common, variant: enumOption(options.get('type'), ['shallow', 'deep'] as const, line) } as UmlPseudostateComponent;
 		}
 		if (SIZED_KINDS.has(kind)) {
 			only(options, 'width height', line);
 			const dw = Math.max(kind === 'usecase' ? 112 : 96, mathLabelTextWidthAt(common.label, 12) + 28);
 			const dh = kind === 'lifeline' ? 180 : kind === 'activation' ? 96 : kind === 'usecase' ? 56 : 64;
-			return { kind: kind as UmlSizedComponent['kind'], ...common, bodyWidth: dim(dw), bodyHeight: dim(dh, 'height') };
+			return { ...common, bodyWidth: dim(dw), bodyHeight: dim(dh, 'height') } as UmlSizedComponent;
 		}
 		only(options, '', line);
-		return { kind: kind as UmlPseudostateComponent['kind'], ...common } as UmlComponent;
+		return common as UmlComponent;
 	},
 	extents: half,
 	ports: sides,

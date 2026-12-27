@@ -139,6 +139,12 @@ function connectivity(document) {
 	for (const name of open) nets.push([name]);
 	nets.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 	const result = { nodes: Object.fromEntries(nodes), nets };
+	if (document.annotations) {
+		result.annotations = document.annotations.map(({ quantity, from, to, label, side, style, pos }) => ({
+			quantity, from: from.componentId + '.' + from.port, to: to.componentId + '.' + to.port,
+			label, side, ...(style ? { style } : { pos })
+		}));
+	}
 	if (names.size) result.netNames = nets.map(([first]) => names.get(first) ?? null);
 	return result;
 }

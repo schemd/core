@@ -30,6 +30,8 @@ export interface SchematicDescription {
 	readonly inventory: string;
 	/** How it is wired, one sentence per net. */
 	readonly connections: readonly string[];
+	/** Directed voltage and current annotations, one sentence each; omitted when empty. */
+	readonly annotations?: readonly string[];
 	/** Every sentence joined — suitable for narration or a `<desc>` element. */
 	readonly text: string;
 	/** Signal domains observed across the document. */
@@ -160,5 +162,13 @@ export function describeNetlist(netlist: SchematicNetlist): SchematicDescription
 
 /** Describe a parsed document, building its netlist first. */
 export function describeSchematic(document: SchematicDocument): SchematicDescription {
-	return describeNetlist(buildNetlist(document));
+	const base = describeNetlist(buildNetlist(document));
+	if (document.annotations === undefined || document.annotations.length === 0) return base;
+	const annotations = document.annotations.map((a) => {
+		const name = capitalize(a.quantity) + (a.label && ' ' + mathLabelText(a.label));
+		return a.quantity === 'voltage'
+			? `${name} is positive at ${epKey(a.from)} and negative at ${epKey(a.to)}.`
+			: `${name} points from ${epKey(a.from)} to ${epKey(a.to)}.`;
+	});
+	return { ...base, annotations, text: [base.text, ...annotations].join(' ') };
 }

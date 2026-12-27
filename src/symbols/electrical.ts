@@ -43,7 +43,6 @@ import {
 	n,
 	named,
 	only,
-	orientation,
 	P,
 	port,
 	R,
@@ -92,9 +91,9 @@ const EXTRA_EY: Readonly<Record<string, number>> = {
 };
 
 const passive: KindDef<PassiveComponent> = {
-	parse(kind, common, options, line) {
-		const k = kind as PassiveComponent['kind'];
-		only(options, k === 'capacitor' ? 'type orientation' : 'type orientation standard', line);
+	parse(common, options, line) {
+		const k = common.kind as PassiveComponent['kind'];
+		only(options, k === 'capacitor' ? 'type' : 'type standard', line);
 		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
 		const hasStd = k !== 'capacitor' && options.has('standard');
 		const standard = k !== 'capacitor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
@@ -102,12 +101,10 @@ const passive: KindDef<PassiveComponent> = {
 			fail(`Option standard=iec is not supported for inductor type ${passiveType}; allowed values: ieee.`, line);
 		}
 		return {
-			kind: k,
 			...common,
 			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
-			...(hasStd ? { standard: standard! } : {}),
-			...orientation(options, line)
-		};
+			...(hasStd ? { standard: standard! } : {})
+		} as PassiveComponent;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
@@ -148,9 +145,9 @@ const DIODE_EXTRA: Readonly<Record<string, string>> = {
 };
 
 const diode: KindDef<DiodeComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'type orientation', line);
-		return { kind: 'diode', ...common, diodeType: enumOption(options.get('type'), DIODE_TYPES, line), ...orientation(options, line) };
+	parse(common, options, line) {
+		only(options, 'type', line);
+		return { ...common, diodeType: enumOption(options.get('type'), DIODE_TYPES, line) } as DiodeComponent;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],
 	...twoTerminal([port('anode', -42, 0, -1, 0), port('cathode', 42, 0, 1, 0)], { anode: 0, a: 0, cathode: 1, k: 1, c: 1 }),
@@ -173,9 +170,9 @@ const TRANSISTOR_NAMES: Readonly<Record<string, 0 | 1 | 2>> = {
 };
 
 const transistor: KindDef<TransistorComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'type orientation', line);
-		return { kind: 'transistor', ...common, transistorType: enumOption(options.get('type'), TRANSISTOR_TYPES, line), ...orientation(options, line) };
+	parse(common, options, line) {
+		only(options, 'type', line);
+		return { ...common, transistorType: enumOption(options.get('type'), TRANSISTOR_TYPES, line) } as TransistorComponent;
 	},
 	extents: () => [42_000, 38_000],
 	ports: (c) => (c.transistorType === 'npn' || c.transistorType === 'pnp' ? BJT_PORTS : FET_PORTS),
@@ -200,10 +197,10 @@ const transistor: KindDef<TransistorComponent> = {
 };
 
 const boundary: KindDef<PortComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'width orientation', line);
+	parse(common, options, line) {
+		only(options, 'width', line);
 		const bits = width(options.get('width'), 1, line);
-		return { kind: 'port', ...common, ...(bits === 1 ? {} : { width: bits }), ...orientation(options, line) };
+		return { ...common, ...(bits === 1 ? {} : { width: bits }) } as PortComponent;
 	},
 	extents: () => [42_000, 18_000],
 	...twoTerminal([IN, OUT], { in: 0, out: 1 }),
@@ -219,9 +216,9 @@ const GROUND_PATHS: Readonly<Record<GroundComponent['groundStyle'], string>> = {
 };
 
 const ground: KindDef<GroundComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'style orientation', line);
-		return { kind: 'ground', ...common, groundStyle: enumOption(options.get('style'), GROUND_STYLES, line, 'style', 'signal'), ...orientation(options, line) };
+	parse(common, options, line) {
+		only(options, 'style', line);
+		return { ...common, groundStyle: enumOption(options.get('style'), GROUND_STYLES, line, 'style', 'signal') } as GroundComponent;
 	},
 	extents: () => [22_000, 42_000],
 	ports: () => GROUND_PORTS,
@@ -260,40 +257,37 @@ const LOAD_PATHS: Readonly<Record<string, string>> = {
 	buzzer: 'M -12 -9 H -3 L 8 -18 V 18 L -3 9 H -12 Z M 13 -8 L 20 -14 M 15 0 H 24 M 13 8 L 20 14'
 };
 
+const CONN_PORTS = [port('in', -32, 0, -1, 0), port('out', 32, 0, 1, 0)] as const;
+const POWER_PORTS = [CONN_PORTS[0]] as const;
+const SRC_PORTS = [named(IN, 'negative'), named(OUT, 'positive')] as const;
+const DEP_SRC_PORTS = [...SRC_PORTS, port('control-positive', 0, -34, 0, -1), port('control-negative', 0, 34, 0, 1)] as const;
+const SPDT_PORTS = [named(IN, 'common'), port('normally-open', 42, -12, 1, 0), port('normally-closed', 42, 12, 1, 0)] as const;
+const RELAY_PORTS = [IN, OUT, port('coil1', -12, 34, 0, 1), port('coil2', 12, 34, 0, 1)] as const;
+const AMP_PORTS = [port('positive', -48, -13, -1, 0), port('negative', -48, 13, -1, 0), port('out', 48, 0, 1, 0), port('v+', 0, -36, 0, -1), port('v-', 0, 36, 0, 1)] as const;
+
 function electricalPorts(c: ElectricalComponent): readonly LocalPort[] {
 	const v = c.variant ?? '';
 	switch (c.kind) {
 		case 'junction':
 		case 'testpoint': return NODE_PORTS;
-		case 'connector': return [port('in', -32, 0, -1, 0), port('out', 32, 0, 1, 0)];
-		case 'source': {
-			const pts = [named(IN, 'negative'), named(OUT, 'positive')];
-			if (isDep(v)) pts.push(port('control-positive', 0, -34, 0, -1), port('control-negative', 0, 34, 0, 1));
-			return pts;
-		}
-		case 'power': return [port('in', -32, 0, -1, 0)];
-		case 'switch':
-			if (v === 'spdt') return [named(IN, 'common'), port('normally-open', 42, -12, 1, 0), port('normally-closed', 42, 12, 1, 0)];
-			if (v === 'relay') return [IN, OUT, port('coil1', -12, 34, 0, 1), port('coil2', 12, 34, 0, 1)];
-			return IO_PORTS;
-		case 'amplifier': return [port('positive', -48, -13, -1, 0), port('negative', -48, 13, -1, 0), port('out', 48, 0, 1, 0), port('v+', 0, -36, 0, -1), port('v-', 0, 36, 0, 1)];
+		case 'connector': return CONN_PORTS;
+		case 'source': return isDep(v) ? DEP_SRC_PORTS : SRC_PORTS;
+		case 'power': return POWER_PORTS;
+		case 'switch': return v === 'spdt' ? SPDT_PORTS : v === 'relay' ? RELAY_PORTS : IO_PORTS;
+		case 'amplifier': return AMP_PORTS;
 		default: return IO_PORTS;
 	}
 }
 
 const electrical: KindDef<ElectricalComponent> = {
-	parse(kind, common, options, line) {
-		const k = kind as ElectricalComponent['kind'];
-		if (k === 'junction' || k === 'testpoint') {
+	parse(common, options, line) {
+		const k = common.kind as ElectricalComponent['kind'];
+		if (k === 'junction' || k === 'testpoint' || k === 'connector') {
 			only(options, '', line);
-			return { kind: k, ...common } as ElectricalComponent;
+			return common as ElectricalComponent;
 		}
-		if (k === 'connector') {
-			only(options, 'orientation', line);
-			return { kind: k, ...common, ...orientation(options, line) } as ElectricalComponent;
-		}
-		only(options, 'type orientation', line);
-		return { kind: k, ...common, variant: enumOption(options.get('type'), ELEC_TYPES[k]!, line) as ElectricalComponent['variant'], ...orientation(options, line) } as ElectricalComponent;
+		only(options, 'type', line);
+		return { ...common, variant: enumOption(options.get('type'), ELEC_TYPES[k]!, line) as ElectricalComponent['variant'] } as ElectricalComponent;
 	},
 	extents: (c) => (c.kind === 'switch' ? [42_000, c.variant === 'relay' ? 34_000 : 20_000] : ELEC_EXTENTS[c.kind] ?? [42_000, 24_000]),
 	ports: electricalPorts,
@@ -372,8 +366,8 @@ export function icPin(c: IcComponent, side: Side, index: number): LocalPort {
 const icPorts = (c: IcComponent): LocalPort[] => SIDES.flatMap((side) => c.pins[side].map((_, i) => icPin(c, side, i)));
 
 const ic: KindDef<IcComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'left right top bottom orientation fit', line);
+	parse(common, options, line) {
+		only(options, 'left right top bottom fit', line);
 		const reg = new Set<string>();
 		const side = (name: Side): readonly string[] => {
 			const src = options.get(name);
@@ -391,14 +385,12 @@ const ic: KindDef<IcComponent> = {
 		const pins: IntegratedCircuitPins = { left: side('left'), right: side('right'), top: side('top'), bottom: side('bottom') };
 		if (reg.size === 0) fail('An IC must declare at least one pin.', line);
 		return {
-			kind: 'ic',
 			...common,
 			pins,
 			bodyWidth: Math.max(88, Math.max(pins.top.length, pins.bottom.length) * 22 + 24),
 			bodyHeight: Math.max(64, Math.max(pins.left.length, pins.right.length) * 18 + 24),
-			...orientation(options, line),
 			...fit(options, line)
-		};
+		} as IcComponent;
 	},
 	extents: (c) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000],
 	ports: icPorts,
@@ -454,15 +446,13 @@ const TRANSFORMER_PORTS: readonly LocalPort[] = [
 ];
 
 const transformer: KindDef<TransformerComponent> = {
-	parse(_, common, options, line) {
-		only(options, 'core dots orientation', line);
+	parse(common, options, line) {
+		only(options, 'core dots', line);
 		return {
-			kind: 'transformer',
 			...common,
 			core: enumOption(options.get('core'), TRANSFORMER_CORES, line, 'core'),
-			dots: enumOption(options.get('dots'), TRANSFORMER_DOTS, line, 'dots'),
-			...orientation(options, line)
-		};
+			dots: enumOption(options.get('dots'), TRANSFORMER_DOTS, line, 'dots')
+		} as TransformerComponent;
 	},
 	extents: () => [42_000, 30_000],
 	ports: () => TRANSFORMER_PORTS,

@@ -79,6 +79,7 @@ function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, ca
 }
 
 const CELL = 128_000;
+const EMPTY: readonly never[] = [];
 
 export class Buckets<T> {
 	private readonly cells = new Map<number, number[]>();
@@ -111,9 +112,10 @@ export class Buckets<T> {
 		const out = this.out;
 		if (x0 === x1 && y0 === y1) {
 			const b = this.cells.get((x0 + 16_384) * 32_768 + 16_384 + y0);
-			const n = b === undefined ? 0 : b.length;
+			if (b === undefined) return EMPTY;
+			const n = b.length;
 			out.length = n;
-			for (let i = 0; i < n; i += 1) out[i] = items[b![i]!]!;
+			for (let i = 0; i < n; i += 1) out[i] = items[b[i]!]!;
 			return out;
 		}
 		if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 >= len) return items;
@@ -291,8 +293,11 @@ function estimate(dx: number, dy: number, dir: number, end: number, face: number
 	return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + bends * BEND;
 }
 
+const tieLt = (g1: number, s1: number, g2: number, s2: number): boolean => g1 > g2 || (g1 === g2 && s1 < s2);
 const heapLt = (f1: number, g1: number, s1: number, f2: number, g2: number, s2: number): boolean =>
-	f1 < f2 || (f1 === f2 && (g1 > g2 || (g1 === g2 && s1 < s2)));
+	f1 < f2 || (f1 === f2 && tieLt(g1, s1, g2, s2));
+
+const sRelaxed = new Set<number>();
 
 function siftUp(i: number, st: number, g: number, f: number): void {
 	const hs = hState;
@@ -301,7 +306,7 @@ function siftUp(i: number, st: number, g: number, f: number): void {
 	while (i > 0) {
 		const p = (i - 1) >> 1;
 		const pf = hf[p]!;
-		if (f > pf || (f === pf && !heapLt(f, g, st, pf, hg[p]!, hs[p]!))) break;
+		if (f > pf || (f === pf && !tieLt(g, st, hg[p]!, hs[p]!))) break;
 		hs[i] = hs[p]!;
 		hf[i] = pf;
 		hg[i] = hg[p]!;
@@ -338,7 +343,7 @@ function heapPop(): number {
 			if (r < sz) {
 				const rf = hf[r]!;
 				const fl = hf[l]!;
-				if (rf < fl || (rf === fl && heapLt(rf, hg[r]!, hs[r]!, fl, hg[l]!, hs[l]!))) c = r;
+				if (rf < fl || (rf === fl && tieLt(hg[r]!, hs[r]!, hg[l]!, hs[l]!))) c = r;
 			}
 			hs[i] = hs[c]!;
 			hf[i] = hf[c]!;
@@ -631,7 +636,8 @@ export function routeWires(input: RouterInput): RouterResult {
 			const col = (x: number): number => idxOf(xs, x);
 			const row = (y: number): number => idxOf(ys, y);
 
-			const relaxed = new Set<number>();
+			sRelaxed.clear();
+			const relaxed = sRelaxed;
 		const holdsEscape = (r: IRect): boolean => {
 			for (let i = findX(esc, r.minX); i < esc.length && esc[i]!.x < r.maxX; i += 1) {
 				if (esc[i]!.y > r.minY && esc[i]!.y < r.maxY) return true;
@@ -908,7 +914,7 @@ export function routeWires(input: RouterInput): RouterResult {
 					const ndir = horiz ? 1 : 2;
 					const nx = horiz ? xs[neg ? c - 1 : c + 1]! : cx;
 					const ny = horiz ? ry : ys[neg ? r - 1 : r + 1]!;
-					const len = Math.abs(horiz ? nx - cx : ny - ry);
+					const len = horiz ? (neg ? cx - nx : nx - cx) : neg ? ry - ny : ny - ry;
 					const hist = hasHistory ? histArr[next]! : 0;
 					let cost = g + len * ((ge & BH_SOFT) !== 0 ? 2 : 1) + hist;
 					let crossed = baseCross;

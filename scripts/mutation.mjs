@@ -7,6 +7,48 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "the pin check cannot reuse a marker query buffer",
+		file: "src/layout.ts",
+		from: "for (const e of occupied.query(reach, true))",
+		to: "for (const e of candidates)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "a reference counts the parts, labels and wires it would cover",
+		file: "src/layout.ts",
+		from: "\t\t\t\t\t\tcost += 1;",
+		to: "\t\t\t\t\t\tcost += 0;",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "a reference never steps past a neighbouring part",
+		file: "src/layout.ts",
+		from: "passed[flip] = 1_000;",
+		to: "passed[flip] = 0;",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "a straight wire label keeps integer midpoint arithmetic",
+		file: "src/layout.ts",
+		from: "return curved ? Math.hypot(dx, dy)",
+		to: "return !curved ? Math.hypot(dx, dy)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "removing a wire resolves the aliases its currents use",
+		file: "src/format.ts",
+		from: "a.quantity === 'current' && a.connectionIndex === index",
+		to: "written.includes(a.line - 1)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "omitted positions match the formatter and schema",
+		file: "src/parser.ts",
+		from: "lineNum, 'pos', ANNOTATION_DEFAULTS.pos",
+		to: "lineNum, 'pos'",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
 		name: "joined nets inherit the earliest segment's signal contract",
 		file: "src/parser.ts",
 		from: "const first = connections[root]!;",
@@ -233,8 +275,8 @@ const mutants = [
 	{
 		name: "port aliases resolve to one canonical terminal",
 		file: "src/parser.ts",
-		from: "cn.from.port = checkEnd(cn.from, false);",
-		to: "checkEnd(cn.from, false);",
+		from: "from.port = checkEnd(from, false);",
+		to: "checkEnd(from, false);",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -373,8 +415,8 @@ const mutants = [
 	{
 		name: "the router heap prefers the deeper of two equal estimates",
 		file: "src/route.ts",
-		from: "f1 < f2 || (f1 === f2 && (g1 > g2 || (g1 === g2 && s1 < s2)));",
-		to: "f1 < f2 || (f1 === f2 && s1 < s2);",
+		from: "g1 > g2 || (g1 === g2 && s1 < s2);",
+		to: "s1 < s2;",
 		tests: ["tests/route.test.ts","tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
@@ -408,9 +450,30 @@ const mutants = [
 	{
 		name: "an unknown endpoint is reported at its token",
 		file: "src/parser.ts",
-		from: "fail(`Unknown component ${ep.componentId}.`, cn.line, connSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');",
-		to: "fail(`Unknown component ${ep.componentId}.`, cn.line, undefined, 'reference');",
+		from: "fail(`Unknown component ${ep.componentId}.`, lineNum, epSpan((s) => (isTo ? s.toId : s.fromId)), 'reference');",
+		to: "fail(`Unknown component ${ep.componentId}.`, lineNum, undefined, 'reference');",
 		tests: ["tests/diagnose.test.ts"]
+	},
+	{
+		name: "voltage arrow points from negative reference toward positive reference",
+		file: "src/layout.ts",
+		from: "if (isVoltage && !isSigns) half = -half;",
+		to: "",
+		tests: ["tests/annotations.test.ts"]
+	},
+	{
+		name: "cross-component current annotation requires a direct wire",
+		file: "src/parser.ts",
+		from: "if (branch === 0) {",
+		to: "if (false && branch === 0) {",
+		tests: ["tests/annotations.test.ts"]
+	},
+	{
+		name: "competing duplicate annotations on the same target and slot are rejected",
+		file: "src/parser.ts",
+		from: "if (prev !== undefined) {",
+		to: "if (false && prev !== undefined) {",
+		tests: ["tests/annotations.test.ts"]
 	},
 	{
 		name: "a failed component is not blamed again by its wires",
@@ -1003,8 +1066,8 @@ const mutants = [
 	{
 		name: "a part declared without a label has the empty label",
 		file: "src/parser.ts",
-		from: "const label = syntax.label?.text ?? '';",
-		to: "const label = syntax.label?.text ?? syntax.id.text;",
+		from: "const label = syntax.label?.text ?? '';\n\t\t\tconst tailRaw = syntax.tail.text;",
+		to: "const label = syntax.label?.text ?? syntax.id.text;\n\t\t\tconst tailRaw = syntax.tail.text;",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
@@ -1440,6 +1503,13 @@ const mutants = [
 		from: "const own = (k: string) => (Object.hasOwn(palette, k) ? palette[k] : undefined);",
 		to: "const own = (k: string) => palette[k];",
 		tests: ["tests/v17-features.test.ts"]
+	},
+	{
+		name: "coincident wire endpoints are rejected before emitting NaN current arrows",
+		file: "src/layout.ts",
+		from: "if (!Number.isFinite(ux)) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');",
+		to: "",
+		tests: ["tests/annotation-regressions.test.ts"]
 	}
 ];
 
