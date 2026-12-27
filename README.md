@@ -137,7 +137,9 @@ Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/latest/o
 
 ## Compatibility
 
-Version 1.9.0 preserves the 1.8.2 API and all 16 public entry points, adding IEC fixed inductors and a four-terminal `transformer` component. Existing `standard="iec"` sheets with fixed inductors now draw the IEC 60617-04-03-01 solid rectangle instead of IEEE coils.
+Version 1.10.0 keeps all 16 public entry points. Tools that consume the language descriptor can use grammar revision 2 to detect voltage and current references.
+
+Since 1.9.0, `standard="iec"` sheets draw fixed inductors as IEC 60617-04-03-01 solid rectangles. IEEE sheets retain the coils.
 
 ### Migrating from 0.8 to 1.0
 

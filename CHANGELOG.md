@@ -1,15 +1,25 @@
 # Changelog
 
-All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
+All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
-## [Unreleased]
+## [1.10.0] - 2026-12-26
 
-- Add independent voltage and current references, including label-free arrows and
-  signs, source maps, accessible descriptions and grammar revision 2.
-- Resolve annotated branches once and reuse their measured geometry. Validate
-  fixed sheets, coincident terminals and competing references before rendering.
-- Preserve wire clearance at unrelated pins with markers, generated SVG IDs on
-  rotated gates, and subcircuit declarations during top-level edits.
+### Added
+
+- Draw voltage polarity and current direction independently of wiring, including
+  inside subcircuits ([#38](https://github.com/schemd/core/issues/38)). The first
+  terminal is positive for voltage. Current points toward the second terminal.
+  Omit the label to draw just the arrow or signs.
+- Grammar revision 2 describes both references. Formatting, SVG recovery, source
+  maps and accessible descriptions preserve their direction. JSON authors can
+  use `@schemd/json` 0.2.0 or later.
+
+### Changed
+
+- Resolve each current branch during parsing and reuse its measured path for
+  placement, including reversed and Bézier routes. Validation reports ambiguous
+  branches, coincident terminals, placement conflicts and fixed-sheet overflow
+  even when rendering is disabled.
 
 ## [1.9.0] - 2026-12-20
 
