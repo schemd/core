@@ -1,5 +1,6 @@
 import { fail } from './limits.js';
 import {
+	ANNOTATION_DEFAULTS,
 	SEMANTIC_COLORS,
 	SCHEMATIC_SIGNAL_KINDS,
 	SCHEMATIC_SIGNAL_MARKERS,
@@ -58,7 +59,7 @@ export interface ConnectionSyntax {
 export interface AnnotationSyntax {
 	readonly form: 'annotation';
 	readonly quantity: Token;
-	readonly label: Token;
+	readonly label: Token | undefined;
 	readonly prep: Token;
 	readonly fromId: Token;
 	readonly fromPort: Token;
@@ -74,7 +75,7 @@ const PORT = '[A-Za-z][A-Za-z0-9_+-]*';
 const DEC = '-?\\d+(?:\\.\\d+)?';
 const COMP_SRC = `^(${ID}):(${ID})(?:\\s+"([^"]+)")?\\s+at\\s+\\((${DEC}),\\s*(${DEC})\\)\\s+(.+)$`;
 const CONN_SRC = `^(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})\\s+(.+)$`;
-const ANNO_SRC = `^(voltage|current)\\s+"([^"]*)"\\s+(across|along)\\s+(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})(?:\\s+(.*))?$`;
+const ANNO_SRC = `^(voltage|current)(?:\\s+"([^"]*)")?\\s+(across|along)\\s+(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})(?:\\s+(.*))?$`;
 const COMP_FAST = new RegExp(COMP_SRC);
 const CONN_FAST = new RegExp(CONN_SRC);
 const ANNO_FAST = new RegExp(ANNO_SRC);
@@ -104,7 +105,7 @@ export function scanDeclaration(text: string, spans = true): DeclarationSyntax |
 			: {
 					form: 'annotation',
 					quantity: tok(a, 1),
-					label: tok(a, 2),
+					label: optTok(a, 2),
 					prep: tok(a, 3),
 					fromId: tok(a, 4),
 					fromPort: tok(a, 5),
@@ -390,4 +391,17 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 	if (!seen.has('stroke-style')) opts.dashed = DASHED_REL.has(opts.relation);
 	if (opts.label === undefined && (opts.relation === 'include' || opts.relation === 'extend')) opts.label = `«${opts.relation}»`;
 	return opts;
+}
+
+/** Common spelling for the formatter and the SVG recovery writer. */
+export function annotationLine(
+	a: { quantity: string; label: string; side: string; style?: string; pos?: string },
+	from: string, to: string, color: string
+): string {
+	const opts = [];
+	if (a.side !== ANNOTATION_DEFAULTS.side) opts.push(`side=${a.side}`);
+	if (a.style && a.style !== ANNOTATION_DEFAULTS.style) opts.push(`style=${a.style}`);
+	if (a.pos && a.pos !== ANNOTATION_DEFAULTS.pos) opts.push(`pos=${a.pos}`);
+	const prep = a.quantity === 'voltage' ? 'across' : 'along';
+	return `${a.quantity}${a.label && ` "${a.label}"`} ${prep} ${from} -> ${to}${color === '#slate' ? '' : ' ' + color}${opts.length ? ` [${opts.join(' ')}]` : ''}`;
 }

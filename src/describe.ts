@@ -165,8 +165,10 @@ export function describeSchematic(document: SchematicDocument): SchematicDescrip
 	const base = describeNetlist(buildNetlist(document));
 	if (document.annotations === undefined || document.annotations.length === 0) return base;
 	const annotations = document.annotations.map((a) => {
-		const prep = a.quantity === 'voltage' ? 'across' : 'along';
-		return `${capitalize(a.quantity)} ${mathLabelText(a.label)} is marked ${prep} ${epKey(a.from)} to ${epKey(a.to)}.`;
+		const name = capitalize(a.quantity) + (a.label && ' ' + mathLabelText(a.label));
+		return a.quantity === 'voltage'
+			? `${name} is positive at ${epKey(a.from)} and negative at ${epKey(a.to)}.`
+			: `${name} points from ${epKey(a.from)} to ${epKey(a.to)}.`;
 	});
 	return { ...base, annotations, text: [base.text, ...annotations].join(' ') };
 }

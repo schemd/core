@@ -39,6 +39,12 @@ rejects((c) => { delete c.language.components.inductor.options.find((o) => o.nam
 rejects((c) => { c.vectors.find((v) => v.id === 'transformer-isolated-windings').expect.nodes.T1.core = 'air'; });
 rejects((c) => { c.vectors.find((v) => v.id === 'transformer-isolated-windings').expect.nodes.T1.dots = 'opposite'; });
 
+rejects((c) => {
+	const v = c.vectors.find((v) => v.expect.annotations);
+	v.source = v.source.split('\n').filter((line) => !line.startsWith('voltage ')).join('\n');
+});
+rejects((c) => { c.language.annotation.defaults.pos = 'before'; });
+
 if (process.argv[2] === '--update') writeFileSync(baseline, fingerprint + '\n');
 assert.equal(fingerprint, readFileSync(baseline, 'utf8').trim(),
 	'Review contract changes, then run node scripts/check-contract.mjs --update');

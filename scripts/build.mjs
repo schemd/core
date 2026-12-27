@@ -12,7 +12,7 @@ const input = Object.fromEntries(entries.map((name) => [name, join(root, `src/${
 const barrel = normalizePath(input.index);
 // Only these complete re-exports can point straight at a sibling entry.
 // The types entry adds a type-only export to the model, with identical JS.
-const forwards = new Map([['model.js', 'types.js'], ['compiler.js', 'compiler.js'], ['netlist.js', 'netlist.js']]);
+const forwards = new Map([['model.js', 'types.js'], ['compiler.js', 'compiler.js'], ['netlist.js', 'netlist.js'], ['placement.js', 'placement.js']]);
 
 rmSync(join(root, 'dist'), { recursive: true, force: true });
 

@@ -2,6 +2,15 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates describe actual npm publication dates; unpublished versions deliberately use `Unreleased`.
 
+## [Unreleased]
+
+- Add independent voltage and current references, including label-free arrows and
+  signs, source maps, accessible descriptions and grammar revision 2.
+- Resolve annotated branches once and reuse their measured geometry. Validate
+  fixed sheets, coincident terminals and competing references before rendering.
+- Preserve wire clearance at unrelated pins with markers, generated SVG IDs on
+  rotated gates, and subcircuit declarations during top-level edits.
+
 ## [1.9.0] - 2026-12-20
 
 This minor release adds IEC 60617-04-03-01 fixed inductors ([#36](https://github.com/schemd/core/issues/36))

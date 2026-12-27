@@ -22,7 +22,7 @@
  *
  * @packageDocumentation
  */
-import { parseSchematicColor } from './syntax.js';
+import { annotationLine, parseSchematicColor } from './syntax.js';
 import {
 	SEMANTIC_COLORS,
 	SchematicSyntaxError,
@@ -422,15 +422,7 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 	}
 
 	if (annotations.length > 0) lines.push('');
-	for (const a of annotations) {
-		const prep = a.quantity === 'voltage' ? 'across' : 'along';
-		const opts: string[] = [];
-		if (a.side !== 'auto') opts.push(`side=${a.side}`);
-		if (a.quantity === 'voltage' && a.style !== undefined && a.style !== 'arrow') opts.push(`style=${a.style}`);
-		if (a.quantity === 'current' && a.pos !== undefined && a.pos !== 'mid') opts.push(`pos=${a.pos}`);
-		const col = a.color.kind === 'token' && a.color.value === 'slate' ? '' : ` ${colorSyntax(a.color)}`;
-		lines.push(`${a.quantity} "${a.label}" ${prep} ${a.from} -> ${a.to}${col}${opts.length === 0 ? '' : ` [${opts.join(' ')}]`}`);
-	}
+	for (const a of annotations) lines.push(annotationLine(a, a.from, a.to, colorSyntax(a.color)));
 
 	return {
 		components,

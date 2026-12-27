@@ -64,6 +64,11 @@ Hash before decoding. Re-encoding a map can change key order. The sidecar also w
   keyed by component ID, including kind, ordered ports, any used `additionalPorts`,
   and effective `type`, `style`, `control`, `standard`, `core` and `dots` where specified. Resolve aliases before comparing connections. In the battery case, `B1.out`
   addresses `B1.positive`.
+- Grammar revision 2 adds `language.annotation`. Compare `expect.annotations` in
+  declaration order, including quantity, ordered canonical endpoints, label, side
+  and the relevant style or position. Reversing a reference must leave the nets
+  unchanged. Readers without annotation support should report partial support for
+  these vectors. The enclosing contract format remains version 1.
 - `expect.nets` partitions canonical `id.port` strings, including singleton sets for
   every unwired terminal. Compare sets or sort each set and then the sets by first
   terminal in ASCII order. When present, `expect.netNames` follows the same order as

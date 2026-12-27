@@ -195,7 +195,12 @@
         ["R1.in", "V1.positive"],
         ["V1.negative"]
       ],
-      "netNames": ["GND", "VIN", null]
+      "netNames": ["GND", "VIN", null],
+      "annotations": [
+        { "quantity": "voltage", "from": "R1.in", "to": "R1.out", "label": "V_R", "side": "top", "style": "arrow" },
+        { "quantity": "voltage", "from": "V1.negative", "to": "V1.positive", "label": "V_S", "side": "bottom", "style": "signs" },
+        { "quantity": "current", "from": "V1.positive", "to": "R1.in", "label": "I_1", "side": "auto", "pos": "mid" }
+      ]
     }
   },
   {

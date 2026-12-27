@@ -669,26 +669,34 @@ export const ANNOTATION_POSITIONS = /* @__PURE__ */ w('before mid after');
 export type AnnotationPosition = (typeof ANNOTATION_POSITIONS)[number];
 
 /** Validated directed voltage or current reference annotation. */
-export interface SchematicAnnotation {
-	/** Whether this annotation marks a voltage difference or a branch current. */
-	readonly quantity: AnnotationQuantity;
-	/** Micro-math label text rendered beside the reference arrow or signs. */
+interface AnnotationBase {
+	/** Micro-math text, or an empty string for an unlabelled reference. */
 	readonly label: string;
 	/** Reference start terminal (`+` for voltage, arrow tail for current). */
-	from: SchematicEndpoint;
+	readonly from: SchematicEndpoint;
 	/** Reference end terminal (`-` for voltage, arrow head for current). */
-	to: SchematicEndpoint;
+	readonly to: SchematicEndpoint;
 	/** Sanitized annotation colour. */
 	readonly color: SchematicColor;
 	/** Side placement relative to the annotated branch or terminal pair. */
 	readonly side: AnnotationSide;
-	/** Voltage display style (`'arrow'` or `'signs'`); present only on voltage annotations. */
-	readonly style?: AnnotationStyle;
-	/** Longitudinal current arrow position; present only on current annotations. */
-	readonly pos?: AnnotationPosition;
 	/** One-based source line that declared this annotation. */
 	readonly line: number;
 }
+
+/** A reference independent of the part's intrinsic direction and net assignment. */
+export type SchematicAnnotation = AnnotationBase & (
+	| { readonly quantity: 'voltage'; readonly style: AnnotationStyle; readonly pos?: never }
+	| {
+			readonly quantity: 'current';
+			readonly pos: AnnotationPosition;
+			readonly style?: never;
+			/** Source-order branch index, absent for a terminal pair on one part. */
+			readonly connectionIndex?: number;
+	  }
+);
+
+export const ANNOTATION_DEFAULTS = Object.freeze({ color: 'slate', side: 'auto', style: 'arrow', pos: 'mid' } as const);
 
 /** Frozen parser result consumed by layout and rendering passes. */
 export interface SchematicDocument {

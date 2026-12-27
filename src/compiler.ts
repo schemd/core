@@ -48,6 +48,14 @@ export interface SchematicWireSource {
 export interface SchematicSourceMap {
 	readonly nodes: readonly SchematicNodeSource[];
 	readonly wires: readonly SchematicWireSource[];
+	/** Source order matches the annotation group indices in full SVG. */
+	readonly annotations?: readonly {
+		readonly index: number;
+		readonly quantity: 'voltage' | 'current';
+		readonly from: string;
+		readonly to: string;
+		readonly line: number;
+	}[];
 }
 
 /** Validated AST, optional SVG output, and host-side counters. */
@@ -92,7 +100,10 @@ function buildSourceMap(document: SchematicDocument): SchematicSourceMap {
 			target: epKey(c.to),
 			line: c.line,
 			...(c.netId === undefined ? {} : { netId: c.netId })
-		}))
+		})),
+		...(document.annotations && { annotations: document.annotations.map((a, index) => ({
+			index, quantity: a.quantity, from: epKey(a.from), to: epKey(a.to), line: a.line
+		})) })
 	};
 }
 

@@ -10,7 +10,7 @@
 import { epKey } from './geom.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
-import { DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
+import { annotationLine, DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
 import {
 	CLASSICAL_GATE_KINDS,
 	DIGITAL_COMPONENT_KINDS,
@@ -205,14 +205,7 @@ export function formatConnectionDeclaration(connection: SchematicConnection): st
 
 /** Format one parsed annotation into a canonical `schemd` declaration line. */
 export function formatAnnotationDeclaration(annotation: SchematicAnnotation): string {
-	const prep = annotation.quantity === 'voltage' ? 'across' : 'along';
-	const opts: string[] = [];
-	if (annotation.side !== 'auto') opts.push(`side=${annotation.side}`);
-	if (annotation.quantity === 'voltage' && annotation.style !== undefined && annotation.style !== 'arrow') opts.push(`style=${annotation.style}`);
-	if (annotation.quantity === 'current' && annotation.pos !== undefined && annotation.pos !== 'mid') opts.push(`pos=${annotation.pos}`);
-	const colorPart = annotation.color.kind === 'token' && annotation.color.value === 'slate' ? '' : ` ${formatSchematicColor(annotation.color)}`;
-	const optPart = opts.length === 0 ? '' : ` [${opts.join(' ')}]`;
-	return `${annotation.quantity} "${annotation.label}" ${prep} ${epKey(annotation.from)} -> ${epKey(annotation.to)}${colorPart}${optPart}`;
+	return annotationLine(annotation, epKey(annotation.from), epKey(annotation.to), formatSchematicColor(annotation.color));
 }
 
 /** Serialize a validated {@link SchematicDocument} to canonical, newline-terminated `schemd` DSL. */
@@ -387,10 +380,12 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 			case 'remove-component': {
 				lines.splice(requireComponentLine(lines, edit.id), 1);
 				if (edit.removeConnections !== false) {
-					for (let i = lines.length - 1; i >= 0; i -= 1) {
-						const decl = scanDeclaration(lines[i]!.trim(), false);
-						if ((decl?.form === 'connection' || decl?.form === 'annotation') && (decl.fromId.text === edit.id || decl.toId.text === edit.id)) lines.splice(i, 1);
-					}
+					const removed: number[] = [];
+					walkTopLevel(lines, (i, _raw, _indent, text) => {
+						const d = scanDeclaration(text, false);
+						if ((d?.form === 'connection' || d?.form === 'annotation') && (d.fromId.text === edit.id || d.toId.text === edit.id)) removed.push(i);
+					});
+					for (const i of removed.reverse()) lines.splice(i, 1);
 				}
 				break;
 			}
@@ -424,12 +419,24 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 				lines.push(`${edit.from} -> ${edit.to} ${edit.color}${edit.options === undefined ? '' : fmtBracket(edit.options)}`);
 				break;
 			case 'remove-connection': {
-				const idx = lines.findIndex((line) => {
-					const decl = scanDeclaration(line.trim(), false);
-					return decl?.form === 'connection' && `${decl.fromId.text}.${decl.fromPort.text}` === edit.from && `${decl.toId.text}.${decl.toPort.text}` === edit.to;
+				let idx = -1;
+				const removed: number[] = [];
+				walkTopLevel(lines, (i, _raw, _indent, text) => {
+					const d = scanDeclaration(text, false);
+					if (d?.form !== 'connection' && d?.form !== 'annotation') return;
+					const from = `${d.fromId.text}.${d.fromPort.text}`;
+					const to = `${d.toId.text}.${d.toPort.text}`;
+					const forward = from === edit.from && to === edit.to;
+					if (d.form === 'connection') {
+						if (idx < 0 && forward) {
+							idx = i;
+							removed.push(i);
+						}
+					} else if (d.quantity.text === 'current' && d.fromId.text !== d.toId.text &&
+						(forward || (from === edit.to && to === edit.from))) removed.push(i);
 				});
 				if (idx < 0) refErr(`Unknown connection ${edit.from} -> ${edit.to}.`);
-				lines.splice(idx, 1);
+				for (const i of removed.reverse()) lines.splice(i, 1);
 				break;
 			}
 		}

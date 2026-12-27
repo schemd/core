@@ -29,11 +29,11 @@ function gatePorts(c: QuantumGateComponent): LocalPort[] {
 }
 
 const operator: KindDef<QuantumGateComponent> = {
-	parse(common, options, line) {
+	parse(common, options, line, rotation) {
 		const kind = common.kind;
 		const detailed = kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind);
 		only(options, detailed ? 'parameter matrix phase' : kind === 'cnot' ? 'fit' : '', line);
-		const comp = { ...common, ...fit(options, line) } as QuantumGateComponent;
+		const comp = { ...common, ...rotation, ...fit(options, line) } as QuantumGateComponent;
 		if (detailed) {
 			for (const k of ['parameter', 'matrix', 'phase'] as const) {
 				const v = options.get(k);
@@ -124,7 +124,7 @@ function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
 }
 
 const special: KindDef<QuantumSpecialComponent> = {
-	parse(common, options, line) {
+	parse(common, options, line, rotation) {
 		const kind = common.kind;
 		only(options, 'control operator controls targets wires width fit', line);
 		if (options.has('fit') && !MULTI.has(kind)) fail(`Option fit is not supported for ${kind}; it lines up the rails of a gate that spans several qubits.`, line);
@@ -144,7 +144,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 			targets: count(options.get('targets'), kind === 'swap' ? 2 : ctrl ? 1 : 0, 'targets', line),
 			wires: count(options.get('wires'), kind === 'barrier' || kind === 'delay' ? 2 : 1, 'wires', line),
 			width: width(options.get('width'), kind === 'classical-register' ? 8 : 1, line),
-			...fit(options, line)
+			...rotation, ...fit(options, line)
 		} as QuantumSpecialComponent;
 		if (kind === 'classical-register' && comp.width < 2) fail('Classical register width must be at least 2.', line);
 		if (kind === 'control' || kind === 'controlled') comp.controlType = controlType;

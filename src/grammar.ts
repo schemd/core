@@ -40,7 +40,7 @@ const EP_PAT = '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$';
 const NET_PAT = '^[A-Za-z][A-Za-z0-9_-]{0,63}$';
 
 /** Schema version incremented whenever the descriptor shape below changes. */
-export const SCHEMATIC_GRAMMAR_VERSION = 1;
+export const SCHEMATIC_GRAMMAR_VERSION = 2;
 
 /** Built-in upright text wrapper commands accepted in micro-math labels. */
 export const SCHEMATIC_MATH_WRAPPERS = F(['text', 'mathrm', 'rm'] as const);
@@ -200,8 +200,8 @@ export function buildSchemdEbnf(): string {
 		'                | "relation=" , uml-relation | "signal=" , signal-kind',
 		'                | "label=" , ( quoted | bare-value ) | "net=" , ident | "width=" , uint ;',
 		'',
-		'annotation      = "voltage" , ws , quoted , ws , "across" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , voltage-options ]',
-		'                | "current" , ws , quoted , ws , "along" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , current-options ] ;',
+		'annotation      = "voltage" , [ ws , quoted ] , ws , "across" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , voltage-options ]',
+		'                | "current" , [ ws , quoted ] , ws , "along" , ws , endpoint , [ ws ] , "->" , [ ws ] , endpoint , [ ws , color ] , [ ws , current-options ] ;',
 		'endpoint        = ident , "." , port-ident ;',
 		'voltage-options = "[" , voltage-opt , { ws , voltage-opt } , "]" ;',
 		'voltage-opt     = "side=" , annotation-side | "style=" , annotation-style ;',
@@ -247,7 +247,7 @@ export function buildSchemdGbnf(): string {
 		'connection ::= ident "." port-ident ws? "->" ws? ident "." port-ident ws color (ws conn-opts)?',
 		'conn-opts ::= "[" ws? (conn-tok (ws conn-tok)*)? ws? "]"',
 		'conn-tok ::= curve | "solid" | "dashed" | signal-kind | uml-relation | "trunk" | "arrow" | "dot" | ("marker-start=" | "marker-end=") marker | "relation=" uml-relation | "signal=" signal-kind | "label=" (quoted | bare) | "net=" ident | "width=" uint',
-		'annotation ::= ("voltage" ws quoted ws "across" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? voltage-opt (ws voltage-opt)* ws? "]")? | "current" ws quoted ws "along" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? current-opt (ws current-opt)* ws? "]")?)',
+		'annotation ::= ("voltage" (ws quoted)? ws "across" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? voltage-opt (ws voltage-opt)* ws? "]")? | "current" (ws quoted)? ws "along" ws ident "." port-ident ws? "->" ws? ident "." port-ident (ws color)? (ws "[" ws? current-opt (ws current-opt)* ws? "]")?)',
 		'voltage-opt ::= "side=" annotation-side | "style=" annotation-style',
 		'current-opt ::= "side=" annotation-side | "pos=" annotation-pos',
 		`annotation-side ::= ${quotedList(ANNOTATION_SIDES)}`,
@@ -314,6 +314,7 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 							params: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
 							components: compArr,
 							connections: connArr,
+							annotations: annoArr,
 							expose: { type: 'object', additionalProperties: ep }
 						},
 						['name', 'components']
@@ -357,19 +358,13 @@ export function buildSchemdJsonSchema(): Readonly<Record<string, unknown>> {
 				},
 				['from', 'to']
 			),
-			annotation: sObj(
-				{
-					quantity: sEnum(ANNOTATION_QUANTITIES),
-					label: text,
-					from: ep,
-					to: ep,
-					color: sStr(1),
-					side: sEnum(ANNOTATION_SIDES),
-					style: sEnum(ANNOTATION_STYLES),
-					pos: sEnum(ANNOTATION_POSITIONS)
-				},
-				['quantity', 'label', 'from', 'to']
-			)
+			annotation: {
+				oneOf: ANNOTATION_QUANTITIES.map((quantity) => sObj({
+					quantity: { const: quantity }, label: text, from: ep, to: ep,
+					color: sStr(1), side: sEnum(ANNOTATION_SIDES),
+					...(quantity === 'voltage' ? { style: sEnum(ANNOTATION_STYLES) } : { pos: sEnum(ANNOTATION_POSITIONS) })
+				}, ['quantity', 'from', 'to']))
+			}
 		}
 	};
 }

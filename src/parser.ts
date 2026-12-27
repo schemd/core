@@ -29,6 +29,7 @@ import {
 	type Token
 } from './syntax.js';
 import {
+	ANNOTATION_DEFAULTS,
 	ANNOTATION_POSITIONS,
 	ANNOTATION_SIDES,
 	ANNOTATION_STYLES,
@@ -575,9 +576,9 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				continue;
 			}
 			try {
-				const label = syntax.label.text;
-				if (label === '' || label.length > 256) {
-					fail('Annotation labels require 1 through 256 characters.', lineNum, span(ln(), syntax.label, (s) => (s as AnnotationSyntax).label), 'option');
+				const label = syntax.label?.text ?? '';
+				if (syntax.label && (!label || label.length > 256)) {
+					fail('Annotation labels require 1 through 256 characters.', lineNum, span(ln(), syntax.label, (s) => (s as AnnotationSyntax).label!), 'option');
 				}
 				const tail = splitDeclarationTail(syntax.tail.text, lineNum, true);
 				const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
@@ -585,15 +586,14 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				only(attrs, quantity === 'voltage' ? 'side style' : 'side pos', lineNum);
 				const side = enumOption(attrs.get('side'), ANNOTATION_SIDES, lineNum, 'side');
 				annotations.push({
-					quantity,
 					label,
 					from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
 					to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
 					color,
 					side,
 					...(quantity === 'voltage'
-						? { style: enumOption(attrs.get('style'), ANNOTATION_STYLES, lineNum, 'style') }
-						: { pos: enumOption(attrs.get('pos'), ANNOTATION_POSITIONS, lineNum, 'pos') }),
+						? { quantity, style: enumOption(attrs.get('style'), ANNOTATION_STYLES, lineNum, 'style') }
+						: { quantity, pos: enumOption(attrs.get('pos'), ANNOTATION_POSITIONS, lineNum, 'pos', ANNOTATION_DEFAULTS.pos) }),
 					line: lineNum
 				});
 				annoMeta.push({ line: ln(), syn: syntax });
@@ -648,13 +648,14 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					useIec && !attrs.has('standard') && (kind !== 'inductor' || (attrs.get('type') ?? 'fixed') === 'fixed')
 						? new Map([...attrs, ['standard', 'iec']])
 						: attrs;
-				component = def.parse({ kind, id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum);
-				if (rawOrient !== undefined) {
-					const orient = enumOption(rawOrient, SCHEMATIC_ORIENTATIONS, lineNum, 'orientation');
+				// Digital variants and gate details follow orientation in the legacy SVG ID hash.
+				const rotation = rawOrient === undefined ? undefined : { orientation: enumOption(rawOrient, SCHEMATIC_ORIENTATIONS, lineNum, 'orientation') };
+				component = def.parse({ kind, id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum, rotation);
+				if (rotation) {
 					if ('fit' in component && component.fit !== undefined) {
 						fail('fit=wires lines terminals up with their wires vertically; remove orientation or fit.', lineNum, undefined, 'option');
 					}
-					(component as { orientation?: SchematicOrientation }).orientation = orient;
+					(component as { orientation?: SchematicOrientation }).orientation = rotation.orientation;
 				}
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;
@@ -760,15 +761,12 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		to.port = checkEnd(to, true);
 	};
 
-	const pairKey = (a: SchematicEndpoint, b: SchematicEndpoint): string => {
-		const fk = epKey(a);
-		const tk = epKey(b);
-		return fk < tk ? `${fk}|${tk}` : `${tk}|${fk}`;
-	};
+	const pairKey = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;
 
 	// A skipped or invalid connection always has a diagnostic. Only a clean
 	// pass reaches net assignment, so no second connection array is needed.
-	const connPairs = annotations.length > 0 ? new Map<string, number>() : undefined;
+	// One-based wire index for a unique pair, negative multiplicity otherwise.
+	const connPairs = annotations.some((a) => a.quantity === 'current' && a.from.componentId !== a.to.componentId) ? new Map<string, number>() : undefined;
 	for (let ci = 0; ci < connections.length; ci += 1) {
 		const cn = connections[ci]!;
 		if (poisoned.has(cn.from.componentId) || poisoned.has(cn.to.componentId)) continue;
@@ -787,8 +785,9 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				fail(`Connection width ${w} is incompatible with ${sw}-bit source and ${tw}-bit target ports.`, cn.line, undefined, 'topology');
 			}
 			if (connPairs !== undefined) {
-				const pk = pairKey(cn.from, cn.to);
-				connPairs.set(pk, (connPairs.get(pk) ?? 0) + 1);
+				const pk = pairKey(epKey(cn.from), epKey(cn.to));
+				const prior = connPairs.get(pk);
+				connPairs.set(pk, prior === undefined ? ci + 1 : prior > 0 ? -2 : prior - 1);
 			}
 		} catch (error) {
 			reporter.report(error);
@@ -806,17 +805,20 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				if (fk === tk) {
 					fail(`${fk} cannot annotate itself; an annotation needs two distinct terminals.`, a.line, undefined, 'reference');
 				}
-				const pk = fk < tk ? `${fk}|${tk}` : `${tk}|${fk}`;
+				const pk = pairKey(fk, tk);
 				if (a.quantity === 'current' && a.from.componentId !== a.to.componentId) {
-					const matches = connPairs!.get(pk) ?? 0;
-					if (matches === 0) {
+					const branch = connPairs!.get(pk) ?? 0;
+					if (branch === 0) {
 						fail(`Current annotation along ${fk} -> ${tk} requires a direct connection between those terminals.`, a.line, undefined, 'reference');
 					}
-					if (matches > 1) {
-						fail(`Current annotation along ${fk} -> ${tk} is ambiguous: ${matches} connections join those terminals.`, a.line, undefined, 'topology');
+					if (branch < 0) {
+						fail(`Current annotation along ${fk} -> ${tk} is ambiguous: ${-branch} connections join those terminals.`, a.line, undefined, 'topology');
 					}
+					Object.assign(a, { connectionIndex: branch - 1 });
 				}
-				const slot = `${a.quantity}|${pk}|${a.side}|${a.pos ?? ''}`;
+				// Normalize longitudinal positions against the unordered terminal pair.
+				const pos = a.pos === 'mid' || !a.pos ? 0 : Number((a.pos === 'before') === (fk < tk)) + 1;
+				const slot = `${a.quantity}|${pk}|${a.side}|${pos}`;
 				const prev = seenAnnos.get(slot);
 				if (prev !== undefined) {
 					fail(
@@ -864,7 +866,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		return undefined;
 	}
 	const parsed = freezeDocument(document, hasNested);
-	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels);
+	cacheParsedSchematic(parsed, normalized.bounds, geometry.routes, geometry.sheet, placements, geometry.report, normalized.labels, geometry.marks);
 	return parsed;
 }
 

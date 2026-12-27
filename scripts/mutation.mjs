@@ -7,6 +7,20 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "the pin check cannot reuse a marker query buffer",
+		file: "src/layout.ts",
+		from: "for (const e of occupied.query(reach, true))",
+		to: "for (const e of candidates)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "omitted positions match the formatter and schema",
+		file: "src/parser.ts",
+		from: "lineNum, 'pos', ANNOTATION_DEFAULTS.pos",
+		to: "lineNum, 'pos'",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
 		name: "joined nets inherit the earliest segment's signal contract",
 		file: "src/parser.ts",
 		from: "const first = connections[root]!;",
@@ -422,8 +436,8 @@ const mutants = [
 	{
 		name: "cross-component current annotation requires a direct wire",
 		file: "src/parser.ts",
-		from: "if (matches === 0) {",
-		to: "if (false && matches === 0) {",
+		from: "if (branch === 0) {",
+		to: "if (false && branch === 0) {",
 		tests: ["tests/annotations.test.ts"]
 	},
 	{
@@ -1024,8 +1038,8 @@ const mutants = [
 	{
 		name: "a part declared without a label has the empty label",
 		file: "src/parser.ts",
-		from: "const label = syntax.label?.text ?? '';",
-		to: "const label = syntax.label?.text ?? syntax.id.text;",
+		from: "const label = syntax.label?.text ?? '';\n\t\t\tconst tailRaw = syntax.tail.text;",
+		to: "const label = syntax.label?.text ?? syntax.id.text;\n\t\t\tconst tailRaw = syntax.tail.text;",
 		tests: ["tests/labels.test.ts"]
 	},
 	{

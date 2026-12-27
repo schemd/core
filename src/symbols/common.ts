@@ -5,7 +5,8 @@ import { escapeXml } from '../xml.js';
 import {
 	type SchematicColor,
 	type SchematicComponent,
-	type SchematicFit
+	type SchematicFit,
+	type SchematicOrientation
 } from '../types.js';
 
 const SCHEMATIC_FITS = ['wires'] as const;
@@ -29,7 +30,7 @@ export interface CommonFields {
 }
 
 export interface KindDef<C extends SchematicComponent = SchematicComponent> {
-	readonly parse: (common: CommonFields, options: ReadonlyMap<string, string>, line: number) => C;
+	readonly parse: (common: CommonFields, options: ReadonlyMap<string, string>, line: number, rotation?: { orientation: SchematicOrientation }) => C;
 	readonly extents: (component: C) => readonly [number, number];
 	readonly ports: (component: C) => readonly LocalPort[];
 	readonly resolve: (component: C, name: string) => LocalPort | undefined;

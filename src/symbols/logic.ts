@@ -168,7 +168,7 @@ function digitalPorts(c: DigitalComponent): LocalPort[] {
 }
 
 const digital: KindDef<DigitalComponent> = {
-	parse(common, options, line) {
+	parse(common, options, line, rotation) {
 		const k = common.kind as DigitalComponent['kind'];
 		only(options, 'type inputs outputs width fit', line);
 		const fixed = k === 'buffer' || k === 'logic' || k === 'clock';
@@ -201,7 +201,7 @@ const digital: KindDef<DigitalComponent> = {
 			width: bits,
 			bodyWidth: fixed ? 56 : 84,
 			bodyHeight: Math.max(52, Math.max(inputs, outputs) * 16 + 20),
-			...fit(options, line)
+			...rotation, ...fit(options, line)
 		} as DigitalComponent;
 		if (v !== undefined) comp.variant = v as NonNullable<DigitalComponent['variant']>;
 		return comp;

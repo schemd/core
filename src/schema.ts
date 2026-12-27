@@ -1,6 +1,7 @@
 import {
 	ADDER_TYPES,
 	AMPLIFIER_TYPES,
+	ANNOTATION_DEFAULTS,
 	ANNOTATION_POSITIONS,
 	ANNOTATION_QUANTITIES,
 	ANNOTATION_SIDES,
@@ -203,7 +204,7 @@ export const SCHEMATIC_ANNOTATION_SCHEMA = Object.freeze({
 	sides: ANNOTATION_SIDES,
 	styles: ANNOTATION_STYLES,
 	positions: ANNOTATION_POSITIONS,
-	defaults: Object.freeze({ color: 'slate', side: 'auto', style: 'arrow', pos: 'mid' })
+	defaults: ANNOTATION_DEFAULTS
 });
 
 const range = (prefix: string, total: number): string[] => Array.from({ length: total }, (_, i) => `${prefix}${i + 1}`);

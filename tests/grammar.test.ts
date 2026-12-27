@@ -44,7 +44,7 @@ describe('@schemd/core/grammar', () => {
 	});
 
 	it('exposes complete frozen language metadata matching live registries', () => {
-		expect(SCHEMATIC_GRAMMAR_VERSION).toBe(1);
+		expect(SCHEMATIC_GRAMMAR_VERSION).toBe(2);
 		expect(Object.isFrozen(SCHEMATIC_LANGUAGE_DESCRIPTOR)).toBe(true);
 		expect(SCHEMATIC_FENCE_SCHEMA.keyword).toBe('schemd');
 		expect(SCHEMATIC_CURVE_KINDS).toEqual(['line', 'bezier', 'ortho']);
@@ -54,7 +54,7 @@ describe('@schemd/core/grammar', () => {
 		expect(SCHEMATIC_PLACEMENT_SCHEMA.forms).toEqual(['absolute', 'relative', 'unplaced']);
 		expect(Object.keys(SCHEMATIC_LANGUAGE_DESCRIPTOR.components)).toEqual([...COMPONENT_KINDS]);
 		expect(SCHEMATIC_LANGUAGE_DESCRIPTOR.colors.semantic).toBe(SEMANTIC_COLORS);
-		expect(JSON.parse(JSON.stringify(SCHEMATIC_LANGUAGE_DESCRIPTOR)).version).toBe(1);
+		expect(JSON.parse(JSON.stringify(SCHEMATIC_LANGUAGE_DESCRIPTOR)).version).toBe(2);
 	});
 
 	it('builds deterministic EBNF and GBNF grammars containing every keyword', () => {

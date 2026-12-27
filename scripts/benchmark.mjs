@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 
-import { compileSchematic } from '../dist/index.js';
+import { compileSchematic, renderSchematic } from '../dist/index.js';
 
 const encoder = new TextEncoder();
 const MAX_MEDIAN_MS = new Map([
@@ -133,7 +133,24 @@ const repeatedSixtyFour = compileSchematic(repeatedSource(64), {
 	idPrefix: 'repeat'
 });
 
+// Isolate repeated rendering. Branch lookup should cost the same at either end.
+function annotatedRendering(start) {
+	const source = Array.from({ length: 2048 }, (_, i) =>
+		`resistor:L${i} at (100,${100+i*100}) #amber\nresistor:R${i} at (350,${100+i*100}) #amber\nL${i}.out -> R${i}.in #amber [line]`);
+	for (let i = start; i < start + 512; i++) source.push(`current "I" along L${i}.out -> R${i}.in`);
+	const options = { title: 'Annotated branches', labels: 'none', idPrefix: 'p' };
+	const doc = compileSchematic(source.join('\n'), options).document;
+	const samples = [];
+	for (let i = -4; i < 19; i++) {
+		const t = performance.now();
+		renderSchematic(doc, options);
+		if (i >= 0) samples.push(performance.now() - t);
+	}
+	return Number(median(samples).toFixed(3));
+}
+
 const report = {
+	annotationRenderMs: { first512: annotatedRendering(0), last512: annotatedRendering(1536) },
 	runtime: process.version,
 	platform: `${process.platform}-${process.arch}`,
 	benchmarks: [

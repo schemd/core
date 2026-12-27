@@ -90,6 +90,12 @@ and:G2 "G" right-of R2 by 80 aligned-y with R2.out at in2 #blue [inputs=2]
 
 Bad variants, duplicate options, unknown ports, mismatched bus widths, unsafe colours, and out-of-bounds geometry all fail with a line-accurate diagnostic before any SVG is written. `diagnoseSchematic` lists every problem in a document at once, each with its line and column range, for an editor to underline.
 
+## Directed references
+
+`voltage "V" across V1.negative -> V1.positive` puts the reference plus at
+`V1.negative`. `current along R1.in -> R1.out` points toward `R1.out`.
+Neither rewires the part. See the [inverted source example, options and editor API](https://github.com/schemd/core/blob/main/docs/annotations.md).
+
 ## What it compiles
 
 Electrical, digital, quantum, and UML families — the full vocabulary is in the [component reference](https://schemd.johnowolabiidogun.dev/docs/latest/component-reference).
@@ -100,7 +106,7 @@ Every kind's options are also available as data. `@schemd/core/schema` exports `
 
 For Rust, Go and other offline consumers, see the [portable component contract](https://github.com/schemd/core/blob/main/docs/contract.md). Its release assets include pin examples and conformance cases with named nets and diagnostics.
 
-Three opt-in subpaths support machine consumers, editors, and AI repair loops without adding a byte to the compile entry: `@schemd/core/grammar` exports `SCHEMATIC_LANGUAGE_DESCRIPTOR`, all 96 `SCHEMATIC_MATH_COMMANDS`, EBNF and GBNF grammars (`buildSchemdEbnf`, `buildSchemdGbnf`), and a Draft 2020-12 JSON IR schema (`buildSchemdJsonSchema`); `@schemd/core/diagnostics` classifies errors into 36 stable sub-codes with structured payloads and port hints (`classifyDiagnostic`, `diagnoseSchematicStructured`), checks pure-geometry label collisions (`checkLabelOverlaps`), and bundles verification into `auditSchematic`; `@schemd/core/format` serializes documents back to canonical DSL (`formatSchematicDocument`), freezes drafted or relative coordinates (`materializePlacements`), and applies surgical source edits (`patchSchematicSource`).
+Three opt-in subpaths support machine consumers, editors, and AI repair loops without adding a byte to the compile entry: `@schemd/core/grammar` exports `SCHEMATIC_LANGUAGE_DESCRIPTOR`, all 96 `SCHEMATIC_MATH_COMMANDS`, EBNF and GBNF grammars (`buildSchemdEbnf`, `buildSchemdGbnf`), and a Draft 2020-12 JSON IR schema (`buildSchemdJsonSchema`); `@schemd/core/diagnostics` classifies errors into stable sub-codes with structured payloads and port hints (`classifyDiagnostic`, `diagnoseSchematicStructured`), checks pure-geometry label collisions (`checkLabelOverlaps`), and bundles verification into `auditSchematic`; `@schemd/core/format` serializes documents back to canonical DSL (`formatSchematicDocument`), freezes drafted or relative coordinates (`materializePlacements`), and applies surgical source edits (`patchSchematicSource`).
 
 And the output is readable back. `snapshotSchematic` writes a text digest of the geometry, so a routing change reviews as a handful of moved coordinates rather than an image diff; `parseSchematicSvg` reads a `full`-mode SVG back into declarations, naming what the markup does not carry rather than guessing at it.
 

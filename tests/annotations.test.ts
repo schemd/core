@@ -404,11 +404,11 @@ describe('directed voltage and current annotations (#38)', () => {
 		// describe
 		const desc = describeSchematic(doc);
 		expect(desc.annotations).toEqual([
-			'Voltage VR is marked across R1.in to R1.out.',
-			'Voltage Vin is marked across V1.positive to V1.negative.',
-			'Current I1 is marked along V1.positive to R1.in.'
+			'Voltage VR is positive at R1.in and negative at R1.out.',
+			'Voltage Vin is positive at V1.positive and negative at V1.negative.',
+			'Current I1 points from V1.positive to R1.in.'
 		]);
-		expect(desc.text).toContain('Voltage VR is marked across R1.in to R1.out.');
+		expect(desc.text).toContain('Voltage VR is positive at R1.in and negative at R1.out.');
 		expect(describeSchematic(parseSchematic('resistor:R1 at (100, 100) #amber', AUTO)).annotations).toBeUndefined();
 
 		// decompile (full mode)
@@ -450,6 +450,6 @@ describe('directed voltage and current annotations (#38)', () => {
 		expect(buildSchemdEbnf()).toContain('annotation      = "voltage"');
 		expect(buildSchemdGbnf()).toContain('annotation ::=');
 		const jsonSchema = buildSchemdJsonSchema() as { $defs: Record<string, { required: string[] }> };
-		expect(jsonSchema.$defs.annotation?.required).toEqual(['quantity', 'label', 'from', 'to']);
+		expect(jsonSchema.$defs.annotation).toMatchObject({ oneOf: ['voltage', 'current'].map((q) => ({ properties: { quantity: { const: q } }, required: ['quantity', 'from', 'to'] })) });
 	});
 });

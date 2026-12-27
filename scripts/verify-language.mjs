@@ -64,6 +64,9 @@ export function verifyLanguage({ limits, fence, placement, connection, annotatio
 		assert.equal(wire(' [marker-end=' + marker + ']').markerEnd, marker);
 	}
 	const anno = (line) => parseSchematic(pair + '\nA.out -> B.in #blue\n' + line, options).annotations[0];
+	const voltage = anno('voltage across A.in -> A.out');
+	assert.deepEqual({ color: voltage.color.value, side: voltage.side, style: voltage.style,
+		pos: anno('current along A.out -> B.in').pos }, annotation.defaults);
 	for (const side of annotation.sides) {
 		assert.equal(anno('voltage "V" across A.in -> A.out [side=' + side + ']').side, side);
 	}

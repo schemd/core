@@ -1,4 +1,4 @@
-import { epKey, fmt, indexById, rotate } from './geom.js';
+import { epKey, fmt, rotate } from './geom.js';
 import {
 	componentTextLayout,
 	connectionLabelPoint,
@@ -7,7 +7,6 @@ import {
 	isQuantumSpecial,
 	isUmlComponent,
 	PORT_HOTSPOT_RADIUS,
-	resolveAnnotationGeometry,
 	validateSchematicGeometry,
 	type RoutedConnection
 } from './layout.js';
@@ -335,11 +334,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 			usedMarkers.add(c.markerStart);
 			usedMarkers.add(c.markerEnd);
 		}
-		if (annos !== undefined) {
-			for (const a of annos) {
-				if (a.quantity === 'current' || a.style !== 'signs') usedMarkers.add('arrow');
-			}
-		}
+		if (annos?.some(a => a.style !== 'signs')) usedMarkers.add('arrow');
 		for (const [name, w, h, rx, ry, orient, body] of MARKERS) {
 			if (usedMarkers.has(name)) {
 				markerDefs += `<marker id="${safePrefix}-marker-${name}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse"${orient ? ' orient="auto-start-reverse" overflow="visible"' : ''}>${body}</marker>`;
@@ -430,21 +425,22 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
 	}
 	if (annos !== undefined && nAnno > 0) {
-		const byId = indexById(document.components);
-		for (const a of annos) {
-			const g = resolveAnnotationGeometry(a, byId, document.connections, routedConnections, norm.labels);
+		for (let i = 0; i < nAnno; i++) {
+			const a = annos[i]!;
+			const g = geometry.marks![i]!;
 			const paint = colorAttributes(a.color, `schematic-annotation--${a.quantity}`, pal);
 			const { p0, p1 } = g;
 			const d =
-				a.quantity === 'voltage' && a.style === 'signs'
+				a.style === 'signs'
 					? `M ${fmt(p0.x - 4_000)} ${fmt(p0.y)} H ${fmt(p0.x + 4_000)} M ${fmt(p0.x)} ${fmt(p0.y - 4_000)} V ${fmt(p0.y + 4_000)} M ${fmt(p1.x - 4_000)} ${fmt(p1.y)} H ${fmt(p1.x + 4_000)}"`
 					: `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p1.x)} ${fmt(p1.y)}" marker-end="url(#${safePrefix}-marker-arrow)"`;
-			const fk = epKey(a.from);
-			const tk = epKey(a.to);
-			const meta = hooks
-				? ` data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity} ${mathLabelText(a.label)} ${a.quantity === 'voltage' ? 'across' : 'along'} ${fk} to ${tk}`))}"`
-				: '';
-			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} /><text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text></g>`;
+			let meta = '';
+			if (hooks) {
+				const fk = epKey(a.from);
+				const tk = epKey(a.to);
+				meta = ` data-annotation-index="${i}" data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity} ${mathLabelText(a.label)} ${a.quantity === 'voltage' ? `positive at ${fk}, negative at ${tk}` : `from ${fk} to ${tk}`}`))}"`;
+			}
+			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} />${a.label && `<text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text>`}</g>`;
 			checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
 		}
 	}
