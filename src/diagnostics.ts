@@ -15,6 +15,7 @@ import {
 	CONTAINERS,
 	labelRects,
 	routeConnections,
+	validateSchematicGeometry,
 	type RoutedConnection,
 	type SchematicRectangle,
 	type SchematicRoutingReport
@@ -268,12 +269,13 @@ export function diagnoseSchematicStructured(source: unknown, options: unknown = 
 	}
 }
 
-/** One detected text collision in a compiled or parsed document. */
+/** One detected label or directed-reference collision in a compiled or parsed document. */
 export interface LabelOverlap {
 	readonly kind: 'label-label' | 'label-component' | 'label-wire';
 	readonly subject: {
 		readonly owner: string;
-		readonly role: 'designator' | 'value' | 'wire';
+		/** `annotation` covers the arrow or signs of a directed reference as well as its text. */
+		readonly role: 'designator' | 'value' | 'wire' | 'annotation';
 		readonly line: number;
 		readonly rect: SchematicRectangle;
 	};
@@ -315,14 +317,16 @@ interface WireSegment {
 /**
  * Pure-geometry label collision audit using the compiler's exact Arial glyph
  * advances and routed traces. Catches overlapping labels, labels over bodies,
- * and labels crossed by wires without rendering to a browser.
+ * and labels crossed by wires without rendering to a browser. Directed voltage
+ * and current references are checked the same way, arrow and signs included.
  */
 export function checkLabelOverlaps(document: SchematicDocument, fence: SchematicFence = DEFAULT_FENCE): readonly LabelOverlap[] {
 	const bounds = fence.bounds ?? 'auto';
 	const defaultLabels = fence.labels ?? 'both';
 	const byId = indexById(document.components);
+	const geometry = parsedSchematicGeometry(document, bounds, defaultLabels);
 	const routes: readonly RoutedConnection[] =
-		parsedSchematicGeometry(document, bounds, defaultLabels)?.routes ??
+		geometry?.routes ??
 		routeConnections(document.connections, byId, bounds === 'auto' ? undefined : bounds);
 
 	const bodyIdx = new Buckets<{ readonly component: SchematicComponent; readonly rect: IRect }>();
@@ -402,6 +406,30 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 		}
 	}
 
+	const marks = document.annotations && (geometry ?? validateSchematicGeometry(document, fence, routes)).marks!;
+	const references: LabelOverlap[] = [];
+	document.annotations?.forEach((a, i) => {
+		const { boxes, rect } = marks![i]!;
+		const seen = new Set<string>();
+		const report = (kind: LabelOverlap['kind'], target: LabelOverlap['target']): void => {
+			const key = `${target.role} ${target.owner}`;
+			if (seen.has(key)) return;
+			seen.add(key);
+			references.push({ kind, subject: { owner: `${epKey(a.from)}->${epKey(a.to)}`, role: 'annotation', line: a.line, rect: toUnitRect(rect) }, target });
+		};
+		for (const box of boxes) {
+			for (const b of labelIdx.query(box, true)) {
+				if (overlaps(box, b.rect)) report('label-label', { owner: b.owner, role: b.role, line: b.line });
+			}
+			for (const b of bodyIdx.query(box, true)) {
+				if (!CONTAINERS.has(b.component.kind) && overlaps(box, b.rect)) report('label-component', { owner: b.component.id, role: 'body', line: b.component.line });
+			}
+			for (const seg of segIdx.query(box, true)) {
+				if (segmentEntersRect(seg.a, seg.b, box)) report('label-wire', { owner: seg.owner, role: 'wire', line: seg.line });
+			}
+		}
+	});
+
 	const suggestSide = (component: SchematicComponent): Exclude<SchematicLabelPosition, 'auto'> | undefined => {
 		for (const side of CANDIDATE_SIDES) {
 			if (side === component.labelPos) continue;
@@ -420,7 +448,7 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 	};
 
 	const sideCache = new Map<string, Exclude<SchematicLabelPosition, 'auto'> | undefined>();
-	return raw.map(({ kind, box, target }) => {
+	const texts = raw.map(({ kind, box, target }): LabelOverlap => {
 		let suggested: Exclude<SchematicLabelPosition, 'auto'> | undefined;
 		if (box.component !== undefined) {
 			if (!sideCache.has(box.component.id)) sideCache.set(box.component.id, suggestSide(box.component));
@@ -433,6 +461,7 @@ export function checkLabelOverlaps(document: SchematicDocument, fence: Schematic
 			...(suggested === undefined ? {} : { suggestedLabelPos: suggested })
 		};
 	});
+	return [...texts, ...references];
 }
 
 /** Combined machine-readable audit report returned by {@link auditSchematic}. */

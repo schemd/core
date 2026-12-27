@@ -68,7 +68,10 @@ export function verifyLanguage({ limits, fence, placement, connection, annotatio
 	assert.deepEqual({ color: voltage.color.value, side: voltage.side, style: voltage.style,
 		pos: anno('current along A.out -> B.in').pos }, annotation.defaults);
 	for (const side of annotation.sides) {
-		assert.equal(anno('voltage "V" across A.in -> A.out [side=' + side + ']').side, side);
+		// A side must lie beside its reference, so left and right need a vertical part.
+		const turn = side === 'left' || side === 'right' ? ' [orientation=down]' : '';
+		const source = 'resistor:A at (100, 100) #blue' + turn + '\nvoltage "V" across A.in -> A.out [side=' + side + ']';
+		assert.equal(parseSchematic(source, options).annotations[0].side, side);
 	}
 	for (const style of annotation.styles) {
 		assert.equal(anno('voltage "V" across A.in -> A.out [style=' + style + ']').style, style);

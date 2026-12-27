@@ -255,29 +255,29 @@ export function componentExtent(c: SchematicComponent, centred = false, defaultL
 
 export const componentRectangle = (c: SchematicComponent): SchematicRectangle => rectUnits(componentExtent(c));
 
-function samplePolyline(pts: readonly IPoint[], frac: number): { readonly pt: IPoint; readonly ux: number; readonly uy: number } {
+// Wires are single lines or right-angled, so axis distance keeps their label
+// arithmetic in integers. Only a flattened cubic needs true segment lengths.
+function samplePolyline(pts: readonly IPoint[], frac: number, curved = false): { readonly pt: IPoint; readonly ux: number; readonly uy: number } {
+	const size = (i: number): number => {
+		const dx = pts[i]!.x - pts[i - 1]!.x;
+		const dy = pts[i]!.y - pts[i - 1]!.y;
+		return curved ? Math.hypot(dx, dy) : Math.abs(dx) + Math.abs(dy);
+	};
 	let total = 0;
-	for (let i = 1; i < pts.length; i += 1) {
-		const a = pts[i - 1]!;
-		const b = pts[i]!;
-		total += Math.hypot(b.x - a.x, b.y - a.y);
-	}
+	for (let i = 1; i < pts.length; i += 1) total += size(i);
 	let rem = total * frac;
-	for (let i = 1; i < pts.length; i += 1) {
-		const a = pts[i - 1]!;
-		const b = pts[i]!;
-		const dx = b.x - a.x;
-		const dy = b.y - a.y;
-		const len = Math.hypot(dx, dy);
-		if (len > 0 && (rem <= len || i === pts.length - 1)) {
-			const x = a.x + roundDiv(dx * rem, len);
-			const y = a.y + roundDiv(dy * rem, len);
-			return { pt: { x, y }, ux: dx / len, uy: dy / len };
+	for (let i = 1; ; i += 1) {
+		const len = size(i);
+		// A degenerate route has no length anywhere, so the last segment always answers.
+		if ((len > 0 && rem <= len) || i === pts.length - 1) {
+			const a = pts[i - 1]!;
+			const dx = pts[i]!.x - a.x;
+			const dy = pts[i]!.y - a.y;
+			const mag = Math.hypot(dx, dy);
+			return { pt: { x: a.x + roundDiv(dx * rem, len || 1), y: a.y + roundDiv(dy * rem, len || 1) }, ux: dx / mag, uy: dy / mag };
 		}
 		rem -= len;
 	}
-	/* v8 ignore next -- a route always spans two distinct points. */
-	return { pt: pts[pts.length - 1]!, ux: 1, uy: 0 };
 }
 
 const midpoint = (points: readonly IPoint[]): IPoint => samplePolyline(points, 0.5).pt;
@@ -355,6 +355,12 @@ function flattenCubic(a: IPoint, b: IPoint, c: IPoint, d: IPoint): IPoint[] {
 	}
 	return out;
 }
+
+// The two interior cubic points are controls, never points on the trace.
+const tracePoints = (route: RoutedConnection): readonly IPoint[] => {
+	const pts = route.points.map((p) => ({ x: toMilli(p.x), y: toMilli(p.y) }));
+	return route.curve === 'bezier' ? flattenCubic(pts[0]!, pts[1]!, pts[2]!, pts[3]!) : pts;
+};
 
 const MARKER_SIZES: Readonly<Record<string, readonly [number, number]>> = {
 	dot: [4, 4], arrow: [8, 4], 'open-arrow': [9, 5], triangle: [12, 6], diamond: [12, 6], 'diamond-filled': [12, 6]
@@ -942,8 +948,13 @@ export interface ResolvedAnnotation {
 	readonly p1: Readonly<SchematicPoint>;
 	readonly labelPt: Readonly<SchematicPoint>;
 	readonly anchor?: 'start' | 'end';
-	readonly rect: Readonly<SchematicRectangle>;
+	/** Extent of the whole reference. */
+	readonly rect: IRect;
+	/** Painted areas alone. A diagonal arrow leaves the corners of `rect` empty. */
+	readonly boxes: readonly IRect[];
 }
+
+const SIDES = ['top', 'bottom', 'right', 'left'] as const;
 
 export function resolveAnnotationGeometry(
 	a: SchematicAnnotation,
@@ -951,96 +962,95 @@ export function resolveAnnotationGeometry(
 	connections: readonly SchematicConnection[],
 	routes: readonly RoutedConnection[],
 	defaultLabels: SchematicLabelMode = 'both',
-	offset = 0
+	offset = 0,
+	flip = false
 ): ResolvedAnnotation {
-	const cFrom = byId.get(a.from.componentId)!;
-	const cTo = byId.get(a.to.componentId)!;
-	const sameComp = cFrom === cTo;
+	const part = byId.get(a.from.componentId)!;
 	const isSigns = a.style === 'signs';
+	const isVoltage = a.quantity === 'voltage';
 	const frac = a.pos === 'before' ? 0.25 : a.pos === 'after' ? 0.75 : 0.5;
-	let side: Exclude<AnnotationSide, 'auto'>;
-	let nx: number;
-	let ny: number;
-	let p0: IPoint;
-	let p1: IPoint;
-	let mid: IPoint;
-
-	const pickSide = (horiz: boolean, autoH: Exclude<AnnotationSide, 'auto'>, autoV: Exclude<AnnotationSide, 'auto'> = 'right'): void => {
-		side = a.side !== 'auto' ? a.side : horiz ? autoH : autoV;
-		nx = side === 'left' ? -1 : side === 'right' ? 1 : 0;
-		ny = side === 'top' ? -1 : side === 'bottom' ? 1 : 0;
-	};
-	const arrowEnds = (ux: number, uy: number, half: number): void => {
-		p0 = { x: Math.round(mid.x - ux * half), y: Math.round(mid.y - uy * half) };
-		p1 = { x: Math.round(mid.x + ux * half), y: Math.round(mid.y + uy * half) };
-	};
-
-	if (a.quantity === 'current' && !sameComp) {
-		const ci = a.connectionIndex!;
-		const wire = connections[ci]!;
-		const route = routes[ci]!;
-		const points = route.points.map((p) => ({ x: toMilli(p.x), y: toMilli(p.y) }));
-		const forward = wire.from.componentId === a.from.componentId;
-		// The two interior cubic points are controls, never points on the trace.
-		const pts = route.curve === 'bezier' ? flattenCubic(points[0]!, points[1]!, points[2]!, points[3]!) : points;
-		const { pt, ux, uy } = samplePolyline(pts, forward ? frac : 1 - frac);
-		pickSide(Math.abs(ux) >= Math.abs(uy), wire.label !== undefined ? 'bottom' : 'top');
-		mid = { x: pt.x + nx! * (12_000 + offset), y: pt.y + ny! * (12_000 + offset) };
-		arrowEnds(ux, uy, forward ? 12_000 : -12_000);
+	// The stroke runs `half` each way from `at` along (ux, uy), then moves `reach` to one side.
+	let at: IPoint;
+	let ux: number;
+	let uy: number;
+	let half = 12_000;
+	let reach = [12_000, 12_000, 12_000, 12_000];
+	let slack = -1;
+	if (!isVoltage && a.connectionIndex !== undefined) {
+		const forward = connections[a.connectionIndex]!.from.componentId === a.from.componentId;
+		const route = routes[a.connectionIndex]!;
+		({ pt: at, ux, uy } = samplePolyline(tracePoints(route), forward ? frac : 1 - frac, route.curve === 'bezier'));
+		if (!forward) half = -half;
 	} else {
-		const pFrom = resolvePlaced(cFrom, a.from.port)!.point;
-		const pTo = resolvePlaced(cTo, a.to.port)!.point;
-		const dx = pTo.x - pFrom.x;
-		const dy = pTo.y - pFrom.y;
-		let autoH: Exclude<AnnotationSide, 'auto'> = 'top';
-		let autoV: Exclude<AnnotationSide, 'auto'> = 'right';
-		if (sameComp) {
-			const t = componentTextLayout(cFrom, defaultLabels, false, false);
-			autoH = cFrom.labelPos === 'top' ? 'bottom' : cFrom.labelPos === 'bottom' ? 'top' : t.lb && !t.id ? 'top' : 'bottom';
-			if (cFrom.labelPos === 'right') autoV = 'left';
-		}
-		pickSide(Math.abs(dx) >= Math.abs(dy), autoH, autoV);
-		let dist = 18_000;
-		if (sameComp) {
-			const [hw, hh] = halfExtents(cFrom);
-			const cx = toMilli(cFrom.x);
-			const cy = toMilli(cFrom.y);
-			let reach = nx! !== 0 ? hw : hh;
-			for (const r of labelRects(cFrom, defaultLabels)) {
-				reach = Math.max(reach, nx! < 0 ? cx - r.minX : nx! > 0 ? r.maxX - cx : ny! < 0 ? cy - r.minY : r.maxY - cy);
-			}
-			dist = reach + 10_000;
-		}
+		const from = resolvePlaced(part, a.from.port)!.point;
+		const to = resolvePlaced(byId.get(a.to.componentId)!, a.to.port)!.point;
+		const dx = to.x - from.x;
+		const dy = to.y - from.y;
 		const len = Math.hypot(dx, dy);
 		if (len === 0) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');
-		dist += offset;
-		const ux = dx / len;
-		const uy = dy / len;
-		const ox = nx! * dist;
-		const oy = ny! * dist;
-		if (a.quantity === 'voltage') {
-			const inset = Math.min(8_000, Math.round(len * 0.15));
-			const ptFrom = { x: Math.round(pFrom.x + ox + ux * inset), y: Math.round(pFrom.y + oy + uy * inset) };
-			const ptTo = { x: Math.round(pTo.x + ox - ux * inset), y: Math.round(pTo.y + oy - uy * inset) };
-			p0 = isSigns ? ptFrom : ptTo;
-			p1 = isSigns ? ptTo : ptFrom;
-			mid = { x: roundDiv(ptFrom.x + ptTo.x, 2), y: roundDiv(ptFrom.y + ptTo.y, 2) };
-		} else {
-			mid = { x: Math.round(pFrom.x + ox + dx * frac), y: Math.round(pFrom.y + oy + dy * frac) };
-			arrowEnds(ux, uy, Math.min(12_000, Math.max(6_000, Math.round(len * 0.22))));
+		ux = dx / len;
+		uy = dy / len;
+		at = { x: from.x + dx * frac, y: from.y + dy * frac };
+		half = isVoltage ? len / 2 - Math.min(8_000, len * 0.15) : Math.min(12_000, Math.max(6_000, len * 0.22));
+		// A voltage arrow points at its positive end.
+		if (isVoltage && !isSigns) half = -half;
+		reach = [18_000, 18_000, 18_000, 18_000];
+		if (a.from.componentId === a.to.componentId) {
+			const box = bodyRect(part, 0);
+			for (const r of labelRects(part, defaultLabels)) includeRect(box, r);
+			const x = toMilli(part.x);
+			const y = toMilli(part.y);
+			reach = [y - box.minY, box.maxY - y, box.maxX - x, x - box.minX].map((r) => r + 10_000);
+			// Prefer below, where the value line reaches barely further than the designator above.
+			slack = 2_000;
 		}
 	}
-
-	const anchor: 'start' | 'end' | undefined = isSigns || nx! === 0 ? undefined : nx! < 0 ? 'end' : 'start';
-	const labelPt: IPoint = { x: mid.x + (isSigns ? 0 : nx! * 8_000), y: mid.y + (isSigns || ny! === 0 ? 4_000 : ny! < 0 ? -7_000 : 15_000) };
-	const rect = emptyRect();
-	growRect(rect, Math.min(p0!.x, p1!.x) - 5_000, Math.min(p0!.y, p1!.y) - 5_000, Math.max(p0!.x, p1!.x) + 5_000, Math.max(p0!.y, p1!.y) + 5_000);
+	const first = Math.abs(ux) >= Math.abs(uy) ? 0 : 2;
+	const k = a.side === 'auto' ? first + Number(reach[first + 1]! <= reach[first]! + (first ? -1 : slack) !== flip) : SIDES.indexOf(a.side);
+	const side = SIDES[k]!;
+	const nx = k < 2 ? 0 : 5 - 2 * k;
+	const ny = k < 2 ? 2 * k - 1 : 0;
+	if (Math.abs(nx ? uy : ux) < 0.5) {
+		fail(`side=${side} runs along this annotation. Use ${nx ? 'top or bottom' : 'left or right'}.`, a.line, undefined, 'geometry');
+	}
+	const away = reach[k]! + offset;
+	const mid = { x: at.x + nx * away, y: at.y + ny * away };
+	const p0 = { x: Math.round(mid.x - ux * half), y: Math.round(mid.y - uy * half) };
+	const p1 = { x: Math.round(mid.x + ux * half), y: Math.round(mid.y + uy * half) };
+	const sx = Math.abs(p1.x - p0.x);
+	const sy = Math.abs(p1.y - p0.y);
+	const anchor = nx ? (nx < 0 ? 'end' : 'start') : undefined;
+	const boxes: IRect[] = [];
+	const stroke = (s: number, e: number): void => {
+		const point = (t: number): IPoint => ({ x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t });
+		boxes.push(inflate(spanOf(point(s), point(e)), 5_000));
+	};
+	if (isSigns) {
+		stroke(0, 0);
+		stroke(1, 1);
+	} else {
+		const n = sx && sy ? Math.min(64, Math.ceil(Math.abs(half) / 5_000)) : 1;
+		for (let i = 0; i < n; i += 1) stroke(i / n, (i + 1) / n);
+	}
+	const label = (x: number, y: number): IPoint => ({ x: Math.round(mid.x + nx * x), y: Math.round(mid.y + (nx ? 4_000 : y)) });
+	let labelPt = label(-4_000, 4_000);
 	if (a.label) {
 		const lw = toMilli(mathLabelTextWidthAt(a.label, 11));
-		const left = labelPt.x - (anchor === 'start' ? 0 : anchor === 'end' ? lw : lw / 2);
-		growRect(rect, left - 3_000, labelPt.y - 11_000, left + lw + 3_000, labelPt.y + 4_000);
+		const area = (): IRect => {
+			const left = labelPt.x - (nx ? (nx < 0 ? lw : 0) : lw / 2);
+			return { minX: left - 3_000, minY: labelPt.y - 11_000, maxX: left + lw + 3_000, maxY: labelPt.y + 4_000 };
+		};
+		// Signs keep the label between them while it fits. Everything else sits
+		// outside the stroke, clear of its slope.
+		if (!isSigns || boxes.some((b) => overlaps(b, area()))) {
+			const lean = nx ? (8_000 * sx) / sy : (Math.min(lw + 6_000, sx) / 2) * (sy / sx) + (isSigns ? 2_000 : 0);
+			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - lean : 15_000 + lean);
+		}
+		boxes.push(area());
 	}
-	return { side: side!, p0: p0!, p1: p1!, labelPt, ...(anchor === undefined ? {} : { anchor }), rect };
+	const rect = emptyRect();
+	for (const b of boxes) includeRect(rect, b);
+	return { side, p0, p1, labelPt, ...(anchor && { anchor }), rect, boxes };
 }
 
 // Resolve once per canvas. Reserve explicit positions first, keeping the
@@ -1051,25 +1061,77 @@ function placeAnnotations(
 ): ResolvedAnnotation[] {
 	const marks = document.annotations!;
 	const placed: ResolvedAnnotation[] = [];
+	const sheet = bounds === 'auto' ? undefined : { minX: 0, minY: 0, maxX: toMilli(bounds.width), maxY: toMilli(bounds.height) };
+	const taken = new Buckets<{ rect: IRect; line: number }>();
+	const obstacles = new Buckets<{ rect: IRect; solid: boolean; a: IPoint | undefined; b: IPoint | undefined }>();
+	const block = (rect: IRect, solid: boolean, a?: IPoint, b?: IPoint): void => obstacles.add({ rect, solid, a, b }, rect);
+	for (const c of document.components) {
+		if (!CONTAINERS.has(c.kind)) block(bodyRect(c, 0), true);
+		for (const rect of labelRects(c, labels)) block(rect, false);
+	}
+	routes.forEach((route, i) => {
+		const text = wireLabelRect(document.connections[i]!, route);
+		if (text) block(text, false);
+		const pts = tracePoints(route);
+		for (let s = 1; s < pts.length; s += 1) {
+			const a = pts[s - 1]!;
+			const b = pts[s]!;
+			block(spanOf(a, b), true, a, b);
+		}
+	});
 	for (const auto of [false, true]) {
 		for (let i = 0; i < marks.length; i++) {
 			const a = marks[i]!;
 			if ((a.side === 'auto') !== auto) continue;
-			for (let offset = 0; ; offset += 30_000) {
-				const g = resolveAnnotationGeometry(a, byId, document.connections, routes, labels, offset);
-				const r = g.rect;
-				const conflict = placed.findIndex((prev) => prev && overlaps(prev.rect, r));
-				if (conflict < 0) {
-					if (bounds !== 'auto' && (r.minX < 0 || r.minY < 0 || r.maxX > toMilli(bounds.width) || r.maxY > toMilli(bounds.height))) {
-						fail(`Annotation exceeds the declared ${bounds.width}x${bounds.height} bounds. Use bounds="auto" or change side.`, a.line, undefined, 'geometry');
-					}
-					placed[i] = g;
-					break;
+			let best: ResolvedAnnotation | undefined;
+			let bestCost = Infinity;
+			let clash: number | undefined;
+			let outside = false;
+			const passed = [0, 0];
+			// Nearest band first, trying the opposite side before moving out. The
+			// first clear position wins, otherwise the one that hits least.
+			for (let step = 0; step < 14; step += 1) {
+				const flip = step % 2;
+				if ((flip && !auto) || passed[flip]! >= bestCost) continue;
+				const g = resolveAnnotationGeometry(a, byId, document.connections, routes, labels, (step >> 1) * 15_000, flip > 0);
+				if (sheet && !contains(sheet, g.rect)) {
+					outside = true;
+					continue;
 				}
-				// A different quantity may legitimately share a side. Give it a
-				// separate band. Bound the search even on crowded sheets.
-				if (offset >= 90_000) fail(`Annotation overlaps line ${marks[conflict]!.line}. Change side or position.`, a.line, undefined, 'geometry');
+				let cost = passed[flip]!;
+				let free = true;
+				for (const box of g.boxes) {
+					for (const t of taken.query(box)) {
+						if (overlaps(t.rect, box)) {
+							free = false;
+							clash = t.line;
+						}
+					}
+					for (const o of obstacles.query(box)) {
+						if (!overlaps(o.rect, box) || (o.a && !segmentEntersRect(o.a, o.b!, box))) continue;
+						cost += 1;
+						// Beyond another part or wire, a reference would read as belonging
+						// to it. Only a voltage between two parts may step over one.
+						if (o.solid && (a.quantity === 'current' || a.from.componentId === a.to.componentId)) passed[flip] = 1_000;
+					}
+				}
+				if (free && cost < bestCost) {
+					best = g;
+					bestCost = cost;
+				}
 			}
+			if (!best) {
+				fail(
+					outside
+						? `Annotation exceeds the declared ${(bounds as SchematicBounds).width}x${(bounds as SchematicBounds).height} bounds. Use bounds="auto" or change side.`
+						: `Annotation overlaps line ${clash}. Change side or position.`,
+					a.line,
+					undefined,
+					'geometry'
+				);
+			}
+			placed[i] = best;
+			for (const rect of best.boxes) taken.add({ rect, line: a.line }, rect);
 		}
 	}
 	return placed;

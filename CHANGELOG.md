@@ -13,6 +13,9 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 - Grammar revision 2 describes both references. Formatting, SVG recovery, source
   maps and accessible descriptions preserve their direction. JSON authors can
   use `@schemd/json` 0.2.0 or later.
+- References keep clear of parts, text and wires where there is room, and stay
+  beside the part or wire they measure. `checkLabelOverlaps` and
+  `auditSchematic` report any collision left over with the role `annotation`.
 
 ### Changed
 
@@ -20,6 +23,10 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   placement, including reversed and Bézier routes. Validation reports ambiguous
   branches, coincident terminals, placement conflicts and fixed-sheet overflow
   even when rendering is disabled.
+- Removing a wire with `patchSchematicSource` also removes the currents drawn
+  along it, including those written with a port alias or an exposed terminal.
+- Raise the compiler budget to 50.75 KiB gzip and 44.5 KiB brotli-11, and the
+  package budget to 54.5 KiB gzip and 47.75 KiB brotli-11.
 
 ## [1.9.0] - 2026-12-20
 

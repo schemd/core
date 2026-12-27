@@ -236,7 +236,7 @@ describe('directed voltage and current annotations (#38)', () => {
 		// bounds="auto" grows to fit an annotation with a wide math label on the right.
 		const plain = compileSchematic('resistor:R1 "1k" at (200, 200) #amber', AUTO);
 		const annotated = compileSchematic(
-			'resistor:R1 "1k" at (200, 200) #amber\nvoltage "V_{\\text{very-wide-reference-voltage}}" across R1.in -> R1.out [side=right]',
+			'resistor:R1 "1k" at (200, 200) #amber [orientation=down]\nvoltage "V_{\\text{very-wide-reference-voltage}}" across R1.in -> R1.out [side=right]',
 			AUTO
 		);
 		expect(annotated.sheet.width).toBeGreaterThan(plain.sheet.width);

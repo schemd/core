@@ -147,8 +147,12 @@ const BUDGETS = [
 		 * measurement, arrow/signs rendering, and `full`-mode hooks. Partially
 		 * offset by centralizing symbol option parsing and hoisting constant port
 		 * tables (-408 B minified / -67 B gzip prior to #38).
+		 *
+		 * 50.75 KiB for placing those references around parts, labels and wires.
+		 * About 340 B gzip. Without it an arrow is drawn through a symbol, or is
+		 * pushed until it reads as belonging to the neighbouring part.
 		 */
-		maxGzipBytes: 50.5 * 1024,
+		maxGzipBytes: 50.75 * 1024,
 		maxBrotliBytes: 44.5 * 1024
 	},
 	{
@@ -176,12 +180,12 @@ const BUDGETS = [
 		   two-winding transformers (#37) plus `TRANSFORMER_CORES` and
 		   `TRANSFORMER_DOTS` exported from the package entry (52,488 B to 52,923 B
 		   gzip, 45,894 B to 46,273 B brotli-11 against 1.8.2). */
-		/* 54 KiB and 47.5 KiB brotli-11 for directed voltage and current
+		/* 54.5 KiB and 47.75 KiB brotli-11 for directed voltage and current
 		   annotations (#38) plus `ANNOTATION_QUANTITIES`, `ANNOTATION_SIDES`,
 		   `ANNOTATION_STYLES`, `ANNOTATION_POSITIONS`, and `MAX_SCHEMATIC_ANNOTATIONS`
-		   exported from the package entry. */
-		maxGzipBytes: 54 * 1024,
-		maxBrotliBytes: 47.5 * 1024
+		   exported from the package entry, and obstacle-aware placement. */
+		maxGzipBytes: 54.5 * 1024,
+		maxBrotliBytes: 47.75 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

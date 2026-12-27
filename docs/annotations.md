@@ -30,10 +30,19 @@ wires. The sheet's `labels` setting controls part text. Reference text is
 independent. An optional colour follows the endpoints and defaults to `#slate`.
 
 Use `side=auto` (default), `top`, `bottom`, `left` or `right` in brackets.
-Sides are sheet-relative. Explicit placements reserve space first. Where
-references would overlap, the compiler tries up to three additional bands on
-the chosen side. If space runs out, change side or position. For a fixed sheet,
-widen the sheet or use `bounds="auto"` to include the entire reference.
+Sides are sheet-relative, and must lie beside the reference: a horizontal one
+takes `top` or `bottom`, a vertical one `left` or `right`, and most
+diagonals any of the four.
+
+Explicit placements reserve space first. References never overlap one another.
+They also keep clear of part symbols, part text, wire labels and wires where
+there is room: the compiler moves outward in 15-unit steps, up to 90 units, and
+`side=auto` tries the opposite side at every step. A reference on one part or
+one wire does not move past a neighbouring symbol or wire, because it would
+read as belonging to it. When no clear place exists, it takes the one that
+covers least and `auditSchematic` lists each collision in `labelOverlaps` with
+the subject role `annotation`. For a fixed sheet, widen the sheet or use
+`bounds="auto"` to include the entire reference.
 
 The default limit is 512 references after expansion. Hosts can set
 `limits.maxAnnotations`. Validation also runs with `render: false`.

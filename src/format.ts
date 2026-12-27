@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 import { epKey } from './geom.js';
+import { parseSchematic } from './parser.js';
 import type { SchematicPlacement } from './placement.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS, type SchematicNumberOption } from './schema.js';
 import { annotationLine, DASHED_REL, parseAttributes, scanDeclaration, splitDeclarationTail, type DeclarationSyntax } from './syntax.js';
@@ -228,6 +229,21 @@ export interface MaterializePlacementsOptions {
 
 const isSubcircuitOpen = (trimmed: string): boolean => /^subcircuit\s+[A-Za-z][A-Za-z0-9_-]*\b.*\{\s*$/.test(trimmed);
 
+/**
+ * Lines of the current references bound to one wire. The parser resolves port
+ * aliases and exposed terminals. A source that does not compile cannot resolve
+ * them, so there the endpoints are compared as written.
+ */
+const currentsAlong = (lines: readonly string[], wire: number, written: readonly number[]): readonly number[] => {
+	try {
+		const { connections, annotations } = parseSchematic(lines.join('\n'), { title: 'patch' });
+		const index = connections.findIndex((c) => c.line === wire + 1);
+		return annotations!.filter((a) => a.quantity === 'current' && a.connectionIndex === index).map((a) => a.line - 1);
+	} catch {
+		return written;
+	}
+};
+
 const splitIndent = (raw: string): readonly [string, string] => {
 	const len = raw.length - raw.trimStart().length;
 	return [raw.slice(0, len), raw.slice(len).trimEnd()];
@@ -420,7 +436,8 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 				break;
 			case 'remove-connection': {
 				let idx = -1;
-				const removed: number[] = [];
+				let crossPart = false;
+				const written: number[] = [];
 				walkTopLevel(lines, (i, _raw, _indent, text) => {
 					const d = scanDeclaration(text, false);
 					if (d?.form !== 'connection' && d?.form !== 'annotation') return;
@@ -428,15 +445,15 @@ export function patchSchematicSource(source: string, edits: readonly SchematicSo
 					const to = `${d.toId.text}.${d.toPort.text}`;
 					const forward = from === edit.from && to === edit.to;
 					if (d.form === 'connection') {
-						if (idx < 0 && forward) {
-							idx = i;
-							removed.push(i);
-						}
-					} else if (d.quantity.text === 'current' && d.fromId.text !== d.toId.text &&
-						(forward || (from === edit.to && to === edit.from))) removed.push(i);
+						if (idx < 0 && forward) idx = i;
+					} else if (d.quantity.text === 'current' && d.fromId.text !== d.toId.text) {
+						crossPart = true;
+						if (forward || (from === edit.to && to === edit.from)) written.push(i);
+					}
 				});
 				if (idx < 0) refErr(`Unknown connection ${edit.from} -> ${edit.to}.`);
-				for (const i of removed.reverse()) lines.splice(i, 1);
+				const removed = [idx, ...(crossPart ? currentsAlong(lines, idx, written) : [])];
+				for (const i of removed.sort((l, r) => r - l)) lines.splice(i, 1);
 				break;
 			}
 		}

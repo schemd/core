@@ -14,6 +14,34 @@ const mutants = [
 		tests: ["tests/annotation-regressions.test.ts"]
 	},
 	{
+		name: "a reference counts the parts, labels and wires it would cover",
+		file: "src/layout.ts",
+		from: "\t\t\t\t\t\tcost += 1;",
+		to: "\t\t\t\t\t\tcost += 0;",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "a reference never steps past a neighbouring part",
+		file: "src/layout.ts",
+		from: "passed[flip] = 1_000;",
+		to: "passed[flip] = 0;",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "a straight wire label keeps integer midpoint arithmetic",
+		file: "src/layout.ts",
+		from: "return curved ? Math.hypot(dx, dy)",
+		to: "return !curved ? Math.hypot(dx, dy)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "removing a wire resolves the aliases its currents use",
+		file: "src/format.ts",
+		from: "a.quantity === 'current' && a.connectionIndex === index",
+		to: "written.includes(a.line - 1)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
 		name: "omitted positions match the formatter and schema",
 		file: "src/parser.ts",
 		from: "lineNum, 'pos', ANNOTATION_DEFAULTS.pos",
@@ -429,8 +457,8 @@ const mutants = [
 	{
 		name: "voltage arrow points from negative reference toward positive reference",
 		file: "src/layout.ts",
-		from: "p0 = isSigns ? ptFrom : ptTo;\n\t\t\tp1 = isSigns ? ptTo : ptFrom;",
-		to: "p0 = ptFrom;\n\t\t\tp1 = ptTo;",
+		from: "if (isVoltage && !isSigns) half = -half;",
+		to: "",
 		tests: ["tests/annotations.test.ts"]
 	},
 	{
