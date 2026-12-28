@@ -1,4 +1,4 @@
-import { append, axisSegmentEntersRect, bsearch, emptyRect, growRect, lowerBound, segmentContact, spanOf, type IPoint, type IRect } from './geom.js';
+import { append, axisSegmentEntersRect, bsearch, emptyRect, growRect, inflate, lowerBound, segmentContact, spanOf, type IPoint, type IRect } from './geom.js';
 
 export const PITCH = 12_000;
 const BEND = 100_000;
@@ -159,9 +159,9 @@ interface Unit {
 	escapes?: readonly IPoint[];
 	pins?: readonly IPoint[];
 	/** The ends of its wires that carry a marker 12 units long. */
-	far?: readonly RouterTerminal[];
-	/** Whether it had no route the first time. */
-	again?: boolean;
+	far?: Buckets<RouterTerminal>;
+	/** Which of its wires go first: 1 those with a marker 12 units long, 2 the others that cannot join the net, 3 both. */
+	first?: number;
 }
 
 const findX = (pts: readonly IPoint[], lo: number): number => bsearch(pts.length, (m) => pts[m]!.x <= lo);
@@ -613,27 +613,28 @@ export function routeWires(input: RouterInput): RouterResult {
 			const own = new Set<number>();
 			const escRaw: IPoint[] = [];
 			const pinRaw: IPoint[] = [];
-			const far: RouterTerminal[] = [];
+			unit.far = new Buckets();
 			const multiTree = unit.tree && unit.wires.length > 1;
 			for (const wi of unit.wires) {
 				for (const t of [wires[wi]!.from, wires[wi]!.to]) {
 					own.add(t.owner);
 					escRaw.push(t.escape);
 					if (multiTree) pinRaw.push(t.point);
-					if (t.far) far.push(t);
+					if (t.far) unit.far.add(t, inflate(spanOf(t.point, t.point), 12_000));
 				}
 			}
 			unit.own = own;
 			unit.escapes = escRaw.sort(cmpPt);
-			unit.far = far;
 			if (multiTree) unit.pins = pinRaw.sort(cmpPt);
 		}
 		const own = unit.own;
 		const wire = wires[wireIndex]!;
 		/* The price of a turn there on top of its bend. A marker 12 units long needs the run at it to be longer, so the wire
 		   that carries it has no turn closer. The others of the net avoid one, as that wire may have to follow them. */
-		const shut = (x: number, y: number): number =>
-			unit.far!.reduce((sum, t) => sum + (manDist(t.point, { x, y }) > 12_000 ? 0 : t === wire.from || t === wire.to ? Infinity : 2 * BEND), 0);
+		const shut = (x: number, y: number): number => {
+			const at = { x, y };
+			return unit.far!.query(spanOf(at, at)).reduce((sum, t) => sum + (manDist(t.point, at) > 12_000 ? 0 : t === wire.from || t === wire.to ? Infinity : 2 * BEND), 0);
+		};
 		const esc = unit.escapes!;
 		const cap = input.states ?? MAX_ROUTER_STATES;
 		const searchWindow = (win: IRect): { path: IPoint[]; crossings: number; expanded: number; cost: number; priced: boolean } | undefined => {
@@ -1176,9 +1177,9 @@ export function routeWires(input: RouterInput): RouterResult {
 		}
 		const meetIdx = meetIds.size > 0 ? groupAxes(meetIds, pts) : undefined;
 		const cuBox = emptyRect();
-		/* A wire with a marker 12 units long goes first, before the others take the sides of its point. A net without a route
-		   that way is drawn again without that, and there one that cannot join its net beside a point goes first. */
-		const goesFirst = (w: RouterWire, join: boolean): number => +(w.from.far || w.to.far ? !unit.again : Boolean(unit.again) && !join);
+		/* A wire with a marker 12 units long goes first, before the others take the sides of its point. If the net has no route
+		   that way, the other wires that cannot join it beside a point go first instead, and if it still has none, both do. */
+		const goesFirst = (w: RouterWire, join: boolean): number => +(w.from.far || w.to.far ? unit.first !== 2 : unit.first !== 1 && !join);
 		const fLt = (a: number, b: number): boolean => {
 			const af = (a & 1) === 1;
 			const bf = (b & 1) === 1;
@@ -1366,16 +1367,19 @@ export function routeWires(input: RouterInput): RouterResult {
 	try {
 		const soft: Unit[] = [];
 		for (const u of units) {
-			contact = Infinity;
-			const failed = routeUnit(u);
-			if (failed < 0) continue;
-			ripUp(u);
-			if (input.attempts <= 1) return fail(failed, 'contention', 0);
-			contact = CONTACT;
-			u.again = true;
-			const retry = routeUnit(u);
-			if (retry >= 0) return fail(retry, 'unroutable', 0);
-			soft.push(u);
+			let failed = 0;
+			for (const first of [1, 2, 3]) {
+				contact = first > 1 ? CONTACT : Infinity;
+				u.first = first;
+				failed = routeUnit(u);
+				if (failed < 0) {
+					if (first > 1) soft.push(u);
+					break;
+				}
+				ripUp(u);
+				if (input.attempts <= 1) return fail(failed, 'contention', 0);
+			}
+			if (failed >= 0) return fail(failed, 'unroutable', 0);
 		}
 		let involved = soft.length > 0 || input.fixed.length > 0 ? contacts() : new Set<number>();
 		let attempt = 1;

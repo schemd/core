@@ -828,8 +828,8 @@ const mutants = [
 	{
 		name: "a run as long as the marker is too short",
 		file: "src/route.ts",
-		from: "manDist(t.point, { x, y }) > 12_000",
-		to: "manDist(t.point, { x, y }) >= 12_000",
+		from: "manDist(t.point, at) > 12_000",
+		to: "manDist(t.point, at) >= 12_000",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -856,29 +856,71 @@ const mutants = [
 	{
 		name: "a net without a route is drawn again with its arrowheads first",
 		file: "src/route.ts",
-		from: "\t\t\tu.again = true;\n",
-		to: "",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net with a diamond and an arrowhead has a third try, with both first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1, 2])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net is drawn again in the order of its parts before every marker goes first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1, 3])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the first try puts only the open markers first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [3, 2])",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a net that has a route keeps its order, arrowheads or not",
 		file: "src/route.ts",
-		from: "Boolean(unit.again) && !join",
+		from: "unit.first !== 1 && !join",
 		to: "!join",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "only a wire that cannot join its net goes first on a later try",
+		file: "src/route.ts",
+		from: "unit.first !== 1 && !join",
+		to: "unit.first !== 1",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a wire with an open marker goes first",
 		file: "src/route.ts",
-		from: "+(w.from.far || w.to.far ? !unit.again : ",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
 		to: "+(w.from.far || w.to.far ? false : ",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a net without a route with its open markers first is drawn again without that",
 		file: "src/route.ts",
-		from: "+(w.from.far || w.to.far ? !unit.again : ",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
 		to: "+(w.from.far || w.to.far ? true : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the open markers go first again on the third try",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
+		to: "+(w.from.far || w.to.far ? unit.first === 1 : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a marked end is found from the next cell of the index",
+		file: "src/route.ts",
+		from: "unit.far.add(t, inflate(spanOf(t.point, t.point), 12_000))",
+		to: "unit.far.add(t, spanOf(t.point, t.point))",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{

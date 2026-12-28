@@ -1128,8 +1128,11 @@ C1.in1 -> C2.target #blue [ortho]`,
 		expect(entersBack(drawn[0]!, 225, 286, 'start'), drawn.join(' | ')).toBe(true);
 	});
 
-	test('a plain wire of the net still turns 12 units from a diamond where there is no other way', () => {
-		/* Found by a search over nets with loops: between the names of T0 and J, only the left of T0 is free, 12 units wide. */
+	test('known limit: a wire that follows another through a gap of 12 units enters its diamond from the side', () => {
+		/* Not the drawing to aim for. Found by a search over nets with loops: between the names of T0 and J, only the left of T0
+		   is free, 12 units wide. The first wire turns there, and the third has to follow it, so nothing is left of its last run
+		   and it enters the diamond of T0 from the side. Alone, the third wire has no route. 1.10.1 enters that diamond from its
+		   back, but draws the wire through the name T0. If a change of the router corrects this end, change this test with it. */
 		const drawn = traces(
 			draw([
 				'testpoint:T0 at (440, 220) #slate [label-pos=left]', 'testpoint:T2 at (580, 80) #slate [labels=none]', 'junction:J at (440, 240) #slate', 'resistor:R0 at (180, 120) #amber [orientation=down]', 'resistor:R1 at (80, 360) #amber [orientation=left]',
@@ -1138,6 +1141,8 @@ C1.in1 -> C2.target #blue [ortho]`,
 		);
 		expect(drawn).toHaveLength(4);
 		expect(drawn[0]).toMatch(/^M 440 220 H 428 V /);
+		expect(drawn[2]).toMatch(/ V 220 H 428$/);
+		expect([entersBack(drawn[2]!, 580, 80, 'start'), entersBack(drawn[2]!, 440, 220)], drawn[2]).toEqual([true, false]);
 	});
 
 	test('a net without a route is drawn again with its arrowheads first, though only four wires meet', () => {
@@ -1162,6 +1167,66 @@ C1.in1 -> C2.target #blue [ortho]`,
 		);
 		expect(drawn).toHaveLength(4);
 		expect([entersBack(drawn[1]!, 320, 360, 'start'), entersBack(drawn[2]!, 320, 500, 'start'), entersBack(drawn[2]!, 320, 360)], drawn.join(' | ')).toEqual([true, true, true]);
+	});
+
+	const MIXED = ['resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]', 'resistor:RE at (520, 350) #amber'];
+	const MIXED_PINS = ['RA.out', 'RB.in', 'RC.out', 'RD.in', 'RE.in'];
+	/** Four or five wires to one test point, with a marker 12 units long on one of them and a shorter one on another. */
+	const mixed = (count: number, place: string, long: readonly [number, string], short: readonly [number, string]): string[] =>
+		traces(
+			draw([
+				`testpoint:X at (340, 220) #slate${place}`, ...MIXED.slice(0, count),
+				...MIXED_PINS.slice(0, count).map((pin, wire) => `${pin} -> X.node #amber [ortho${wire === long[0] ? ` marker-end=${long[1]}` : wire === short[0] ? ` marker-end=${short[1]}` : ''}]`)
+			]).svg
+		);
+
+	describe.each([['diamond', 'arrow'], ['diamond', 'open-arrow'], ['triangle', 'arrow'], ['triangle', 'open-arrow']])('a %s and an %s at one test point', (long, short) => {
+		test('have a route where five wires meet', () => {
+			/* The second try put the arrowhead first and left the diamond without a side. 1.10.1 draws it. */
+			const drawn = mixed(5, '', [1, long], [4, short]);
+			expect(drawn).toHaveLength(5);
+			expect(entersBack(drawn[1]!, 340, 220), drawn[1]).toBe(true);
+		});
+
+		test('have a route where four wires meet and the name takes the right', () => {
+			const drawn = mixed(4, ' [label-pos=right]', [1, long], [3, short]);
+			expect(drawn).toHaveLength(4);
+			expect(entersBack(drawn[1]!, 340, 220), drawn[1]).toBe(true);
+		});
+	});
+
+	test.each([[4, ''], [4, ' [label-pos=right]'], [4, ' [label-pos=left]'], [5, ''], [5, ' [label-pos=right]'], [5, ' [label-pos=left]']])('%s wires with a diamond on one and an arrow on another have a route, whichever they are, at "testpoint:X%s"', (count, place) => {
+		for (let far = 0; far < count; far += 1) {
+			for (let near = 0; near < count; near += 1) {
+				if (far === near) continue;
+				const drawn = mixed(count, place, [far, 'diamond'], [near, 'arrow']);
+				expect(entersBack(drawn[far]!, 340, 220), `${far}, ${near}: ${drawn[far]}`).toBe(true);
+				/* The arrow has a side of its own too, and ends at the centre. */
+				expect(segmentsOf(drawn[near]!).at(-1)!.slice(2), `${far}, ${near}: ${drawn[near]}`).toEqual([340, 220]);
+			}
+		}
+	});
+
+	test('a net with both kinds of marker is still drawn with its diamonds in the order of its parts', () => {
+		/* Found by a search over nets with loops. With every marker first there is no route here, so that is the last try, not the second. */
+		const drawn = traces(
+			draw([
+				'testpoint:T0 at (640, 180) #slate [label-pos=left]', 'testpoint:T1 at (500, 460) #slate', 'resistor:R0 at (620, 220) #amber [orientation=right]', 'resistor:R1 at (120, 220) #amber [orientation=right]', 'resistor:R3 at (540, 300) #amber [orientation=left]',
+				'T0.node -> R3.in #blue [ortho marker-start=open-arrow]', 'T0.node -> T1.node #blue [ortho marker-start=diamond marker-end=diamond]', 'T0.node -> R1.out #blue [ortho]', 'T0.node -> T1.node #blue [ortho marker-end=arrow]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(drawn).toHaveLength(4);
+		expect([entersBack(drawn[1]!, 640, 180, 'start'), entersBack(drawn[1]!, 500, 460)], drawn[1]).toEqual([true, true]);
+	});
+
+	test('a diamond is entered from its back wherever its test point lies on the sheet', () => {
+		/* The marked ends are looked up by position, in cells of 128 units. */
+		for (let shift = 0; shift < 128; shift += 4) {
+			for (const [x, y] of [[300 + shift, 212], [300, 212 + shift]] as const) {
+				const [route] = traces(draw([`resistor:A at (${x - 200}, ${y - 12}) #blue`, `testpoint:X at (${x}, ${y}) #slate`, 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+				expect(entersBack(route!, x, y), `${x}, ${y}: ${route}`).toBe(true);
+			}
+		}
 	});
 
 	test('three wires meet at a test point with its text, though the one from above goes round it', () => {

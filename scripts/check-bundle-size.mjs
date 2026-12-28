@@ -154,8 +154,8 @@ const BUDGETS = [
 		 */
 		/*
 		 * 51 KiB from 50.75, and 44.75 KiB brotli-11 from 44.5, for wires that meet
-		 * at a test point (#49): 51,782 B to 52,079 B gzip and 45,296 B to 45,571 B
-		 * brotli-11 against 1.10.1, or 51,730 B to 52,021 B and 45,379 B to 45,589 B
+		 * at a test point (#49): 51,782 B to 52,113 B gzip and 45,296 B to 45,556 B
+		 * brotli-11 against 1.10.1, or 51,730 B to 52,071 B and 45,379 B to 45,666 B
 		 * for the built bundle. The bytes are the lines through its circle that its
 		 * net may use, the room that a triangle or a diamond needs there, and the
 		 * order in which a net without a route is drawn again. All of it is in the
@@ -193,8 +193,8 @@ const BUDGETS = [
 		   annotations (#38) plus `ANNOTATION_QUANTITIES`, `ANNOTATION_SIDES`,
 		   `ANNOTATION_STYLES`, `ANNOTATION_POSITIONS`, and `MAX_SCHEMATIC_ANNOTATIONS`
 		   exported from the package entry, and obstacle-aware placement. */
-		/* 54.75 KiB for the wires of a test point above (55,569 B to 55,876 B gzip
-		   against 1.10.1). Brotli-11 stays: 48,660 B to 48,881 B. */
+		/* 54.75 KiB for the wires of a test point above (55,569 B to 55,923 B gzip
+		   against 1.10.1). Brotli-11 stays: 48,660 B to 48,879 B. */
 		maxGzipBytes: 54.75 * 1024,
 		maxBrotliBytes: 47.75 * 1024
 	},
