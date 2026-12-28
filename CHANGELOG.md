@@ -22,9 +22,10 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ### Changed
 
-- **Drawings with a wired test point can change**, and some documents that failed
-  now compile. Four wires can meet there, and a fifth joins its net beside the
-  test point. Five with an arrowhead there are refused, as at a junction. Other
+- **Drawings with a wired test point can change.** Some documents that failed now
+  compile, and a few crowded ones with an arrowhead there have no route any more.
+  Four wires can meet there, and a fifth joins its net beside the test point.
+  Five with an arrowhead there are refused, as at a junction. Other
   drawings change only where more than four wires, one of them with an arrowhead,
   meet at a junction.
 

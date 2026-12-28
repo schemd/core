@@ -437,9 +437,6 @@ function orthogonalPathData(
 	return { d, extrema };
 }
 
-/** @internal Whether `m` is hollow, so its wire stops at its back. */
-export const isOpenMarker = (m: string): boolean => m === 'open-arrow' || m === 'triangle' || m === 'diamond';
-
 /** Whether wires meet `c` at its centre, from any side: its one port is there, and has no lead. */
 const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
 
@@ -473,18 +470,16 @@ export function routeSchematicConnections(
 			set.add(fromKeys[i]!).add(toKeys[i]!);
 		}
 	}
-	const marked = new Set(connections.flatMap((c, i) => [isOpenMarker(c.markerStart) && fromKeys[i], isOpenMarker(c.markerEnd) && toKeys[i]]));
 	for (let i = 0; i < list.length; i += 1) {
 		const c = list[i]!;
 		owners.set(c.id, i);
 		const body = preBodies?.[i] ?? bodyRect(c, 0);
 		obstacles.push({ owner: i, kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
-		/* The net of a test point enters its circle along the lines through its centre alone, with a run left outside an open marker. */
-		const node = `${c.id}.node`;
-		if (c.kind === 'testpoint' && wired.has(node)) {
-			const circle = inflate(body, marked.has(node) ? 2_000 : 0);
-			for (const x of [circle.minX, circle.maxX]) {
-				for (const y of [circle.minY, circle.maxY]) obstacles.push({ owner: i, kind: 'body', rect: spanOf({ x: toMilli(c.x), y: toMilli(c.y) }, { x, y }) });
+		/* The net of a test point enters its circle along the lines through its centre alone. */
+		if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {
+			const centre = { x: toMilli(c.x), y: toMilli(c.y) };
+			for (const x of [body.minX, body.maxX]) {
+				for (const y of [body.minY, body.maxY]) obstacles.push({ owner: i, kind: 'body', rect: spanOf(centre, { x, y }) });
 			}
 		}
 		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
@@ -606,15 +601,15 @@ export function routeSchematicConnections(
 	const groups = unions(connections.length);
 	const termOwner = new Map<string, number>();
 	let labelsIndexed = hasNonOrtho;
-	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal }>();
-	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal } => {
+	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }>();
+	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
 		const hit = termCache.get(key);
 		if (hit !== undefined) return hit;
 		const placed = endpoint(cid, port);
 		const comp = components.get(cid)!;
 		const owner = owners.get(cid) ?? -1;
 		if (isMeetingPoint(comp)) {
-			const res = { placed, term: { owner, point: placed.point, escape: placed.point } };
+			const res = { placed, comp, term: { owner, point: placed.point, escape: placed.point } };
 			termCache.set(key, res);
 			return res;
 		}
@@ -647,13 +642,13 @@ export function routeSchematicConnections(
 				esc = orig;
 			}
 		}
-		const res = { placed, term: { owner, point: placed.point, escape: esc } };
+		const res = { placed, comp, term: { owner, point: placed.point, escape: esc } };
 		termCache.set(key, res);
 		return res;
 	};
 
 	const stubs: { index: number; owner: string; name: string; a: IPoint; b: IPoint; rect: IRect }[] = [];
-	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal }; to: { placed: PlacedPort; term: RouterTerminal } }[] = new Array(orthogonal.length);
+	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }; to: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } }[] = new Array(orthogonal.length);
 	const pushStub = (index: number, owner: string, name: string, tm: RouterTerminal) =>
 		stubs.push({ index, owner, name, a: tm.point, b: tm.escape, rect: spanOf(tm.point, tm.escape) });
 	for (let p = 0; p < orthogonal.length; p += 1) {
@@ -723,19 +718,21 @@ export function routeSchematicConnections(
 		}
 	}
 
+	/* A triangle and a diamond are as long as the run inside the circle of a test point, so their wire turns further out. */
+	const ended = ({ term, comp }: { term: RouterTerminal; comp: SchematicComponent }, marker: string): RouterTerminal => ({ ...term, far: comp.kind === 'testpoint' && (marker === 'triangle' || marker === 'diamond') });
 	const wires: RouterWire[] = orthogonal.map((i, pos) => {
 		const c = connections[i]!;
 		const sig = c.relation === 'signal';
 		const ends = wireEnds[pos]!;
 		return {
-			from: ends.from.term,
-			to: ends.to.term,
+			from: ended(ends.from, c.markerStart),
+			to: ended(ends.to, c.markerEnd),
 			net: identity[i]!,
 			group: sig ? groups.find(i) : -1,
 			joinFrom: sig && c.markerStart === 'none',
 			joinTo: sig && c.markerEnd === 'none',
-			meetFrom: isMeetingPoint(components.get(c.from.componentId)!),
-			meetTo: isMeetingPoint(components.get(c.to.componentId)!),
+			meetFrom: isMeetingPoint(ends.from.comp),
+			meetTo: isMeetingPoint(ends.to.comp),
 			label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))
 		};
 	});

@@ -1043,6 +1043,59 @@ C1.in1 -> C2.target #blue [ortho]`,
 		expect(x0 === x1 ? x1 === 300 : y1 === 200 + offset, route).toBe(true);
 	});
 
+	test.each(['', ' arrow', ' marker-end=open-arrow'])('a wire whose options end in "ortho%s" may turn 12 units from a test point', (marker) => {
+		/* Only a triangle and a diamond are that long. */
+		const [route] = traces(draw(['resistor:A at (100, 200) #blue', 'testpoint:X at (300, 212) #slate', `A.out -> X.node #blue [ortho${marker}]`]).svg);
+		expect(route).toMatch(/^M 142 200 H 300 V /);
+	});
+
+	/** Whether the last run of a trace ends at the back of a 12-unit marker at (x, y), on a line through the point. */
+	const entersBack = (route: string, x: number, y: number): boolean => {
+		const [x0, y0, x1, y1] = segmentsOf(route).at(-1)!;
+		return Math.abs(x1 - x0) + Math.abs(y1 - y0) > 0 && (x0 === x1 ? x1 === x && Math.abs(y1 - y) === 12 : y1 === y && Math.abs(x1 - x) === 12);
+	};
+
+	test('open markers on up to three of four wires take no lane from the others', () => {
+		/* Room kept at the circle for one marker closed the lane under the name to all four wires. 1.10.1 draws the same 14. */
+		const STAR = ['testpoint:X at (340, 220) #slate', 'resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]'];
+		const pins = ['RA.out', 'RB.in', 'RC.out', 'RD.in'];
+		for (let marked = 0; marked < 14; marked += 1) {
+			const open = pins.map((_, side) => ((marked >> side) & 1) === 1);
+			const drawn = traces(draw([...STAR, ...pins.map((pin, side) => `${pin} -> X.node #amber [ortho${open[side] ? ' marker-end=diamond' : ''}]`)]).svg);
+			for (const [side, route] of drawn.entries()) if (open[side]) expect(entersBack(route, 340, 220), `${marked}: ${route}`).toBe(true);
+			expect(drawn).toHaveLength(4);
+		}
+	});
+
+	test.each(['diamond', 'triangle', 'open-arrow', 'arrow'])('a part close to a test point reaches it with a %s', (marker) => {
+		/* Its wire starts 12 units off the pin, beside the circle. */
+		const [route] = traces(draw(['resistor:A at (367, 204) #blue', 'testpoint:X at (300, 200) #slate', `A.in -> X.node #blue [ortho marker-end=${marker}]`]).svg);
+		if (marker === 'diamond' || marker === 'triangle') expect(entersBack(route!, 300, 200), route).toBe(true);
+		else expect(route).toMatch(/^M 325 204 /);
+	});
+
+	test.each([
+		['', 354, 228], ['', 354, 252], [' [orientation=down]', 312, 308], [' [orientation=up]', 312, 186]
+	])('a pin at the corner of the circle%s, from (%s, %s), still leads round to the back of a diamond', (turn, x, y) => {
+		/* The lead of the pin ends on a line through the centre, 12 units from it: turning in there leaves no run. */
+		const [route] = traces(draw([`resistor:A at (${x}, ${y}) #blue${turn}`, 'testpoint:X at (300, 240) #slate', 'A.in -> X.node #blue [ortho marker-end=diamond]']).svg);
+		expect(entersBack(route!, 300, 240), route).toBe(true);
+	});
+
+	test('a line of another part inside the circle gives a wire no shorter way to the side of a diamond', () => {
+		/* The search takes the last two runs in one step from a line at x = 291, which B brings. */
+		const [route] = traces(draw(['resistor:A at (312, 174) #blue [orientation=down]', 'resistor:B at (291, 400) #blue [orientation=down]', 'testpoint:X at (300, 240) #slate', 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+		expect(entersBack(route!, 300, 240), route).toBe(true);
+	});
+
+	test.each(['ortho', 'line'])('an open marker on a wire that is %s takes no lane from another net', (curve) => {
+		const result = draw([
+			'resistor:A at (100, 200) #blue', 'testpoint:X at (300, 200) #slate', 'resistor:B at (366, 204) #blue', 'resistor:C at (300, 360) #blue [orientation=down]',
+			`A.out -> X.node #blue [${curve} marker-end=diamond]`, 'B.in -> C.in #blue [ortho]'
+		]);
+		expect(traces(result.svg)[1]).toBe('M 324 204 H 312 V 212 H 300 V 318');
+	});
+
 	test('three wires meet at a test point with its text, though the one from above goes round it', () => {
 		const result = star(['left', 'right', 'above'], 'testpoint:X1 "T" at (340, 220) #slate');
 		const [left, right, above] = traces(result.svg);

@@ -765,7 +765,7 @@ const mutants = [
 	{
 		name: "a junction has no lead: its wires leave the node itself",
 		file: "src/layout.ts",
-		from: "\t\tif (isMeetingPoint(comp)) {\n\t\t\tconst res = { placed, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
+		from: "\t\tif (isMeetingPoint(comp)) {\n\t\t\tconst res = { placed, comp, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
 		to: "",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
@@ -779,36 +779,71 @@ const mutants = [
 	{
 		name: "a wire written to a junction part is drawn to it",
 		file: "src/layout.ts",
-		from: "\t\t\tmeetTo: isMeetingPoint(components.get(c.to.componentId)!),",
+		from: "\t\t\tmeetTo: isMeetingPoint(ends.to.comp),",
 		to: "\t\t\tmeetTo: false,",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a wire written from a junction or a test point is drawn from it",
 		file: "src/layout.ts",
-		from: "\t\t\tmeetFrom: isMeetingPoint(components.get(c.from.componentId)!),",
+		from: "\t\t\tmeetFrom: isMeetingPoint(ends.from.comp),",
 		to: "\t\t\tmeetFrom: false,",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a net enters the circle of a test point along the lines through its centre alone",
 		file: "src/layout.ts",
-		from: "if (c.kind === 'testpoint' && wired.has(node)) {",
+		from: "if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {",
 		to: "if (false) {",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a test point that nothing is wired to moves no wire",
 		file: "src/layout.ts",
-		from: "if (c.kind === 'testpoint' && wired.has(node)) {",
+		from: "if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {",
 		to: "if (c.kind === 'testpoint') {",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "a run is left outside an open marker at a test point",
+		name: "a wire turns towards a test point beyond the length of a diamond there",
+		file: "src/route.ts",
+		from: "\t\t\t\t\t\tpen += shut(cx, ry);",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the lead of a pin that ends beside a test point is a turn too",
+		file: "src/route.ts",
+		from: "\t\t\t\t\t\t\tpen += shut(nx, ny);",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the short way of the search turns no closer than the search itself",
+		file: "src/route.ts",
+		from: " && shut(h ? targetX : cx, h ? ry : targetY) === 0",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a run as long as the marker is too short",
+		file: "src/route.ts",
+		from: "manDist(t.point, { x, y }) <= 12_000",
+		to: "manDist(t.point, { x, y }) < 12_000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "there is a line to turn at just beyond a diamond",
+		file: "src/route.ts",
+		from: "if (far) for (const d of [-13_000, 13_000])",
+		to: "if (false) for (const d of [-13_000, 13_000])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "only the wire that carries a diamond turns further out",
 		file: "src/layout.ts",
-		from: "marked.has(node) ? 2_000 : 0",
-		to: "0",
+		from: "far: comp.kind === 'testpoint' && (marker === 'triangle' || marker === 'diamond')",
+		to: "far: comp.kind === 'testpoint'",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{

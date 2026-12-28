@@ -20,6 +20,8 @@ export interface RouterTerminal {
 	readonly owner: number;
 	readonly point: IPoint;
 	readonly escape: IPoint;
+	/** Whether its wire may not turn within 12 units of it, as the marker there is that long. */
+	readonly far?: boolean;
 }
 
 export interface RouterWire {
@@ -441,10 +443,11 @@ export function routeWires(input: RouterInput): RouterResult {
 		}
 		gapKeep = Math.max((wires.length + 4) * PITCH, maxLabel + 2 * PITCH);
 		for (const w of wires) {
-			note(w.from.point.x, w.from.point.y);
-			note(w.from.escape.x, w.from.escape.y);
-			note(w.to.point.x, w.to.point.y);
-			note(w.to.escape.x, w.to.escape.y);
+			for (const { point, escape, far } of [w.from, w.to]) {
+				note(point.x, point.y);
+				note(escape.x, escape.y);
+				if (far) for (const d of [-13_000, 13_000]) note(point.x + d, point.y + d);
+			}
 		}
 		canvas =
 			input.bounds !== undefined
@@ -618,6 +621,9 @@ export function routeWires(input: RouterInput): RouterResult {
 			if (multiTree) unit.pins = pinRaw.sort(cmpPt);
 		}
 		const own = unit.own;
+		const marked = [wires[wireIndex]!.from, wires[wireIndex]!.to].filter((t) => t.far);
+		/* The price of a turn there on top of its bend: a marker 12 units long needs the last run to be longer. */
+		const shut = (x: number, y: number): number => (marked.some((t) => manDist(t.point, { x, y }) <= 12_000) ? Infinity : 0);
 		const esc = unit.escapes!;
 		const cap = input.states ?? MAX_ROUTER_STATES;
 		const searchWindow = (win: IRect): { path: IPoint[]; crossings: number; expanded: number; cost: number; priced: boolean } | undefined => {
@@ -888,7 +894,7 @@ export function routeWires(input: RouterInput): RouterResult {
 						const vs = targetRow > r ? width : -width;
 						const stp = h ? hs : vs;
 						const mid = isL ? (h ? r * width + targetCol : targetRow * width + c) : targetCell;
-						if (cell + stp !== prevCell && (!isL || (grid[mid]! & OTHER_ANY) === 0) && g + Math.abs(targetX - cx) + Math.abs(targetY - ry) + (isL ? BEND : 0) === f) {
+						if (cell + stp !== prevCell && (!isL || ((grid[mid]! & OTHER_ANY) === 0 && shut(h ? targetX : cx, h ? ry : targetY) === 0)) && g + Math.abs(targetX - cx) + Math.abs(targetY - ry) + (isL ? BEND : 0) === f) {
 							const cr1 = shoot(cell, mid, stp, h);
 							const cr2 = cr1 < 0 ? -1 : isL ? shoot(mid, targetCell, h ? vs : hs, !h) : 0;
 							if (cr2 >= 0) {
@@ -919,7 +925,10 @@ export function routeWires(input: RouterInput): RouterResult {
 					let cost = g + len * ((ge & BH_SOFT) !== 0 ? 2 : 1) + hist;
 					let crossed = baseCross;
 					let pen = (ge & OH_OTHER) !== 0 ? contact : 0;
-					if (dir !== 0 && dir !== ndir) cost += BEND;
+					if (dir + ndir === 3) {
+						cost += BEND;
+						pen += shut(cx, ry);
+					}
 					if ((flags & OTHER_ANY) !== 0) {
 						if (dir !== ndir || (flags & OTHER_END) !== 0) pen += contact;
 						else if ((flags & (horiz ? OTHER_V : OTHER_H)) !== 0) {
@@ -930,7 +939,10 @@ export function routeWires(input: RouterInput): RouterResult {
 					if ((nf & (OWN | SAME)) !== 0 && next !== targetCell) cost += SAME_NET_CROSSING;
 					if (next === targetCell) {
 						if ((nf & OTHER_ANY) !== 0) pen += contact;
-						if (end !== 0 && ndir !== end) cost += BEND;
+						if (end + ndir === 3) {
+							cost += BEND;
+							pen += shut(nx, ny);
+						}
 					}
 					if (pen > 0) {
 						if (pen === Infinity) continue;

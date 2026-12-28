@@ -4,7 +4,6 @@ import {
 	connectionLabelPoint,
 	formatNumber as svgNumber,
 	isDigitalComponent,
-	isOpenMarker,
 	isQuantumSpecial,
 	isUmlComponent,
 	PORT_HOTSPOT_RADIUS,
@@ -117,6 +116,8 @@ function stableHash(value: string): string {
 	for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
 	return (hash >>> 0).toString(36);
 }
+
+const isOpenMarker = (m: SchematicSignalMarker): boolean => m === 'open-arrow' || m === 'triangle' || m === 'diamond';
 
 function markerAttrs(c: SchematicConnection, idPrefix: string, open: boolean): string {
 	const dash = !open && c.dashed === true ? ' stroke-dasharray="7 5"' : '';
