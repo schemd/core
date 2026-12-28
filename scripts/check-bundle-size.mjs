@@ -152,8 +152,17 @@ const BUDGETS = [
 		 * About 340 B gzip. Without it an arrow is drawn through a symbol, or is
 		 * pushed until it reads as belonging to the neighbouring part.
 		 */
-		maxGzipBytes: 50.75 * 1024,
-		maxBrotliBytes: 44.5 * 1024
+		/*
+		 * 51 KiB from 50.75, and 44.75 KiB brotli-11 from 44.5, for wires that meet
+		 * at a test point (#49): 51,782 B to 52,079 B gzip and 45,296 B to 45,571 B
+		 * brotli-11 against 1.10.1, or 51,730 B to 52,021 B and 45,379 B to 45,589 B
+		 * for the built bundle. The bytes are the lines through its circle that its
+		 * net may use, the room that a triangle or a diamond needs there, and the
+		 * order in which a net without a route is drawn again. All of it is in the
+		 * router, which every document with a wire runs.
+		 */
+		maxGzipBytes: 51 * 1024,
+		maxBrotliBytes: 44.75 * 1024
 	},
 	{
 		label: 'Package bundle (every public export)',
@@ -184,7 +193,9 @@ const BUDGETS = [
 		   annotations (#38) plus `ANNOTATION_QUANTITIES`, `ANNOTATION_SIDES`,
 		   `ANNOTATION_STYLES`, `ANNOTATION_POSITIONS`, and `MAX_SCHEMATIC_ANNOTATIONS`
 		   exported from the package entry, and obstacle-aware placement. */
-		maxGzipBytes: 54.5 * 1024,
+		/* 54.75 KiB for the wires of a test point above (55,569 B to 55,876 B gzip
+		   against 1.10.1). Brotli-11 stays: 48,660 B to 48,881 B. */
+		maxGzipBytes: 54.75 * 1024,
 		maxBrotliBytes: 47.75 * 1024
 	},
 	{

@@ -828,8 +828,8 @@ const mutants = [
 	{
 		name: "a run as long as the marker is too short",
 		file: "src/route.ts",
-		from: "manDist(t.point, { x, y }) <= 12_000",
-		to: "manDist(t.point, { x, y }) < 12_000",
+		from: "manDist(t.point, { x, y }) > 12_000",
+		to: "manDist(t.point, { x, y }) >= 12_000",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -847,24 +847,59 @@ const mutants = [
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "a wire that cannot join its net takes a side of a crowded point first",
+		name: "a wire that must reach a point goes before the ones that can join its net",
 		file: "src/route.ts",
-		from: "(needsSide(b, bf, bw) - needsSide(a, af, aw) ||",
+		from: "(goesFirst(bw, bf ? bw.joinFrom : bw.joinTo) - goesFirst(aw, af ? aw.joinFrom : aw.joinTo) ||",
 		to: "(",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "four wires or fewer at a point keep their order",
+		name: "a net without a route is drawn again with its arrowheads first",
 		file: "src/route.ts",
-		from: "adj[at]!.length > 4",
-		to: "adj[at]!.length > 0",
+		from: "\t\t\tu.again = true;\n",
+		to: "",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "the wires of a pin keep their order, however many",
+		name: "a net that has a route keeps its order, arrowheads or not",
 		file: "src/route.ts",
-		from: "+(meetIds.has(at) && adj[at]",
-		to: "+(adj[at]",
+		from: "Boolean(unit.again) && !join",
+		to: "!join",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a wire with an open marker goes first",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? !unit.again : ",
+		to: "+(w.from.far || w.to.far ? false : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net without a route with its open markers first is drawn again without that",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? !unit.again : ",
+		to: "+(w.from.far || w.to.far ? true : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the other wires of a net leave a diamond room to be followed",
+		file: "src/route.ts",
+		from: "Infinity : 2 * BEND",
+		to: "Infinity : 0",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the other wires of a net turn close to a diamond where there is no other way",
+		file: "src/route.ts",
+		from: "Infinity : 2 * BEND",
+		to: "Infinity : Infinity",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the wire that carries a diamond never turns close to it",
+		file: "src/route.ts",
+		from: "t === wire.from || t === wire.to ? Infinity : 2 * BEND",
+		to: "2 * BEND",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{

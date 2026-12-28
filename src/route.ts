@@ -158,6 +158,10 @@ interface Unit {
 	own?: ReadonlySet<number>;
 	escapes?: readonly IPoint[];
 	pins?: readonly IPoint[];
+	/** The ends of its wires that carry a marker 12 units long. */
+	far?: readonly RouterTerminal[];
+	/** Whether it had no route the first time. */
+	again?: boolean;
 }
 
 const findX = (pts: readonly IPoint[], lo: number): number => bsearch(pts.length, (m) => pts[m]!.x <= lo);
@@ -609,21 +613,27 @@ export function routeWires(input: RouterInput): RouterResult {
 			const own = new Set<number>();
 			const escRaw: IPoint[] = [];
 			const pinRaw: IPoint[] = [];
+			const far: RouterTerminal[] = [];
 			const multiTree = unit.tree && unit.wires.length > 1;
 			for (const wi of unit.wires) {
-				const w = wires[wi]!;
-				own.add(w.from.owner).add(w.to.owner);
-				escRaw.push(w.from.escape, w.to.escape);
-				if (multiTree) pinRaw.push(w.from.point, w.to.point);
+				for (const t of [wires[wi]!.from, wires[wi]!.to]) {
+					own.add(t.owner);
+					escRaw.push(t.escape);
+					if (multiTree) pinRaw.push(t.point);
+					if (t.far) far.push(t);
+				}
 			}
 			unit.own = own;
 			unit.escapes = escRaw.sort(cmpPt);
+			unit.far = far;
 			if (multiTree) unit.pins = pinRaw.sort(cmpPt);
 		}
 		const own = unit.own;
-		const marked = [wires[wireIndex]!.from, wires[wireIndex]!.to].filter((t) => t.far);
-		/* The price of a turn there on top of its bend: a marker 12 units long needs the last run to be longer. */
-		const shut = (x: number, y: number): number => (marked.some((t) => manDist(t.point, { x, y }) <= 12_000) ? Infinity : 0);
+		const wire = wires[wireIndex]!;
+		/* The price of a turn there on top of its bend. A marker 12 units long needs the run at it to be longer, so the wire
+		   that carries it has no turn closer. The others of the net avoid one, as that wire may have to follow them. */
+		const shut = (x: number, y: number): number =>
+			unit.far!.reduce((sum, t) => sum + (manDist(t.point, { x, y }) > 12_000 ? 0 : t === wire.from || t === wire.to ? Infinity : 2 * BEND), 0);
 		const esc = unit.escapes!;
 		const cap = input.states ?? MAX_ROUTER_STATES;
 		const searchWindow = (win: IRect): { path: IPoint[]; crossings: number; expanded: number; cost: number; priced: boolean } | undefined => {
@@ -1166,11 +1176,9 @@ export function routeWires(input: RouterInput): RouterResult {
 		}
 		const meetIdx = meetIds.size > 0 ? groupAxes(meetIds, pts) : undefined;
 		const cuBox = emptyRect();
-		/* Where more than four wires meet, one that cannot join its net beside the point needs a side of it. */
-		const needsSide = (entry: number, from: boolean, w: RouterWire): number => {
-			const at = (from ? wFrom : wTo)[entry >>> 1]!;
-			return +(meetIds.has(at) && adj[at]!.length > 4 && !(from ? w.joinFrom : w.joinTo));
-		};
+		/* A wire with a marker 12 units long goes first, before the others take the sides of its point. A net without a route
+		   that way is drawn again without that, and there one that cannot join its net beside a point goes first. */
+		const goesFirst = (w: RouterWire, join: boolean): number => +(w.from.far || w.to.far ? !unit.again : Boolean(unit.again) && !join);
 		const fLt = (a: number, b: number): boolean => {
 			const af = (a & 1) === 1;
 			const bf = (b & 1) === 1;
@@ -1183,7 +1191,7 @@ export function routeWires(input: RouterInput): RouterResult {
 			const aA = af ? aw.from : aw.to;
 			const bA = bf ? bw.from : bw.to;
 			return (
-				(needsSide(b, bf, bw) - needsSide(a, af, aw) ||
+				(goesFirst(bw, bf ? bw.joinFrom : bw.joinTo) - goesFirst(aw, af ? aw.joinFrom : aw.joinTo) ||
 					cmpPt(aF.escape, bF.escape) ||
 					cmpPt(aA.escape, bA.escape) ||
 					cmpPt(aF.point, bF.point) ||
@@ -1364,6 +1372,7 @@ export function routeWires(input: RouterInput): RouterResult {
 			ripUp(u);
 			if (input.attempts <= 1) return fail(failed, 'contention', 0);
 			contact = CONTACT;
+			u.again = true;
 			const retry = routeUnit(u);
 			if (retry >= 0) return fail(retry, 'unroutable', 0);
 			soft.push(u);
