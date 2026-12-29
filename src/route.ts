@@ -458,7 +458,7 @@ export function routeWires(input: RouterInput): RouterResult {
 		canvas =
 			input.bounds !== undefined
 				? (note(0, 0), note(input.bounds.width, input.bounds.height), { minX: 0, minY: 0, maxX: input.bounds.width, maxY: input.bounds.height })
-				: { minX: b.minX - 4 * WINDOW_MARGIN, minY: b.minY - 4 * WINDOW_MARGIN, maxX: b.maxX + 4 * WINDOW_MARGIN, maxY: b.maxY + 4 * WINDOW_MARGIN };
+				: inflate(b, 4 * WINDOW_MARGIN);
 		specialsX = uniqueSorted(xsRaw);
 		specialsY = uniqueSorted(ysRaw);
 	};

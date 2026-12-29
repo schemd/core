@@ -315,7 +315,7 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		});
 	}
 
-	const connections: RecoveredConnection[] = [];
+	const placed: [number, RecoveredConnection][] = [];
 	for (const match of svg.matchAll(WIRE_GROUP)) {
 		const attributes = match[1]!;
 		const body = groupBody(svg, match.index! + match[0].length);
@@ -335,7 +335,7 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 		const signalKind = attribute(attributes, 'data-signal-kind');
 		const trunk = attribute(attributes, 'data-wire-trunk') !== undefined;
 		const carrierTag = findTag(body, 'schematic-marker-carrier');
-		connections.push({
+		placed.push([Number(/-wire-(\d+)-vector"/.exec(traceTag!)?.[1] ?? line), {
 			from: unescapeXml(from),
 			to: unescapeXml(to),
 			line: Number(line),
@@ -347,10 +347,11 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 			...(signalKind === undefined ? {} : { signalKind }),
 			...(width === undefined ? {} : { width: Number(width) }),
 			...(trunk ? { trunk } : {})
-		});
+		}]);
 	}
-	/* Full-mode SVGs paint looped wires by color, so restore source order before emitting DSL (trunks depend on it). */
-	connections.sort((a, b) => a.line - b.line);
+	/* Wires that lie on each other are painted by color, and a trunk needs the source order. The id of a trace has its place there;
+	   the line does not suffice, as every instance of a subcircuit has the same lines. */
+	const connections = placed.sort((a, b) => a[0] - b[0]).map((p) => p[1]);
 
 	const annotations: RecoveredAnnotation[] = [];
 	for (const match of svg.matchAll(ANNO_GROUP)) {

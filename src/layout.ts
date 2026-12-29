@@ -53,6 +53,7 @@ import {
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDocument,
+	type SchematicEndpoint,
 	type SchematicFence,
 	type SchematicLabelMode,
 	type SchematicOrientation,
@@ -437,19 +438,23 @@ function orthogonalPathData(
 const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
 
 /**
- * The order in which the connections are painted. One that closes a loop, as a connection written twice does, lies on wire that is
- * drawn already, so there the color decides which is on top. Everywhere else the order of the source stays.
+ * The order in which the connections are painted. A net with a loop, as a connection written twice makes one, has wires that lie on
+ * each other, so there the color decides which is on top. All other nets keep the order of the source.
  */
 export function paintOrder(connections: readonly SchematicConnection[]): number[] {
-	const nets = unions(connections.length);
+	const wires = unions(connections.length);
 	const pins = new Map<string, number>();
-	const order = connections.map((c, i) => {
-		nets.tie(pins, epKey(c.from), i);
-		nets.tie(pins, epKey(c.to), i);
-		return i;
+	const order = [...connections.keys()];
+	const closing = order.filter((i) => {
+		wires.tie(pins, epKey(connections[i]!.from), i);
+		return wires.tie(pins, epKey(connections[i]!.to), i);
 	});
-	/* Without a loop, a net has one connection fewer than pins. */
-	return order.filter((i) => nets.find(i) === i).length + order.length > pins.size ? order.sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value)) : order;
+	/* A UML connector has no net, so there the connectors that share their ends stand for it. */
+	const net = (i: number) => connections[i]!.netId ?? wires.find(i);
+	const nets = new Set(closing.map(net));
+	const looped = (i: number) => nets.has(net(i));
+	const sorted = order.filter(looped).sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value));
+	return order.map((i) => (looped(i) ? sorted.shift()! : i));
 }
 
 export function routeSchematicConnections(
@@ -498,27 +503,24 @@ export function routeSchematicConnections(
 		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
 		for (const rect of labelRects(c, defaultLabels)) {
 			occupied.add({ owner: c.id, rect }, rect);
-			const padded = inflate(rect, TEXT_WIRE_CLEARANCE);
-			/* A pin inside the padding may give up the gap, but the text
-			   itself must still block the wire. */
-			if (c.kind === 'testpoint') {
-				testPointLabels.add(padded, padded);
-				testPointLabels.add(rect, rect);
-				obstacles.push({ owner: i, kind: 'label', rect });
+			/* A pin inside the padding of a test point's text may give up the gap, but the text itself must still block the wire. */
+			for (const gap of c.kind === 'testpoint' ? [TEXT_WIRE_CLEARANCE, 0] : [TEXT_WIRE_CLEARANCE]) {
+				const padded = inflate(rect, gap);
+				if (c.kind === 'testpoint') testPointLabels.add(padded, padded);
+				obstacles.push({ owner: i, kind: 'label', rect: padded });
 			}
-			obstacles.push({ owner: i, kind: 'label', rect: padded });
 		}
 		for (const local of definition(c).ports(c)) {
 			const key = `${c.id}.${local.id}`;
 			if (wired.has(key)) continue;
 			const pt = placedPort(c, local).point;
-			const rect = { minX: pt.x - 1, minY: pt.y - 1, maxX: pt.x + 1, maxY: pt.y + 1 };
+			const rect = inflate(spanOf(pt, pt), 1);
 			obstacles.push({ owner: i, kind: 'label', rect });
 			occupied.add({ owner: c.id, rect, pin: key, point: pt }, rect);
 		}
 	}
 
-	const endpoint = (cid: string, port: string): PlacedPort => {
+	const endpoint = ({ componentId: cid, port }: SchematicEndpoint): PlacedPort => {
 		const c = components.get(cid);
 		if (c === undefined) throw new Error(`Validated component ${cid} is missing.`);
 		return requirePort(c, port);
@@ -538,8 +540,8 @@ export function routeSchematicConnections(
 			orthogonal.push(i);
 			continue;
 		}
-		const start = endpoint(c.from.componentId, c.from.port).point;
-		const end = endpoint(c.to.componentId, c.to.port).point;
+		const start = endpoint(c.from).point;
+		const end = endpoint(c.to).point;
 		let chords: IPoint[];
 		const reach = spanOf(start, end);
 		const candidates = occupied.query(reach, true);
@@ -622,10 +624,11 @@ export function routeSchematicConnections(
 	const groups = unions(connections.length);
 	const termOwner = new Map<string, number>();
 	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }>();
-	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
+	const getTerm = (at: SchematicEndpoint, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
 		const hit = termCache.get(key);
 		if (hit !== undefined) return hit;
-		const placed = endpoint(cid, port);
+		const placed = endpoint(at);
+		const cid = at.componentId;
 		const comp = components.get(cid)!;
 		const owner = owners.get(cid) ?? -1;
 		if (isMeetingPoint(comp)) {
@@ -648,9 +651,8 @@ export function routeSchematicConnections(
 			}
 		}
 		if (esc !== orig) {
-			const outB = bounds !== undefined && (esc.x < 0 || esc.y < 0 || esc.x > toMilli(bounds.width) || esc.y > toMilli(bounds.height));
 			const exit = spanOf(esc, esc);
-			if (outB || occupied.query(exit).some((e) => e.pin === undefined && e.owner !== cid && overlaps(exit, e.rect))) {
+			if ((bounds !== undefined && (esc.x < 0 || esc.y < 0 || esc.x > toMilli(bounds.width) || esc.y > toMilli(bounds.height))) || occupied.query(exit).some((e) => e.pin === undefined && e.owner !== cid && overlaps(exit, e.rect))) {
 				esc = orig;
 			}
 		}
@@ -660,9 +662,9 @@ export function routeSchematicConnections(
 		for (const r of testPointLabels.query(spanOf(point, esc))) {
 			if (!segmentEntersRect(point, esc, r)) continue;
 			if (point.x <= r.minX) esc.x = r.minX;
-			else if (point.x >= r.maxX) esc.x = r.maxX;
-			else if (point.y <= r.minY) esc.y = r.minY;
-			else if (point.y >= r.maxY) esc.y = r.maxY;
+			if (point.x >= r.maxX) esc.x = r.maxX;
+			if (point.y <= r.minY) esc.y = r.minY;
+			if (point.y >= r.maxY) esc.y = r.maxY;
 		}
 		const res = { placed, comp, term: { owner, point, escape: esc } };
 		termCache.set(key, res);
@@ -671,22 +673,22 @@ export function routeSchematicConnections(
 
 	const stubs: { index: number; owner: string; name: string; a: IPoint; b: IPoint; rect: IRect }[] = [];
 	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }; to: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } }[] = new Array(orthogonal.length);
-	const pushStub = (index: number, owner: string, name: string, tm: RouterTerminal) =>
-		stubs.push({ index, owner, name, a: tm.point, b: tm.escape, rect: spanOf(tm.point, tm.escape) });
+	const pushStub = (index: number, name: string, { comp, term: { point: a, escape: b } }: { term: RouterTerminal; comp: SchematicComponent }) =>
+		stubs.push({ index, owner: comp.id, name, a, b, rect: spanOf(a, b) });
 	for (let p = 0; p < orthogonal.length; p += 1) {
 		const i = orthogonal[p]!;
 		const c = connections[i]!;
 		const fk = fromKeys[i]!;
 		const tk = toKeys[i]!;
-		const f = getTerm(c.from.componentId, c.from.port, fk);
-		const t = getTerm(c.to.componentId, c.to.port, tk);
+		const f = getTerm(c.from, fk);
+		const t = getTerm(c.to, tk);
 		wireEnds[p] = { from: f, to: t };
 		if (c.relation === 'signal') {
 			groups.tie(termOwner, fk, i);
 			groups.tie(termOwner, tk, i);
 		}
-		pushStub(i, c.from.componentId, fk, f.term);
-		pushStub(i, c.to.componentId, tk, t.term);
+		pushStub(i, fk, f);
+		pushStub(i, tk, t);
 	}
 
 	const sortedStubs = [...stubs].sort((l, r) => l.rect.minX - r.rect.minX || l.index - r.index);
@@ -821,10 +823,11 @@ export function routeSchematicConnections(
 	let crossingCount = 0;
 	if (verticals.length > 0 && horizontals.length > 0) {
 		const rank: number[] = [];
-		paintOrder(connections).forEach((w, at) => {
+		const order = paintOrder(connections);
+		order.forEach((w, at) => {
 			rank[w] = at;
 		});
-		const seenJoins = new Map<string, [number, IPoint]>();
+		const dots = new Map<string, IPoint & { top: number }>();
 		horizontals.sort((l, r) => l.y - r.y || l.index - r.index);
 		for (const i of orthogonal) {
 			const route = points[i]!;
@@ -833,8 +836,7 @@ export function routeSchematicConnections(
 				const a = route[s - 1]!;
 				const b = route[s]!;
 				if (a.x !== b.x) continue;
-				const lo = Math.min(a.y, b.y);
-				const hi = Math.max(a.y, b.y);
+				const { minY: lo, maxY: hi } = spanOf(a, b);
 				const first = bsearch(horizontals.length, (m) => horizontals[m]!.y <= lo);
 				let segList: number[] | undefined;
 				let lastY = NaN;
@@ -845,9 +847,9 @@ export function routeSchematicConnections(
 					if (run.index === i) continue;
 					if (identity[run.index] === myNet) {
 						const key = `${a.x},${run.y}`;
-						const owner = rank[i]! > rank[run.index]! ? i : run.index;
-						const prev = seenJoins.get(key);
-						if (prev === undefined || rank[owner]! > rank[prev[0]]!) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);
+						const dot = dots.get(key) ?? { x: a.x, y: run.y, top: 0 };
+						dot.top = Math.max(dot.top, rank[i]!, rank[run.index]!);
+						dots.set(key, dot);
 						continue;
 					}
 					if (run.y === lastY) continue;
@@ -865,7 +867,7 @@ export function routeSchematicConnections(
 				}
 			}
 		}
-		for (const [owner, pt] of seenJoins.values()) append(joins, owner, pt);
+		for (const dot of dots.values()) append(joins, order[dot.top]!, dot);
 	}
 
 	const radius = SCHEMATIC_BRIDGE_RADIUS * 1000;

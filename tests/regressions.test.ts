@@ -970,6 +970,18 @@ describe('wires between the same two pins', () => {
 		]);
 	});
 
+	test.each(['full', 'embedded-css', 'default'] as const)('a loop in one net does not change how other nets are painted (%s mode)', (mode) => {
+		const parts = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => `resistor:${id} at (${i % 2 ? 400 : 120}, ${100 + 100 * Math.floor(i / 2)}) #slate`);
+		const others = ['A.out -> B.in #slate [ortho]', 'C.out -> D.in #amber [ortho]'];
+		/* The loop alone is painted by color, in the places of its own lines. */
+		const wires = ['E.out -> F.in #emerald [ortho]', others[0]!, 'E.out -> F.in #cyan [ortho]', others[1]!];
+		expect(painted(parts, wires, mode)).toEqual(['cyan', 'slate', 'emerald', 'amber']);
+
+		const boxes = ['A', 'B', 'C', 'D'].map((id, i) => `class:${id} "${id}" at (${i % 2 ? 460 : 160}, ${i < 2 ? 120 : 400}) #slate`);
+		const connectors = ['A.right -> B.left #slate [ortho association]', 'C.right -> D.left #emerald [ortho association]', 'C.right -> D.left #blue [ortho dependency]'];
+		expect(painted(boxes, connectors, mode)).toEqual(['slate', 'blue', 'emerald']);
+	});
+
 	test('two kinds of connector between the same sides keep their lanes whichever line comes first', () => {
 		const parts = ['class:C "C" at (160, 300) #slate', 'class:D "D" at (460, 120) #slate'];
 		const all = orders(['C.right -> D.left #blue [ortho composition]', 'C.right -> D.left #blue [ortho association]', 'C.right -> D.left #blue [ortho dependency]']).map((wires) => seen(parts, wires));
@@ -1000,6 +1012,22 @@ describe('wires between the same two pins', () => {
 					expect(dots).toEqual([expected]);
 				}
 			}
+		}
+	});
+
+	test('a crossing takes its color from the two wires that cross there, wherever the loop of the net is', () => {
+		const parts = [
+			'resistor:A at (100, 250) #amber',
+			'resistor:B at (600, 250) #amber',
+			'resistor:C at (350, 90) #amber [orientation=down]',
+			'resistor:D at (350, 400) #amber [orientation=down]',
+			'resistor:E at (100, 550) #amber',
+			'resistor:F at (600, 550) #amber'
+		];
+		const wires = ['A.out -> B.in #amber [ortho net=N]', 'C.out -> D.in #blue [ortho net=N]', 'E.out -> F.in #cyan [ortho net=N]', 'E.out -> F.in #slate [ortho net=N]'];
+		for (const order of orders(wires)) {
+			const { svg } = compileSchematic([...parts, ...order].join('\n'), { bounds: { width: 700, height: 600 }, title: 'cross', mode: 'full' });
+			expect([...svg.matchAll(/schematic-token--(\w+) schematic-node-fill schematic-junction"[^>]*cx="350" cy="250"/g)].map((m) => m[1])).toEqual(['blue']);
 		}
 	});
 });

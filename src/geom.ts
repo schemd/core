@@ -105,9 +105,8 @@ export function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 export const cmpText = (a: string, b: string): number => +(a > b) - +(a < b);
 
 /** @internal */
-export function unions(count: number): { find(index: number): number; tie(map: Map<string, number>, key: string, index: number): void } {
-	const parent = new Int32Array(count);
-	for (let i = 0; i < count; i += 1) parent[i] = i;
+export function unions(count: number): { find(index: number): number; tie(map: Map<string, number>, key: string, index: number): boolean } {
+	const parent = Int32Array.from({ length: count }, (_, i) => i);
 	const find = (i: number): number => {
 		while (parent[i] !== i) {
 			parent[i] = parent[parent[i]!]!;
@@ -119,12 +118,14 @@ export function unions(count: number): { find(index: number): number; tie(map: M
 		find,
 		tie(map, key, i) {
 			const o = map.get(key);
-			if (o === undefined) map.set(key, i);
-			else {
-				const a = find(i);
-				const b = find(o);
-				if (a !== b) parent[a > b ? a : b] = a < b ? a : b;
+			if (o === undefined) {
+				map.set(key, i);
+				return false;
 			}
+			const a = find(i);
+			const b = find(o);
+			parent[Math.max(a, b)] = Math.min(a, b);
+			return a === b;
 		}
 	};
 }
@@ -188,7 +189,7 @@ export function orientation(a: IPoint, b: IPoint, c: IPoint): number {
 }
 
 function onSegment(a: IPoint, b: IPoint, p: IPoint): boolean {
-	return Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y);
+	return contains(spanOf(a, b), spanOf(p, p));
 }
 
 /** @internal */

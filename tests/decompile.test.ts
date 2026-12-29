@@ -280,4 +280,23 @@ describe('refusals', () => {
 		]);
 		expect(() => compileSchematic(recovery.source, full)).not.toThrow();
 	});
+
+	test('keeps the wires of each subcircuit together', () => {
+		/* Every instance has the same source lines, so the line cannot order them. */
+		const source = [
+			'subcircuit cell {',
+			'resistor:R at (0, 0) #amber',
+			'resistor:S at (200, 0) #amber',
+			'R.out -> S.in #slate [ortho]',
+			'R.out -> S.in #blue [ortho]',
+			'}',
+			'cell:U1 at (120, 100)',
+			'cell:U2 at (120, 300)'
+		].join('\n');
+		const { svg } = compileSchematic(source, full);
+		const wires = (text: string) => parseSchematicSvg(text).connections.map((c) => `${c.from} ${c.color.value}`);
+		expect(wires(svg)).toEqual(['U1_R.out slate', 'U1_R.out blue', 'U2_R.out slate', 'U2_R.out blue']);
+		/* Without the ids of the traces, the line is all there is. */
+		expect(wires(svg.replaceAll('-vector"', '"'))).toEqual(['U1_R.out slate', 'U2_R.out slate', 'U1_R.out blue', 'U2_R.out blue']);
+	});
 });

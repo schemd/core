@@ -653,7 +653,7 @@ const mutants = [
 	{
 		name: "a same-net crossing is marked with a dot",
 		file: "src/layout.ts",
-		from: "for (const [owner, pt] of seenJoins.values()) append(joins, owner, pt);",
+		from: "for (const dot of dots.values()) append(joins, order[dot.top]!, dot);",
 		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
@@ -765,8 +765,8 @@ const mutants = [
 	{
 		name: "a lead stops before the text beside a test point",
 		file: "src/layout.ts",
-		from: "testPointLabels.add(rect, rect);",
-		to: "",
+		from: "[TEXT_WIRE_CLEARANCE, 0]",
+		to: "[TEXT_WIRE_CLEARANCE]",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -1003,36 +1003,50 @@ const mutants = [
 	{
 		name: "the color decides which connection of a loop is on top",
 		file: "src/layout.ts",
-		from: ".length + order.length > pins.size ?",
-		to: ".length < 0 ?",
+		from: ".sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value));",
+		to: ";",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "connections without a loop keep the order of their lines",
+		name: "a loop in one net leaves the paint order of the other nets alone",
 		file: "src/layout.ts",
-		from: ".length + order.length > pins.size ?",
-		to: ".length > 0 ?",
+		from: "const looped = (i: number) => nets.has(net(i));",
+		to: "const looped = (i: number) => nets.size > 0 || i < 0;",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "crossing junctions inherit the top painted wire's color",
 		file: "src/layout.ts",
-		from: "if (prev === undefined || rank[owner]! > rank[prev[0]]!) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);",
-		to: "if (prev === undefined) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);",
+		from: "dot.top = Math.max(dot.top, rank[i]!, rank[run.index]!);",
+		to: "dot.top = Math.max(rank[i]!, rank[run.index]!);",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "crossing junction ownership compares paint rank, not source index",
 		file: "src/layout.ts",
-		from: "const owner = rank[i]! > rank[run.index]! ? i : run.index;",
-		to: "const owner = i > run.index ? i : run.index;",
+		from: "rank[w] = at;",
+		to: "rank[w] = w;",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
-		name: "SVG recovery restores wire declaration order by data-source-line",
+		name: "SVG recovery restores the order of the source",
 		file: "src/decompile.ts",
-		from: "\tconnections.sort((a, b) => a.line - b.line);\n",
+		from: ".sort((a, b) => a[0] - b[0])",
 		to: "",
+		tests: ["tests/decompile.test.ts"]
+	},
+	{
+		name: "UML connectors with a loop are told apart by the ends they share",
+		file: "src/layout.ts",
+		from: "connections[i]!.netId ?? wires.find(i);",
+		to: "connections[i]!.netId;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "SVG recovery orders the wires of a subcircuit by the id of their trace",
+		file: "src/decompile.ts",
+		from: "?.[1] ?? line)",
+		to: " && line)",
 		tests: ["tests/decompile.test.ts"]
 	},
 	{

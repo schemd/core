@@ -23,8 +23,8 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   label, the first line got the whole path and the next one only the branch to
   it. Connectors between the same sides of two UML boxes exchanged their lanes in
   the same way. Their appearance now decides, so every order gives one drawing.
-  In a document where connections close a loop, the color also decides which wire
-  is on top. All other documents keep the order of their lines.
+  In a net where connections close a loop, the color also decides which wire is on
+  top. All other nets keep the order of their lines.
 - **The position in a message is one that fits.** For a part outside the bounds or
   on top of another one, it was rounded to the nearest unit, so the part could
   still be refused there, with "extends 0 past". It is now rounded to the side
@@ -42,7 +42,8 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   there, and a fifth joins its net beside the test point. Five with an arrowhead
   there are refused, as at a junction. Other drawings can change only where a net
   with an arrowhead had no route at the first try, or where connections close a
-  loop.
+  loop. A dot where more than two wires of a net cross can also change its color,
+  because it now has the color of the wire on top.
 - A document whose test point has a long name near the right edge of the sheet can
   be refused now, because the text is on that side. The message gives the position
   that fits.
