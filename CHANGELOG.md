@@ -2,6 +2,35 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [1.11.0] - Unreleased
+
+### Fixed
+
+- **Wires written to a test point meet at its centre, from any side**
+  ([#49](https://github.com/schemd/core/issues/49)). Its node was treated as a
+  pin with a lead pointing left, so a wire to a part on its right, above it or
+  below it left by the left and turned back, a short chain through a test point
+  had no route, and of three wires only one reached it. It now has no lead, as a
+  junction has none since 1.0. Its own net enters its circle along the two lines
+  through the centre alone, other nets still go around it, and a wire from above
+  or below still goes around its text.
+- **An arrowhead no longer leaves a junction with many wires without a route.** A
+  wire with an arrowhead at a junction cannot join its net beside it, so it needs
+  one of the four sides, but plain wires could take all of them first. A net
+  that has no route is now drawn again with those wires first, at a junction or a
+  test point.
+
+### Changed
+
+- **Drawings with a wired test point can change.** Some documents that failed now
+  compile, and a few crowded ones have no route any more. Four wires can meet
+  there, and a fifth joins its net beside the test point. Five with an arrowhead
+  there are refused, as at a junction. Other drawings can change only where a net
+  with an arrowhead had no route at the first try.
+- Raise the compiler budget from 50.75 to 51 KiB gzip (44.5 to 44.75 KiB
+  brotli-11) and the package budget from 54.5 to 54.75 KiB gzip for the wires of
+  a test point. The package budget stays at 47.75 KiB brotli-11.
+
 ## [1.10.1] - 2026-12-27
 
 ### Performance

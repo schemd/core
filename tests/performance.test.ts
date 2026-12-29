@@ -130,6 +130,27 @@ describe('operation-based performance regression gates', () => {
 		expect(large * 16_000).toBeLessThan(2_000);
 	});
 
+	test('stays linear per wire on one net with a diamond at every test point', () => {
+		/* Each turn asks for the marked ends near it. Reading those of the whole net made a chain quadratic. */
+		const perWire = (count: number): number => {
+			const lines = Array.from({ length: count }, (_, index) => `testpoint:X${index} at (${60 + 60 * index},${index % 2 === 0 ? 60 : 140}) #slate [labels=none]`);
+			for (let index = 1; index < count; index += 1) lines.push(`X${index - 1}.node -> X${index}.node #blue [ortho marker-end=diamond]`);
+			const startedAt = Date.now();
+			const result = compileSchematic(lines.join('\n'), {
+				bounds: { width: 60 * count + 120, height: 200 },
+				title: 'Marked chain scaling gate',
+				idPrefix: 'chain'
+			});
+			expect(result.document.connections).toHaveLength(count - 1);
+			return (Date.now() - startedAt) / count;
+		};
+
+		perWire(400);
+		const small = perWire(400);
+		const large = perWire(9_600);
+		expect(large).toBeLessThan(Math.max(small, 0.05) * 4);
+	});
+
 	test('amortizes repeated canonical geometry below a per-instance byte ceiling', () => {
 		const one = compileSchematic(repeatedResistors(1), {
 			bounds: { width: 4096, height: 2200 },

@@ -77,6 +77,19 @@ function axisSpans(path: string): { x: number; y: number; horizontal: boolean; f
 	return spans;
 }
 
+/** The straight runs of an orthogonal trace, as [x0, y0, x1, y1]; a bridge arc counts as part of its run. */
+function segmentsOf(d: string): [number, number, number, number][] {
+	const runs: [number, number, number, number][] = [];
+	let [x, y] = [0, 0];
+	for (const [, command, rest] of d.matchAll(/([MHVA]) ([^MHVA]*)/g)) {
+		const values = rest!.trim().split(/[ ,]+/).map(Number);
+		const [toX, toY] = command === 'H' ? [values[0]!, y] : command === 'V' ? [x, values[0]!] : [values.at(-2)!, values.at(-1)!];
+		if (command !== 'M') runs.push([x, y, toX, toY]);
+		[x, y] = [toX, toY];
+	}
+	return runs;
+}
+
 describe('compound paths never swallow an endpoint marker', () => {
 	/*
 	 * SVG paints marker-start at the first vertex of a path element and
@@ -739,7 +752,7 @@ cnot:C2 "Load" at (600, 720) #amber
 port:C3 "1 k\\Omega" at (280, 540) #amber [orientation=right]
 amplifier:C4 "1 k\\Omega" at (660, 640) #cyan [type=opamp orientation=down]
 ground:C5 "R" at (520, 420) #cyan
-testpoint:C6 "V_{out}" at (500, 600) #amber
+testpoint:C6 "V_{out}" at (500, 500) #amber
 C1.enable -> C3.in #blue [ortho]
 C0.common -> C1.in1 #blue [ortho]
 C3.out -> C1.in4 #blue [bezier]
@@ -747,7 +760,9 @@ C4.v+ -> C6.node #blue [ortho net=N1]
 C4.v+ -> C6.node #blue [ortho]`,
 			{ bounds: { width: 800, height: 850 }, title: 'repeat', mode: 'full' }
 		);
-		const [, , , repeatedA, repeatedB] = traces(result.svg);
+		const [crossing, , , repeatedA, repeatedB] = traces(result.svg);
+		/* One bridge, over both copies. */
+		expect(crossing).toBe('M 638 206 H 650 V 495 A 5 5 0 0 0 650 505 V 558 H 226 V 540 H 238');
 		expect(repeatedA).toBe(repeatedB);
 	});
 
@@ -897,6 +912,346 @@ C3.out -> C1.common #blue [ortho]`,
 			{ bounds: { width: 1200, height: 400 }, title: 'lead', mode: 'full' }
 		);
 		expect(traces(result.svg)[2]).toBe('M 220 200 H 200 V 96 H 132 V 250 H 180 V 222');
+	});
+});
+
+describe('test points', () => {
+	const traces = (svg: string) => [...svg.matchAll(/schematic-trace[^"]*" d="([^"]*)"/g)].map((match) => match[1]!);
+	const draw = (lines: readonly string[], bounds = { width: 700, height: 480 }) => compileSchematic(lines.join('\n'), { bounds, title: 'test point', mode: 'full' });
+	/* The parts around X1, one on each side, and a wire from each. */
+	const PARTS = {
+		left: 'resistor:RA "a" at (160, 220) #amber', right: 'resistor:RB "b" at (520, 220) #amber',
+		above: 'resistor:RC "c" at (340, 80) #amber [orientation=down]', below: 'resistor:RD "d" at (340, 380) #amber [orientation=down]'
+	};
+	const WIRES = { left: 'RA.out -> X1.node #amber [ortho]', right: 'X1.node -> RB.in #amber [ortho]', above: 'RC.out -> X1.node #amber [ortho]', below: 'X1.node -> RD.in #amber [ortho]' };
+	const STRAIGHT = { left: 'M 202 220 H 340', right: 'M 340 220 H 478', above: 'M 340 122 V 220', below: 'M 340 220 V 338' };
+	type Side = keyof typeof PARTS;
+	const star = (sides: readonly Side[], point = 'testpoint:X1 at (340, 220) #slate [labels=none]') => draw([point, ...sides.map((side) => PARTS[side]), ...sides.map((side) => WIRES[side])]);
+
+	test('a chain through a test point routes, straight on both sides', () => {
+		/* Both wires had to leave by the left of the circle, so the one to C1
+		   turned back over the one from R1 and the document failed (#49). */
+		const result = compileSchematic(
+			`resistor:R1 at (80, 60) #amber
+testpoint:X1 at (180, 60) #slate
+capacitor:C1 at (280, 60) #cyan
+R1.out -> X1.node #amber [ortho]
+X1.node -> C1.in #slate [ortho]`,
+			{ bounds: { width: 360, height: 120 }, title: 'chain', mode: 'full' }
+		);
+		expect(traces(result.svg)).toEqual(['M 122 60 H 180', 'M 180 60 H 238']);
+		expect(result.svg).not.toContain('schematic-junction');
+	});
+
+	test.each(['left', 'right', 'above', 'below'] as const)('one wire reaches a test point straight, from %s', (side) => {
+		expect(traces(star([side]).svg)).toEqual([STRAIGHT[side]]);
+	});
+
+	test.each<[string, Side[]]>([
+		['left, right and above', ['left', 'right', 'above']], ['left, right and below', ['left', 'right', 'below']], ['left, above and below', ['left', 'above', 'below']],
+		['right, above and below', ['right', 'above', 'below']], ['all four sides', ['left', 'right', 'above', 'below']]
+	])('every wire meets at the test point, from %s', (_, sides) => {
+		/* Only one of them reached it; the others tapped that one elsewhere. */
+		const result = star(sides);
+		expect(traces(result.svg)).toEqual(sides.map((side) => STRAIGHT[side]));
+		expect(result.svg).not.toContain('schematic-junction');
+		expect(traces(star(sides, 'junction:X1 at (340, 220) #slate [labels=none]').svg)).toEqual(traces(result.svg));
+	});
+
+	test('a fifth wire joins its net beside a test point, as it does at a junction', () => {
+		const lines = ['testpoint:X1 at (340, 220) #slate [labels=none]', ...Object.values(PARTS), 'resistor:RE "e" at (520, 350) #amber', ...Object.values(WIRES), 'X1.node -> RE.in #amber [ortho]'];
+		const result = draw(lines);
+		expect(traces(result.svg)).toEqual([...Object.values(STRAIGHT), 'M 444 220 V 350 H 478']);
+		expect(result.svg.match(/schematic-junction/g)).toHaveLength(1);
+	});
+
+	test('four wires with an arrowhead each reach a test point, and a fifth has no side left, as at a junction', () => {
+		/* An arrowhead never lands on another wire, so such a wire cannot join its net beside the point. */
+		const arrows = ['RA.out', 'RB.in', 'RC.out', 'RD.in', 'RE.in'].map((pin) => `${pin} -> X1.node #amber [ortho arrow]`);
+		for (const kind of ['testpoint', 'junction']) {
+			const lines = [`${kind}:X1 at (340, 220) #slate [labels=none]`, ...Object.values(PARTS), 'resistor:RE "e" at (520, 350) #amber'];
+			expect(traces(draw([...lines, ...arrows.slice(0, 4)]).svg)).toEqual(['M 202 220 H 340', 'M 478 220 H 340', 'M 340 122 V 220', 'M 340 338 V 220']);
+			expect(() => draw([...lines, ...arrows])).toThrow('Line 11: No orthogonal route from RE.in to X1.node clears every component and earlier trace');
+		}
+	});
+
+	test('a fifth wire with an arrowhead takes a side, and a plain one gives it up', () => {
+		/* The four plain wires took the sides first, though each can join its net beside the point; whichever is written first. */
+		const lines = ['testpoint:X1 at (340, 220) #slate [labels=none]', ...Object.values(PARTS), 'resistor:RE "e" at (520, 350) #amber'];
+		const wires = [...Object.values(WIRES), 'RE.in -> X1.node #amber [ortho arrow]'];
+		const drawn = traces(draw([...lines, ...wires]).svg);
+		expect(drawn).toHaveLength(5);
+		expect(drawn[4]).toMatch(/^M 478 350 .*(H 340|V 220)$/);
+		expect(traces(draw([...lines, ...wires.reverse()]).svg).sort()).toEqual([...drawn].sort());
+	});
+
+	test('a test point that nothing is wired to moves no wire', () => {
+		/* Found by the layout search: the lines through its centre are for its own net, and this one took them. */
+		const result = compileSchematic(
+			`flipflop:C0 "Microcontroller" at (780, 220) #slate [type=d orientation=down]
+testpoint:C2 "1 k\\Omega" at (880, 280) #cyan
+amplifier:C6 "x" at (700, 340) #blue [type=opamp]
+C0.clock -> C6.out #blue [ortho label="bus"]`,
+			{ bounds: { width: 1000, height: 550 }, title: 'loose', mode: 'full' }
+		);
+		expect(traces(result.svg)).toEqual(['M 730 220 H 640 V 408 H 760 V 340 H 748']);
+	});
+
+	test('an arrowhead changes the order of no net that has a route without it', () => {
+		/* All found by the layout search, and all drawn as in 1.10.1: three wires at a junction, five at a pin, which has one side, and five at a junction. */
+		const three = compileSchematic(
+			`junction:C0 "x" at (700, 100) #blue
+transistor:C1 "R" at (280, 240) #slate [type=nmos orientation=left]
+mux:C2 "R" at (840, 80) #amber [inputs=4 orientation=up]
+C2.in1 -> C0.node #blue [ortho]
+C2.in4 -> C0.node #blue [ortho net=N0 arrow]
+C1.gate -> C0.node #blue [bezier]`,
+			{ bounds: { width: 1200, height: 400 }, title: 'three', mode: 'full' }
+		);
+		expect(traces(three.svg).slice(0, 2)).toEqual(['M 814.8 138 V 150 H 700 V 100', 'M 865.2 138 V 168 H 695 V 100 H 700']);
+		const five = compileSchematic(
+			`not:C0 "Microcontroller" at (840, 360) #amber [orientation=left]
+not:C1 "Q" at (380, 180) #amber [orientation=up]
+cnot:C2 "Q" at (540, 240) #blue [orientation=down]
+C0.in1 -> C1.in1 #blue [ortho label="bus"]
+C2.in1 -> C1.in1 #blue [ortho net=N0]
+C0.in1 -> C1.in1 #blue [ortho arrow]
+C2.in1 -> C1.in1 #blue [ortho]
+C1.in1 -> C2.target #blue [ortho]`,
+			{ bounds: { width: 1000, height: 700 }, title: 'five', mode: 'full' }
+		);
+		expect(traces(five.svg)[4]).toBe('M 380 228 V 256 H 396 V 240 H 531');
+		const crowded = draw([
+			'junction:X at (400, 300) #slate', 'resistor:R0 at (490, 460) #amber [orientation=up]', 'resistor:R1 at (650, 310) #amber [orientation=left]', 'resistor:R2 at (690, 80) #amber [orientation=left]', 'resistor:R3 at (130, 110) #amber', 'resistor:R4 at (250, 100) #amber [orientation=left]',
+			'R0.in -> X.node #amber [ortho]', 'R1.out -> X.node #amber [ortho arrow]', 'R2.in -> X.node #amber [ortho]', 'R3.out -> X.node #amber [ortho]', 'R4.in -> X.node #amber [ortho]'
+		], { width: 800, height: 600 });
+		expect(traces(crowded.svg)).toEqual(['M 490 502 V 514 H 400 V 300', 'M 608 310 H 405 V 300 H 400', 'M 732 80 H 744 V 110 H 400', 'M 172 110 H 196 V 300 H 400', 'M 292 100 H 400 V 300']);
+	});
+
+	test.each([-11, -6, -1, 1, 6, 11])('a wire of its own net passes a test point %s units off its centre outside the circle', (offset) => {
+		/* It cut through the circle, and the wire of X joined it outside. */
+		const result = draw(['resistor:A at (100, 200) #blue', 'resistor:B at (500, 200) #blue', `testpoint:X at (300, ${200 + offset}) #slate`, 'A.out -> B.in #blue [ortho]', 'X.node -> B.in #blue [ortho]']);
+		const y = 200 + offset;
+		for (const [x0, y0, x1, y1] of traces(result.svg).flatMap(segmentsOf)) {
+			const outside = Math.max(x0, x1) <= 288 || Math.min(x0, x1) >= 312 || Math.max(y0, y1) <= y - 12 || Math.min(y0, y1) >= y + 12;
+			expect(outside || (x0 === 300 && x1 === 300) || (y0 === y && y1 === y), `${x0},${y0} to ${x1},${y1}`).toBe(true);
+		}
+	});
+
+	test.each([4, 11, 12, 13])('an open marker at a test point %s units off the wire is entered from its back', (offset) => {
+		/* The last run was no longer than the marker, so nothing of it was left and the wire entered the diamond from its side. */
+		const [route] = traces(draw(['resistor:A at (100, 200) #blue', `testpoint:X at (300, ${200 + offset}) #slate`, 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+		const [x0, y0, x1, y1] = segmentsOf(route!).at(-1)!;
+		expect(Math.abs(x1 - x0) + Math.abs(y1 - y0), route).toBeGreaterThan(0);
+		expect([[288, 200 + offset], [300, 188 + offset], [300, 212 + offset], [312, 200 + offset]], route).toContainEqual([x1, y1]);
+		/* It runs on towards the centre. */
+		expect(x0 === x1 ? x1 === 300 : y1 === 200 + offset, route).toBe(true);
+	});
+
+	test.each(['', ' arrow', ' marker-end=open-arrow'])('a wire whose options end in "ortho%s" may turn 12 units from a test point', (marker) => {
+		/* Only a triangle and a diamond are that long. */
+		const [route] = traces(draw(['resistor:A at (100, 200) #blue', 'testpoint:X at (300, 212) #slate', `A.out -> X.node #blue [ortho${marker}]`]).svg);
+		expect(route).toMatch(/^M 142 200 H 300 V /);
+	});
+
+	/** Whether the last run of a trace, or its first one, ends at the back of a 12-unit marker at (x, y), on a line through the point. */
+	const entersBack = (route: string, x: number, y: number, end: 'start' | 'end' = 'end'): boolean => {
+		const runs = segmentsOf(route);
+		const [a, b, c, d] = end === 'end' ? runs.at(-1)! : runs[0]!;
+		const [x0, y0, x1, y1] = end === 'end' ? [a, b, c, d] : [c, d, a, b];
+		return Math.abs(x1 - x0) + Math.abs(y1 - y0) > 0 && (x0 === x1 ? x1 === x && Math.abs(y1 - y) === 12 : y1 === y && Math.abs(x1 - x) === 12);
+	};
+
+	test.each(['', ' [label-pos=right]', ' [label-pos=left]'])('open markers on up to three of four wires take no lane from the others, at "testpoint:X%s"', (place) => {
+		/* Room kept at the circle for one marker closed the lane under the name to all four wires; and with the name on one side,
+		   the plain wires took the other three before the marked one. 1.10.1 draws the same 14. */
+		const STAR = [`testpoint:X at (340, 220) #slate${place}`, 'resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]'];
+		const pins = ['RA.out', 'RB.in', 'RC.out', 'RD.in'];
+		for (let marked = 0; marked < 14; marked += 1) {
+			const open = pins.map((_, side) => ((marked >> side) & 1) === 1);
+			const drawn = traces(draw([...STAR, ...pins.map((pin, side) => `${pin} -> X.node #amber [ortho${open[side] ? ' marker-end=diamond' : ''}]`)]).svg);
+			for (const [side, route] of drawn.entries()) if (open[side]) expect(entersBack(route, 340, 220), `${marked}: ${route}`).toBe(true);
+			expect(drawn).toHaveLength(4);
+		}
+	});
+
+	test.each(['diamond', 'triangle', 'open-arrow', 'arrow'])('a part close to a test point reaches it with a %s', (marker) => {
+		/* Its wire starts 12 units off the pin, beside the circle. */
+		const [route] = traces(draw(['resistor:A at (367, 204) #blue', 'testpoint:X at (300, 200) #slate', `A.in -> X.node #blue [ortho marker-end=${marker}]`]).svg);
+		if (marker === 'diamond' || marker === 'triangle') expect(entersBack(route!, 300, 200), route).toBe(true);
+		else expect(route).toMatch(/^M 325 204 /);
+	});
+
+	test.each([
+		['', 354, 228, ''], ['', 354, 252, ''], [' [orientation=down]', 312, 308, ''], [' [orientation=up]', 312, 186, ''], ['', 356, 228, ' [label-pos=left]'], ['', 356, 252, ' [label-pos=left]']
+	])('a pin at the corner of the circle%s, from (%s, %s), still leads round to the back of a diamond, at "testpoint:X%s"', (turn, x, y, place) => {
+		/* The lead of the pin ends on a line through the centre, 12 units from it: turning in there leaves no run. */
+		const [route] = traces(draw([`resistor:A at (${x}, ${y}) #blue${turn}`, `testpoint:X at (300, 240) #slate${place}`, 'A.in -> X.node #blue [ortho marker-end=diamond]']).svg);
+		expect(entersBack(route!, 300, 240), route).toBe(true);
+	});
+
+	test('a line of another part inside the circle gives a wire no shorter way to the side of a diamond', () => {
+		/* The search takes the last two runs in one step from a line at x = 291, which B brings. */
+		const [route] = traces(draw(['resistor:A at (312, 174) #blue [orientation=down]', 'resistor:B at (291, 400) #blue [orientation=down]', 'testpoint:X at (300, 240) #slate', 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+		expect(entersBack(route!, 300, 240), route).toBe(true);
+	});
+
+	test.each(['ortho', 'line'])('an open marker on a wire that is %s takes no lane from another net', (curve) => {
+		const result = draw([
+			'resistor:A at (100, 200) #blue', 'testpoint:X at (300, 200) #slate', 'resistor:B at (366, 204) #blue', 'resistor:C at (300, 360) #blue [orientation=down]',
+			`A.out -> X.node #blue [${curve} marker-end=diamond]`, 'B.in -> C.in #blue [ortho]'
+		]);
+		expect(traces(result.svg)[1]).toBe('M 324 204 H 312 V 212 H 300 V 318');
+	});
+
+	test.each(['right', 'left'])('four open markers with the name on the %s of the point have no route, as in 1.10.1', (place) => {
+		/* The name takes one of the four sides, and no diamond is entered from its side instead. */
+		const lines = [`testpoint:X at (340, 220) #slate [label-pos=${place}]`, 'resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]'];
+		expect(() => draw([...lines, ...['RA.out', 'RB.in', 'RC.out', 'RD.in'].map((pin) => `${pin} -> X.node #amber [ortho marker-end=diamond]`)])).toThrow('No orthogonal route from');
+	});
+
+	test.each([['before', false], ['after', true]])('a connection written twice is entered from the back of its diamond, with the marked one %s the plain one', (_, last) => {
+		/* The second wire of a pair follows the first, and the plain one turned 12 units from the point. */
+		const pair = ['A.out -> X.node #blue [ortho marker-end=diamond]', 'A.out -> X.node #blue [ortho]'];
+		const drawn = traces(draw(['resistor:A at (100, 200) #blue', 'testpoint:X at (300, 212) #slate', ...(last ? pair.reverse() : pair)]).svg);
+		expect(entersBack(drawn[last ? 1 : 0]!, 300, 212), drawn.join(' | ')).toBe(true);
+	});
+
+	test('a wire that passes through a test point leaves room for the diamond of one that follows it', () => {
+		/* The wire of R5 is drawn first, through the centre of T1, and turned 12 units from it. */
+		const drawn = traces(
+			draw([
+				'testpoint:T1 at (225, 286) #slate', 'resistor:R3 at (606, 279) #amber [orientation=right]', 'resistor:R2 at (254, 468) #amber [orientation=down]', 'resistor:R5 at (214, 369) #amber [orientation=up]',
+				'T1.node -> R3.in #blue [ortho marker-start=diamond]', 'R5.in -> R3.in #cyan [ortho]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(entersBack(drawn[0]!, 225, 286, 'start'), drawn.join(' | ')).toBe(true);
+	});
+
+	test('known limit: a wire that follows another through a gap of 12 units enters its diamond from the side', () => {
+		/* Not the drawing to aim for. Found by a search over nets with loops: between the names of T0 and J, only the left of T0
+		   is free, 12 units wide. The first wire turns there, and the third has to follow it, so nothing is left of its last run
+		   and it enters the diamond of T0 from the side. Alone, the third wire has no route. 1.10.1 enters that diamond from its
+		   back, but draws the wire through the name T0. If a change of the router corrects this end, change this test with it. */
+		const drawn = traces(
+			draw([
+				'testpoint:T0 at (440, 220) #slate [label-pos=left]', 'testpoint:T2 at (580, 80) #slate [labels=none]', 'junction:J at (440, 240) #slate', 'resistor:R0 at (180, 120) #amber [orientation=down]', 'resistor:R1 at (80, 360) #amber [orientation=left]',
+				'T0.node -> T2.node #blue [ortho marker-end=triangle]', 'R0.in -> T0.node #blue [ortho]', 'T2.node -> T0.node #blue [ortho marker-start=diamond marker-end=diamond]', 'R1.out -> R0.in #blue [ortho]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(drawn).toHaveLength(4);
+		expect(drawn[0]).toMatch(/^M 440 220 H 428 V /);
+		expect(drawn[2]).toMatch(/ V 220 H 428$/);
+		expect([entersBack(drawn[2]!, 580, 80, 'start'), entersBack(drawn[2]!, 440, 220)], drawn[2]).toEqual([true, false]);
+	});
+
+	test('a net without a route is drawn again with its arrowheads first, though only four wires meet', () => {
+		/* Found by a search round a test point: R1 took the side that the arrowhead of R3 needs. 1.10.1 draws it. */
+		const drawn = traces(
+			draw([
+				'testpoint:X at (400, 300) #slate', 'resistor:R0 at (250, 460) #amber [orientation=left]', 'resistor:R1 at (270, 140) #amber [orientation=down]', 'resistor:R2 at (420, 360) #amber [orientation=up]', 'resistor:R3 at (490, 90) #amber [orientation=up]',
+				'R0.out -> X.node #amber [ortho arrow]', 'R1.out -> X.node #amber [ortho]', 'R3.out -> X.node #amber [ortho arrow]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(drawn).toHaveLength(3);
+		for (const route of [drawn[0]!, drawn[2]!]) expect(segmentsOf(route).at(-1)!.slice(2), route).toEqual([400, 300]);
+	});
+
+	test('a net that has no route with its open markers first is drawn in the order of its parts', () => {
+		/* Found by a search over nets with loops: the diamonds of T0 and T2 left no way for the wire of R1. */
+		const drawn = traces(
+			draw([
+				'testpoint:T0 at (320, 500) #slate [label-pos=right]', 'testpoint:T2 at (320, 360) #slate', 'resistor:R0 at (300, 400) #amber [orientation=right]', 'resistor:R1 at (560, 260) #amber [orientation=right]', 'resistor:R3 at (300, 120) #amber [orientation=left]',
+				'T2.node -> R1.in #blue [ortho]', 'T2.node -> R1.in #blue [ortho marker-start=triangle]', 'T0.node -> T2.node #blue [ortho marker-start=diamond marker-end=diamond]', 'R3.out -> T2.node #blue [ortho]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(drawn).toHaveLength(4);
+		expect([entersBack(drawn[1]!, 320, 360, 'start'), entersBack(drawn[2]!, 320, 500, 'start'), entersBack(drawn[2]!, 320, 360)], drawn.join(' | ')).toEqual([true, true, true]);
+	});
+
+	const MIXED = ['resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]', 'resistor:RE at (520, 350) #amber'];
+	const MIXED_PINS = ['RA.out', 'RB.in', 'RC.out', 'RD.in', 'RE.in'];
+	/** Four or five wires to one test point, with a marker 12 units long on one of them and a shorter one on another. */
+	const mixed = (count: number, place: string, long: readonly [number, string], short: readonly [number, string]): string[] =>
+		traces(
+			draw([
+				`testpoint:X at (340, 220) #slate${place}`, ...MIXED.slice(0, count),
+				...MIXED_PINS.slice(0, count).map((pin, wire) => `${pin} -> X.node #amber [ortho${wire === long[0] ? ` marker-end=${long[1]}` : wire === short[0] ? ` marker-end=${short[1]}` : ''}]`)
+			]).svg
+		);
+
+	describe.each([['diamond', 'arrow'], ['diamond', 'open-arrow'], ['triangle', 'arrow'], ['triangle', 'open-arrow']])('a %s and an %s at one test point', (long, short) => {
+		test('have a route where five wires meet', () => {
+			/* The second try put the arrowhead first and left the diamond without a side. 1.10.1 draws it. */
+			const drawn = mixed(5, '', [1, long], [4, short]);
+			expect(drawn).toHaveLength(5);
+			expect(entersBack(drawn[1]!, 340, 220), drawn[1]).toBe(true);
+		});
+
+		test('have a route where four wires meet and the name takes the right', () => {
+			const drawn = mixed(4, ' [label-pos=right]', [1, long], [3, short]);
+			expect(drawn).toHaveLength(4);
+			expect(entersBack(drawn[1]!, 340, 220), drawn[1]).toBe(true);
+		});
+	});
+
+	test.each([[4, ''], [4, ' [label-pos=right]'], [4, ' [label-pos=left]'], [5, ''], [5, ' [label-pos=right]'], [5, ' [label-pos=left]']])('%s wires with a diamond on one and an arrow on another have a route, whichever they are, at "testpoint:X%s"', (count, place) => {
+		for (let far = 0; far < count; far += 1) {
+			for (let near = 0; near < count; near += 1) {
+				if (far === near) continue;
+				const drawn = mixed(count, place, [far, 'diamond'], [near, 'arrow']);
+				expect(entersBack(drawn[far]!, 340, 220), `${far}, ${near}: ${drawn[far]}`).toBe(true);
+				/* The arrow has a side of its own too, and ends at the centre. */
+				expect(segmentsOf(drawn[near]!).at(-1)!.slice(2), `${far}, ${near}: ${drawn[near]}`).toEqual([340, 220]);
+			}
+		}
+	});
+
+	test('a net with both kinds of marker is still drawn with its diamonds in the order of its parts', () => {
+		/* Found by a search over nets with loops. With every marker first there is no route here, so that is the last try, not the second. */
+		const drawn = traces(
+			draw([
+				'testpoint:T0 at (640, 180) #slate [label-pos=left]', 'testpoint:T1 at (500, 460) #slate', 'resistor:R0 at (620, 220) #amber [orientation=right]', 'resistor:R1 at (120, 220) #amber [orientation=right]', 'resistor:R3 at (540, 300) #amber [orientation=left]',
+				'T0.node -> R3.in #blue [ortho marker-start=open-arrow]', 'T0.node -> T1.node #blue [ortho marker-start=diamond marker-end=diamond]', 'T0.node -> R1.out #blue [ortho]', 'T0.node -> T1.node #blue [ortho marker-end=arrow]'
+			], { width: 800, height: 600 }).svg
+		);
+		expect(drawn).toHaveLength(4);
+		expect([entersBack(drawn[1]!, 640, 180, 'start'), entersBack(drawn[1]!, 500, 460)], drawn[1]).toEqual([true, true]);
+	});
+
+	test('a diamond is entered from its back wherever its test point lies on the sheet', () => {
+		/* The marked ends are looked up by position, in cells of 128 units. */
+		for (let shift = 0; shift < 128; shift += 4) {
+			for (const [x, y] of [[300 + shift, 212], [300, 212 + shift]] as const) {
+				const [route] = traces(draw([`resistor:A at (${x - 200}, ${y - 12}) #blue`, `testpoint:X at (${x}, ${y}) #slate`, 'A.out -> X.node #blue [ortho marker-end=diamond]']).svg);
+				expect(entersBack(route!, x, y), `${x}, ${y}: ${route}`).toBe(true);
+			}
+		}
+	});
+
+	test('three wires meet at a test point with its text, though the one from above goes round it', () => {
+		const result = star(['left', 'right', 'above'], 'testpoint:X1 "T" at (340, 220) #slate');
+		const [left, right, above] = traces(result.svg);
+		expect(left).toBe(STRAIGHT.left);
+		expect(right).toMatch(/^M 340 220 .* H 478$/);
+		expect(above).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+		expect(result.svg).not.toContain('schematic-junction');
+	});
+
+	test('a wire from above goes round the text of a test point and still ends at its centre', () => {
+		const [route] = traces(star(['above'], 'testpoint:X1 "T" at (340, 220) #slate').svg);
+		expect(route).not.toBe(STRAIGHT.above);
+		expect(route).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+	});
+
+	test('another net keeps clear of the circle of a test point', () => {
+		/* It would run straight through X1, which is wired to RB. */
+		const lines = ['testpoint:X1 at (340, 220) #slate [labels=none]', PARTS.right, PARTS.above, PARTS.below, WIRES.right, 'RC.out -> RD.in #blue [ortho]'];
+		const foreign = segmentsOf(traces(draw(lines).svg)[1]!);
+		expect(foreign.length).toBeGreaterThan(1);
+		for (const [x0, y0, x1, y1] of foreign) {
+			expect(Math.max(x0, x1) <= 328 || Math.min(x0, x1) >= 352 || Math.max(y0, y1) <= 208 || Math.min(y0, y1) >= 232, `${x0},${y0} to ${x1},${y1}`).toBe(true);
+		}
 	});
 });
 
@@ -1070,8 +1425,8 @@ C0.node -> C2.positive #blue [ortho]`,
 		);
 		const paths = traces(result.svg);
 		/* The repeat is drawn along the first connection's copper, in reverse. */
-		expect(paths).toContain('M 80 500 H 56 V 120 H 360');
-		expect(paths).toContain('M 360 120 H 56 V 500 H 80');
+		expect(paths).toContain('M 80 500 H 174 V 120 H 360');
+		expect(paths).toContain('M 360 120 H 174 V 500 H 80');
 	});
 
 	test('keeps orthogonal routes within a tight crossing budget without dropping perpendicular states', () => {

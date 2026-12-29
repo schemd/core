@@ -765,23 +765,191 @@ const mutants = [
 	{
 		name: "a junction has no lead: its wires leave the node itself",
 		file: "src/layout.ts",
-		from: "\t\tif (comp.kind === 'junction') {\n\t\t\tconst res = { placed, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
+		from: "\t\tif (isMeetingPoint(comp)) {\n\t\t\tconst res = { placed, comp, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
 		to: "",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a junction's body never stands in its own wires' way",
 		file: "src/layout.ts",
-		from: "kind: c.kind === 'junction' ? 'node' : 'body', rect: body }",
+		from: "kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }",
 		to: "kind: 'body', rect: body }",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "a wire written to a junction part is drawn to it",
 		file: "src/layout.ts",
-		from: "\t\t\tmeetTo: components.get(c.to.componentId)!.kind === 'junction',",
+		from: "\t\t\tmeetTo: isMeetingPoint(ends.to.comp),",
 		to: "\t\t\tmeetTo: false,",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "a wire written from a junction or a test point is drawn from it",
+		file: "src/layout.ts",
+		from: "\t\t\tmeetFrom: isMeetingPoint(ends.from.comp),",
+		to: "\t\t\tmeetFrom: false,",
+		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "a net enters the circle of a test point along the lines through its centre alone",
+		file: "src/layout.ts",
+		from: "if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {",
+		to: "if (false) {",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a test point that nothing is wired to moves no wire",
+		file: "src/layout.ts",
+		from: "if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {",
+		to: "if (c.kind === 'testpoint') {",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a wire turns towards a test point beyond the length of a diamond there",
+		file: "src/route.ts",
+		from: "\t\t\t\t\t\tpen += shut(cx, ry);",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the lead of a pin that ends beside a test point is a turn too",
+		file: "src/route.ts",
+		from: "\t\t\t\t\t\t\tpen += shut(nx, ny);",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the short way of the search turns no closer than the search itself",
+		file: "src/route.ts",
+		from: " && shut(h ? targetX : cx, h ? ry : targetY) === 0",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a run as long as the marker is too short",
+		file: "src/route.ts",
+		from: "manDist(t.point, at) > 12_000",
+		to: "manDist(t.point, at) >= 12_000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "there is a line to turn at just beyond a diamond",
+		file: "src/route.ts",
+		from: "if (far) for (const d of [-13_000, 13_000])",
+		to: "if (false) for (const d of [-13_000, 13_000])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "only the wire that carries a diamond turns further out",
+		file: "src/layout.ts",
+		from: "far: comp.kind === 'testpoint' && (marker === 'triangle' || marker === 'diamond')",
+		to: "far: comp.kind === 'testpoint'",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a wire that must reach a point goes before the ones that can join its net",
+		file: "src/route.ts",
+		from: "(goesFirst(bw, bf ? bw.joinFrom : bw.joinTo) - goesFirst(aw, af ? aw.joinFrom : aw.joinTo) ||",
+		to: "(",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net without a route is drawn again with its arrowheads first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net with a diamond and an arrowhead has a third try, with both first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1, 2])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net is drawn again in the order of its parts before every marker goes first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [1, 3])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the first try puts only the open markers first",
+		file: "src/route.ts",
+		from: "for (const first of [1, 2, 3])",
+		to: "for (const first of [3, 2])",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net that has a route keeps its order, arrowheads or not",
+		file: "src/route.ts",
+		from: "unit.first !== 1 && !join",
+		to: "!join",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "only a wire that cannot join its net goes first on a later try",
+		file: "src/route.ts",
+		from: "unit.first !== 1 && !join",
+		to: "unit.first !== 1",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a wire with an open marker goes first",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
+		to: "+(w.from.far || w.to.far ? false : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a net without a route with its open markers first is drawn again without that",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
+		to: "+(w.from.far || w.to.far ? true : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the open markers go first again on the third try",
+		file: "src/route.ts",
+		from: "+(w.from.far || w.to.far ? unit.first !== 2 : ",
+		to: "+(w.from.far || w.to.far ? unit.first === 1 : ",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a marked end is found from the next cell of the index",
+		file: "src/route.ts",
+		from: "unit.far.add(t, inflate(spanOf(t.point, t.point), 12_000))",
+		to: "unit.far.add(t, spanOf(t.point, t.point))",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the other wires of a net leave a diamond room to be followed",
+		file: "src/route.ts",
+		from: "Infinity : 2 * BEND",
+		to: "Infinity : 0",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the other wires of a net turn close to a diamond where there is no other way",
+		file: "src/route.ts",
+		from: "Infinity : 2 * BEND",
+		to: "Infinity : Infinity",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the wire that carries a diamond never turns close to it",
+		file: "src/route.ts",
+		from: "t === wire.from || t === wire.to ? Infinity : 2 * BEND",
+		to: "2 * BEND",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "wires meet at a test point as they do at a junction",
+		file: "src/layout.ts",
+		from: "c.kind === 'junction' || c.kind === 'testpoint';",
+		to: "c.kind === 'junction';",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a junction's text sits beside its dot",

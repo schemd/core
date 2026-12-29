@@ -191,8 +191,10 @@ function violations(document: SchematicDocument, routes: readonly RoutedConnecti
 			/* A junction is where its net's wires meet, so its own net may pass straight through its dot. */
 			const meeting = component.kind === 'junction' && document.connections.some((c, j) => net[j] === net[i] && (c.from.componentId === component.id || c.to.componentId === component.id));
 			const own = meeting || component.id === connection.from.componentId || component.id === connection.to.componentId;
+			/* So is a test point, but its circle is wider: every run inside it is on a line through its centre. */
+			const point = component.kind === 'testpoint' && document.connections.some((c, j) => net[j] === net[i] && (c.from.componentId === component.id || c.to.componentId === component.id));
 			a.forEach((s, k) => {
-				if (enters(s, body) && !(own && (meeting || k === 0 || k === a.length - 1))) problems.push(`wire ${i} runs through ${component.id}`);
+				if (enters(s, body) && !(point ? onSegment(component, s) : own && (meeting || k === 0 || k === a.length - 1))) problems.push(`wire ${i} runs through ${component.id}`);
 			});
 			for (const port of enumerateComponentPorts(component)) {
 				if (wired.has(`${component.id}.${port.id}`)) continue;
@@ -278,4 +280,59 @@ describe.each([
 		expect(failures.slice(0, 10)).toEqual([]);
 		expect(compiled).toBeGreaterThan(dense ? 40 : 80);
 	});
+});
+
+/** The length of the first or last straight run of a trace, bridges included. */
+function endRun(trace: readonly Segment[], end: 'start' | 'end'): number {
+	const runs = trace.filter((s) => s[0] !== s[2] || s[1] !== s[3]);
+	const list = end === 'end' ? runs.reverse() : runs;
+	const turn = list.findIndex((s) => horizontal(s) !== horizontal(list[0]!));
+	return (turn < 0 ? list : list.slice(0, turn)).reduce((sum, s) => sum + Math.abs(s[0] - s[2]) + Math.abs(s[1] - s[3]), 0);
+}
+
+test('open markers at test points are entered from their back, in nets with loops and repeated connections', () => {
+	const failures: string[] = [];
+	let marked = 0;
+	for (let seed = 1; seed <= 600; seed += 1) {
+		const next = random(seed);
+		const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+		const at = () => `(${80 + Math.floor(next() * 32) * 20}, ${80 + Math.floor(next() * 22) * 20})`;
+		const lines: string[] = [];
+		const pins: string[] = [];
+		for (let index = 0; index < 1 + (seed % 3); index += 1) {
+			lines.push(`testpoint:T${index} at ${at()} #slate${pick(['', '', ' [labels=none]', ' [label-pos=left]', ' [label-pos=right]'])}`);
+			pins.push(`T${index}.node`, `T${index}.node`);
+		}
+		for (let index = 0; index < 2 + (seed % 4); index += 1) {
+			lines.push(`resistor:R${index} at ${at()} #amber [orientation=${pick(['right', 'down', 'left', 'up'])}]`);
+			pins.push(`R${index}.${pick(['in', 'out'])}`);
+		}
+		const pairs: [string, string][] = [];
+		for (let index = 0; index < 2 + (seed % 6); index += 1) {
+			const again = pairs.length > 0 && next() < 0.25;
+			const [from, to]: [string, string] = again ? pick(pairs) : [pick(pins), pick(pins)];
+			if (from !== to) pairs.push(next() < 0.5 ? [from, to] : [to, from]);
+		}
+		const marker = (pin: string) => (pin.startsWith('T') && next() < 0.35 ? pick(['diamond', 'triangle']) : 'none');
+		for (const [from, to] of pairs) lines.push(`${from} -> ${to} #blue [ortho marker-start=${marker(from)} marker-end=${marker(to)}]`);
+		const bounds = { width: 800, height: 600 };
+		let document: SchematicDocument;
+		try {
+			document = compileSchematic(lines.join('\n'), { bounds, title: 'loops', mode: 'full' }).document;
+		} catch (error) {
+			if (!(error instanceof SchematicSyntaxError)) failures.push(`#${seed} crashed: ${String(error)}`);
+			continue;
+		}
+		const routes = routeConnections(document.connections, new Map(document.components.map((c) => [c.id, c])), bounds);
+		for (const problem of violations(document, routes)) failures.push(`#${seed} ${problem}`);
+		document.connections.forEach((connection, index) => {
+			for (const end of ['start', 'end'] as const) {
+				if ((end === 'start' ? connection.markerStart : connection.markerEnd) === 'none') continue;
+				marked += 1;
+				if (endRun(segments(routes[index]!.d)!, end) <= 12) failures.push(`#${seed} wire ${index} turns at the ${end} within its marker: ${routes[index]!.d}`);
+			}
+		});
+	}
+	expect(failures).toEqual([]);
+	expect(marked).toBeGreaterThan(400);
 });

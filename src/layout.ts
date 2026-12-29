@@ -437,6 +437,9 @@ function orthogonalPathData(
 	return { d, extrema };
 }
 
+/** Whether wires meet `c` at its centre, from any side: its one port is there, and has no lead. */
+const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
+
 export function routeSchematicConnections(
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
@@ -471,7 +474,14 @@ export function routeSchematicConnections(
 		const c = list[i]!;
 		owners.set(c.id, i);
 		const body = preBodies?.[i] ?? bodyRect(c, 0);
-		obstacles.push({ owner: i, kind: c.kind === 'junction' ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
+		obstacles.push({ owner: i, kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
+		/* The net of a test point enters its circle along the lines through its centre alone. */
+		if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {
+			const centre = { x: toMilli(c.x), y: toMilli(c.y) };
+			for (const x of [body.minX, body.maxX]) {
+				for (const y of [body.minY, body.maxY]) obstacles.push({ owner: i, kind: 'body', rect: spanOf(centre, { x, y }) });
+			}
+		}
 		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
 		for (const rect of labelRects(c, defaultLabels)) {
 			if (hasNonOrtho) occupied.add({ owner: c.id, rect }, rect);
@@ -591,15 +601,15 @@ export function routeSchematicConnections(
 	const groups = unions(connections.length);
 	const termOwner = new Map<string, number>();
 	let labelsIndexed = hasNonOrtho;
-	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal }>();
-	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal } => {
+	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }>();
+	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
 		const hit = termCache.get(key);
 		if (hit !== undefined) return hit;
 		const placed = endpoint(cid, port);
 		const comp = components.get(cid)!;
 		const owner = owners.get(cid) ?? -1;
-		if (comp.kind === 'junction') {
-			const res = { placed, term: { owner, point: placed.point, escape: placed.point } };
+		if (isMeetingPoint(comp)) {
+			const res = { placed, comp, term: { owner, point: placed.point, escape: placed.point } };
 			termCache.set(key, res);
 			return res;
 		}
@@ -632,13 +642,13 @@ export function routeSchematicConnections(
 				esc = orig;
 			}
 		}
-		const res = { placed, term: { owner, point: placed.point, escape: esc } };
+		const res = { placed, comp, term: { owner, point: placed.point, escape: esc } };
 		termCache.set(key, res);
 		return res;
 	};
 
 	const stubs: { index: number; owner: string; name: string; a: IPoint; b: IPoint; rect: IRect }[] = [];
-	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal }; to: { placed: PlacedPort; term: RouterTerminal } }[] = new Array(orthogonal.length);
+	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }; to: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } }[] = new Array(orthogonal.length);
 	const pushStub = (index: number, owner: string, name: string, tm: RouterTerminal) =>
 		stubs.push({ index, owner, name, a: tm.point, b: tm.escape, rect: spanOf(tm.point, tm.escape) });
 	for (let p = 0; p < orthogonal.length; p += 1) {
@@ -708,19 +718,21 @@ export function routeSchematicConnections(
 		}
 	}
 
+	/* A triangle and a diamond are as long as the run inside the circle of a test point, so their wire turns further out. */
+	const ended = ({ term, comp }: { term: RouterTerminal; comp: SchematicComponent }, marker: string): RouterTerminal => ({ ...term, far: comp.kind === 'testpoint' && (marker === 'triangle' || marker === 'diamond') });
 	const wires: RouterWire[] = orthogonal.map((i, pos) => {
 		const c = connections[i]!;
 		const sig = c.relation === 'signal';
 		const ends = wireEnds[pos]!;
 		return {
-			from: ends.from.term,
-			to: ends.to.term,
+			from: ended(ends.from, c.markerStart),
+			to: ended(ends.to, c.markerEnd),
 			net: identity[i]!,
 			group: sig ? groups.find(i) : -1,
 			joinFrom: sig && c.markerStart === 'none',
 			joinTo: sig && c.markerEnd === 'none',
-			meetFrom: components.get(c.from.componentId)!.kind === 'junction',
-			meetTo: components.get(c.to.componentId)!.kind === 'junction',
+			meetFrom: isMeetingPoint(ends.from.comp),
+			meetTo: isMeetingPoint(ends.to.comp),
 			label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))
 		};
 	});
