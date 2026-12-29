@@ -349,6 +349,8 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 			...(trunk ? { trunk } : {})
 		});
 	}
+	/* Full-mode SVGs paint looped wires by color, so restore source order before emitting DSL (trunks depend on it). */
+	connections.sort((a, b) => a.line - b.line);
 
 	const annotations: RecoveredAnnotation[] = [];
 	for (const match of svg.matchAll(ANNO_GROUP)) {

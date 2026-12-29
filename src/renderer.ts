@@ -1,4 +1,4 @@
-import { cmpText, epKey, fmt, rotate, unions } from './geom.js';
+import { epKey, fmt, rotate } from './geom.js';
 import {
 	componentTextLayout,
 	connectionLabelPoint,
@@ -6,6 +6,7 @@ import {
 	isDigitalComponent,
 	isQuantumSpecial,
 	isUmlComponent,
+	paintOrder,
 	PORT_HOTSPOT_RADIUS,
 	validateSchematicGeometry,
 	type RoutedConnection
@@ -162,22 +163,6 @@ const wireLabel = (c: SchematicConnection, route: RoutedConnection): string => {
 
 const glowUse = (id: string, glowId: string): string =>
 	`<use class="schematic-glow-layer" href="#${id}" filter="url(#${glowId})" aria-hidden="true" pointer-events="none" />`;
-
-/**
- * The order in which the connections are painted. One that closes a loop, as a connection written twice does, lies on wire that is
- * drawn already, so there the color decides which is on top. Everywhere else the order of the source stays.
- */
-function paintOrder(connections: readonly SchematicConnection[]): number[] {
-	const nets = unions(connections.length);
-	const pins = new Map<string, number>();
-	const order = connections.map((c, i) => {
-		nets.tie(pins, epKey(c.from), i);
-		nets.tie(pins, epKey(c.to), i);
-		return i;
-	});
-	/* Without a loop, a net has one connection fewer than pins. */
-	return order.filter((i) => nets.find(i) === i).length + order.length > pins.size ? order.sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value)) : order;
-}
 
 /** The dots of a wire: at its end without a marker, and where it joins its net. */
 const wireDots = (c: SchematicConnection, { points, junction, joins = [] }: RoutedConnection, dot: (p: SchematicPoint, joined: boolean) => string): string =>

@@ -975,6 +975,32 @@ describe('wires between the same two pins', () => {
 		expect(new Set(all[0])).toHaveProperty('size', 3);
 		for (const drawn of all) expect(drawn).toEqual(all[0]);
 	});
+
+	test.each(['full', 'embedded-css', 'default'] as const)('a crossing junction inherits the top painted wire color in every line order (%s mode)', (mode) => {
+		const crossParts = [
+			'resistor:A at (100, 250) #amber',
+			'resistor:B at (600, 250) #amber',
+			'resistor:C at (350, 90) #amber [orientation=down]',
+			'resistor:D at (350, 450) #amber [orientation=down]'
+		];
+		for (const [vColor, expected] of [['amber', 'emerald'], ['slate', 'slate']] as const) {
+			const wires = [
+				`C.out -> D.in #${vColor} [ortho net=N]`,
+				'A.out -> B.in #blue [ortho net=N]',
+				'A.out -> B.in #emerald [ortho net=N]'
+			];
+			for (const order of orders(wires)) {
+				const { svg } = compileSchematic([...crossParts, ...order].join('\n'), { bounds: { width: 700, height: 600 }, title: 'cross', mode });
+				if (mode === 'full') {
+					const dots = [...svg.matchAll(/schematic-token--(\w+) schematic-node-fill schematic-junction"[^>]*cx="350" cy="250"/g)].map((m) => m[1]);
+					expect(dots).toEqual([expected]);
+				} else {
+					const dots = [...svg.matchAll(/schematic-token--(\w+) schematic-node-fill"[^>]*d="[^"]*M 347 250 a 3 3/g)].map((m) => m[1]);
+					expect(dots).toEqual([expected]);
+				}
+			}
+		}
+	});
 });
 
 describe('test points', () => {

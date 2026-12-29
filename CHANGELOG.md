@@ -47,8 +47,9 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   be refused now, because the text is on that side. The message gives the position
   that fits.
 - Raise the compiler budget from 50.75 to 51 KiB gzip (44.5 to 44.75 KiB
-  brotli-11) and the package budget from 54.5 to 54.75 KiB gzip for the wires of
-  a test point. The package budget stays at 47.75 KiB brotli-11.
+  brotli-11) and the package budget from 54.5 to 54.75 KiB gzip (47.75 to 48 KiB
+  brotli-11) for the wires of a test point and deterministic paint and junction
+  ordering.
 
 ## [1.10.1] - 2026-12-27
 

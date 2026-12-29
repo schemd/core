@@ -193,10 +193,11 @@ const BUDGETS = [
 		   annotations (#38) plus `ANNOTATION_QUANTITIES`, `ANNOTATION_SIDES`,
 		   `ANNOTATION_STYLES`, `ANNOTATION_POSITIONS`, and `MAX_SCHEMATIC_ANNOTATIONS`
 		   exported from the package entry, and obstacle-aware placement. */
-		/* 54.75 KiB for the wires of a test point above (55,569 B to 55,921 B gzip
-		   against 1.10.1). Brotli-11 stays: 48,660 B to 48,888 B. */
+		/* 54.75 KiB gzip and 48 KiB brotli-11 for the wires of a test point and
+		   deterministic paint/junction order (55,569 B to 55,973 B gzip and
+		   48,660 B to 48,996 B brotli-11 against 1.10.1). */
 		maxGzipBytes: 54.75 * 1024,
-		maxBrotliBytes: 47.75 * 1024
+		maxBrotliBytes: 48 * 1024
 	},
 	{
 		label: 'Schema entry (@schemd/core/schema)',

@@ -653,8 +653,8 @@ const mutants = [
 	{
 		name: "a same-net crossing is marked with a dot",
 		file: "src/layout.ts",
-		from: "if (seenJoins.has(key)) continue;",
-		to: "if (true) continue;",
+		from: "for (const [owner, pt] of seenJoins.values()) append(joins, owner, pt);",
+		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
@@ -995,17 +995,38 @@ const mutants = [
 	},
 	{
 		name: "the color decides which connection of a loop is on top",
-		file: "src/renderer.ts",
+		file: "src/layout.ts",
 		from: ".length + order.length > pins.size ?",
 		to: ".length < 0 ?",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "connections without a loop keep the order of their lines",
-		file: "src/renderer.ts",
+		file: "src/layout.ts",
 		from: ".length + order.length > pins.size ?",
 		to: ".length > 0 ?",
 		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "crossing junctions inherit the top painted wire's color",
+		file: "src/layout.ts",
+		from: "if (prev === undefined || rank[owner]! > rank[prev[0]]!) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);",
+		to: "if (prev === undefined) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "crossing junction ownership compares paint rank, not source index",
+		file: "src/layout.ts",
+		from: "const owner = rank[i]! > rank[run.index]! ? i : run.index;",
+		to: "const owner = i > run.index ? i : run.index;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "SVG recovery restores wire declaration order by data-source-line",
+		file: "src/decompile.ts",
+		from: "\tconnections.sort((a, b) => a.line - b.line);\n",
+		to: "",
+		tests: ["tests/decompile.test.ts"]
 	},
 	{
 		name: "the text of a test point is measured before its sheet is accepted",

@@ -1,6 +1,7 @@
 import {
 	append,
 	bsearch,
+	cmpText,
 	contains,
 	emptyRect,
 	epKey,
@@ -439,6 +440,22 @@ function orthogonalPathData(
 /** Whether wires meet `c` at its centre, from any side: its one port is there, and has no lead. */
 const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
 
+/**
+ * The order in which the connections are painted. One that closes a loop, as a connection written twice does, lies on wire that is
+ * drawn already, so there the color decides which is on top. Everywhere else the order of the source stays.
+ */
+export function paintOrder(connections: readonly SchematicConnection[]): number[] {
+	const nets = unions(connections.length);
+	const pins = new Map<string, number>();
+	const order = connections.map((c, i) => {
+		nets.tie(pins, epKey(c.from), i);
+		nets.tie(pins, epKey(c.to), i);
+		return i;
+	});
+	/* Without a loop, a net has one connection fewer than pins. */
+	return order.filter((i) => nets.find(i) === i).length + order.length > pins.size ? order.sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value)) : order;
+}
+
 export function routeSchematicConnections(
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
@@ -797,10 +814,14 @@ export function routeSchematicConnections(
 	}
 
 	const joins = new Map<number, IPoint[]>();
-	const seenJoins = new Set<string>();
 	const allCrossings = new Map<number, Map<number, number[]>>();
 	let crossingCount = 0;
 	if (verticals.length > 0 && horizontals.length > 0) {
+		const rank: number[] = [];
+		paintOrder(connections).forEach((w, at) => {
+			rank[w] = at;
+		});
+		const seenJoins = new Map<string, [number, IPoint]>();
 		horizontals.sort((l, r) => l.y - r.y || l.index - r.index);
 		for (const i of orthogonal) {
 			const route = points[i]!;
@@ -821,9 +842,9 @@ export function routeSchematicConnections(
 					if (run.index === i) continue;
 					if (identity[run.index] === myNet) {
 						const key = `${a.x},${run.y}`;
-						if (seenJoins.has(key)) continue;
-						seenJoins.add(key);
-						append(joins, i > run.index ? i : run.index, { x: a.x, y: run.y });
+						const owner = rank[i]! > rank[run.index]! ? i : run.index;
+						const prev = seenJoins.get(key);
+						if (prev === undefined || rank[owner]! > rank[prev[0]]!) seenJoins.set(key, [owner, { x: a.x, y: run.y }]);
 						continue;
 					}
 					if (run.y === lastY) continue;
@@ -841,6 +862,7 @@ export function routeSchematicConnections(
 				}
 			}
 		}
+		for (const [owner, pt] of seenJoins.values()) append(joins, owner, pt);
 	}
 
 	const radius = SCHEMATIC_BRIDGE_RADIUS * 1000;
