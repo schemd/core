@@ -10,6 +10,7 @@
  * the assertion here is deliberately the inverse of what shipped.
  */
 import { describe, expect, test } from 'vitest';
+import { checkLabelOverlaps } from '../src/diagnostics.js';
 
 import {
 	canonicalPortName,
@@ -1381,6 +1382,22 @@ C1.in1 -> C2.target #blue [ortho]`,
 		expect(left).toBe(STRAIGHT.left);
 		expect(right).toMatch(/^M 340 220 .* H 478$/);
 		expect(above).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+	});
+
+	test.each([
+		[420, 140, 420, 380], [420, 141, 420, 380], [420, 150, 420, 380], [420, 154, 420, 380],
+		[420, 80, 420, 270], [294, 185, 550, 185], [120, 185, 414, 185]
+	])('a lead turns before test-point text from (%i,%i) to (%i,%i)', (x, y, u, v) => {
+		const turn = x === u ? 'orientation=down ' : '';
+		const parts = [
+			`testpoint:X ${turn ? '"OUTPUT VOLTAGE" ' : ''}at (340,220) #slate`,
+			`resistor:A at (${x},${y}) #amber [${turn}labels=none]`,
+			`resistor:B at (${u},${v}) #amber [${turn}labels=none]`
+		];
+		for (const wire of ['A.out -> B.in', 'B.in -> A.out']) {
+			const result = draw([...parts, wire + ' #amber [ortho]']);
+			expect(checkLabelOverlaps(result.document)).toEqual([]);
+		}
 	});
 
 	test('another net keeps clear of the circle of a test point', () => {

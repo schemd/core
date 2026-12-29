@@ -763,6 +763,13 @@ const mutants = [
 		tests: ["tests/placement.test.ts"]
 	},
 	{
+		name: "a lead stops before the text beside a test point",
+		file: "src/layout.ts",
+		from: "testPointLabels.add(rect, rect);",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
 		name: "a junction has no lead: its wires leave the node itself",
 		file: "src/layout.ts",
 		from: "\t\tif (isMeetingPoint(comp)) {\n\t\t\tconst res = { placed, comp, term: { owner, point: placed.point, escape: placed.point } };\n\t\t\ttermCache.set(key, res);\n\t\t\treturn res;\n\t\t}\n",
