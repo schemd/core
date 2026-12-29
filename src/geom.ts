@@ -102,6 +102,9 @@ export function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 }
 
 /** @internal */
+export const cmpText = (a: string, b: string): number => +(a > b) - +(a < b);
+
+/** @internal */
 export function unions(count: number): { find(index: number): number; tie(map: Map<string, number>, key: string, index: number): void } {
 	const parent = new Int32Array(count);
 	for (let i = 0; i < count; i += 1) parent[i] = i;

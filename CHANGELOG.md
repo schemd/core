@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
-## [1.11.0] - Unreleased
+## [1.11.0] - 2026-12-28
 
 ### Fixed
 
@@ -23,18 +23,26 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   label, the first line got the whole path and the next one only the branch to
   it. Connectors between the same sides of two UML boxes exchanged their lanes in
   the same way. Their appearance now decides, so every order gives one drawing.
+  In a document where connections close a loop, the color also decides which wire
+  is on top. All other documents keep the order of their lines.
+- **The position in a message is one that fits.** For a part outside the bounds or
+  on top of another one, it was rounded to the nearest unit, so the part could
+  still be refused there, with "extends 0 past". It is now rounded to the side
+  where the part fits.
 
 ### Changed
 
 - **The name and the value of a test point stand at its upper right**, where a
   junction has them. They were above and below the circle, so a wire from there
-  had to go around them. `label-pos=top` puts them above again, on two rows.
+  had to go around them. `label-pos=top` puts them above again, on two rows. A
+  part placed beside a test point keeps its gap from this text, so it can stand
+  further away than before.
 - **Drawings with a wired test point can change.** Some documents that failed now
   compile, and a few crowded ones have no route any more. Four wires can meet
   there, and a fifth joins its net beside the test point. Five with an arrowhead
   there are refused, as at a junction. Other drawings can change only where a net
-  with an arrowhead had no route at the first try, or where two wires join the
-  same pins.
+  with an arrowhead had no route at the first try, or where connections close a
+  loop.
 - A document whose test point has a long name near the right edge of the sheet can
   be refused now, because the text is on that side. The message gives the position
   that fits.

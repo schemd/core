@@ -187,6 +187,9 @@ export interface ResolvedComponentText {
 	readonly a?: 'start' | 'end';
 }
 
+/** Whether the text of `c` stands at its upper right. Relative placement measures that of a junction above and below it, as it always has. */
+const textBeside = (c: SchematicComponent, centred: boolean): boolean => c.kind === 'testpoint' || (!centred && c.kind === 'junction');
+
 export function componentTextLayout(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false, measure = true): ResolvedComponentText {
 	const mode = c.labels ?? defaultLabels;
 	const id = mode === 'both' || mode === 'id';
@@ -197,7 +200,7 @@ export function componentTextLayout(c: SchematicComponent, defaultLabels: Schema
 	const [hwM, hhM] = halfExtents(c);
 	const hh = fromMilli(hhM);
 	if (pos === 'auto') {
-		return !centred && isMeetingPoint(c)
+		return textBeside(c, centred)
 			? { id, lb, x: 10, dy: -27, ly: -10, iw, lw, a: 'start' }
 			: { id, lb, x: 0, dy: -hh - 10, ly: hh + 19, iw, lw };
 	}
@@ -219,7 +222,6 @@ export function componentTextAnchors(component: SchematicComponent, centred = fa
 export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false): readonly SchematicRectangle[] {
 	if (UML.has(c.kind) || (c.labels ?? defaultLabels) === 'none') return [];
 	const t = componentTextLayout(c, defaultLabels, centred);
-	if (!t.id && !t.lb) return [];
 	const row = (w: number, base: number): IRect => {
 		const left = c.x + t.x - (t.a === 'start' ? 0 : t.a === 'end' ? w : w / 2);
 		return {
@@ -229,10 +231,7 @@ export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelM
 			maxY: toMilli(c.y + base + TEXT_DESCENT_GUTTER)
 		};
 	};
-	const out: IRect[] = [];
-	if (t.id) out.push(row(t.iw, t.dy));
-	if (t.lb) out.push(row(t.lw, t.ly));
-	return out;
+	return [...(t.id ? [row(t.iw, t.dy)] : []), ...(t.lb ? [row(t.lw, t.ly)] : [])];
 }
 
 function includeRect(box: SchematicRectangle, r: IRect): void {
@@ -244,7 +243,7 @@ export function componentExtent(c: SchematicComponent, centred = false, defaultL
 	const bot = box.maxY;
 	if (!UML.has(c.kind)) {
 		for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);
-		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || !isMeetingPoint(c))) {
+		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && !textBeside(c, centred)) {
 			box.maxY = Math.max(box.maxY, bot + toMilli(19 + TEXT_DESCENT_GUTTER));
 		}
 	}
@@ -933,25 +932,28 @@ function overlapAllowed(l: { component: SchematicComponent; rect: IRect }, r: { 
 	return (l.component.kind === 'lifeline' && PINNED.has(r.component.kind)) || (r.component.kind === 'lifeline' && PINNED.has(l.component.kind));
 }
 
+/** Whole units, away from the limit, so that the position in a message is one that fits. */
+const wholeUnits = (v: number, up: boolean): number => Math.floor((up ? v + 999 : v) / 1000);
+
 function separationAdvice(m: IRect, f: IRect, origin: SchematicComponent): string {
 	const ox = (m.minX + m.maxX - f.minX - f.maxX) / 2;
 	const oy = (m.minY + m.maxY - f.minY - f.maxY) / 2;
 	const h = Math.abs(ox) >= Math.abs(oy);
 	const shift = h ? (ox >= 0 ? f.maxX - m.minX : f.minX - m.maxX) : oy >= 0 ? f.maxY - m.minY : f.minY - m.maxY;
 	const ov = h ? Math.min(m.maxX, f.maxX) - Math.max(m.minX, f.minX) : Math.min(m.maxY, f.maxY) - Math.max(m.minY, f.minY);
-	const amt = roundDiv(ov, 1000);
-	const target = roundDiv(toMilli(h ? origin.x : origin.y) + shift, 1000);
+	const amt = wholeUnits(ov, true);
+	const target = wholeUnits(toMilli(h ? origin.x : origin.y) + shift, shift > 0);
 	return `by ${amt} unit${amt === 1 ? '' : 's'} ${h ? 'horizontally' : 'vertically'}; move ${origin.id} to ${h ? 'x' : 'y'} ${shift > 0 ? '>=' : '<='} ${target}`;
 }
 
 export const SCHEMATIC_SHEET_MARGIN = 24;
 
 const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number, defaultLabels: SchematicLabelMode): boolean => {
-	if (isMeetingPoint(c) && (c.labels ?? defaultLabels) === 'none') {
-		return r.minX >= x0 && r.maxX <= x1 && r.minY >= y0 && r.maxY <= y1;
-	}
-	const maxText = Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
-	return !isMeetingPoint(c) && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
+	const meets = isMeetingPoint(c);
+	const bare = meets && (c.labels ?? defaultLabels) === 'none';
+	const x = bare ? 0 : Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
+	const y = bare ? 0 : 30_000;
+	return (bare || (!meets && c.kind !== 'ic' && c.labelPos === undefined)) && r.minX >= x0 + x && r.maxX <= x1 - x && r.minY >= y0 + y && r.maxY <= y1 - y;
 };
 
 /** Coordinates and extents are in thousandths of a sheet unit. */
@@ -1162,8 +1164,7 @@ function measureSheet(
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
 		if (insideBox(c, rects[i]!, box.minX, box.minY, box.maxX, box.maxY, defaultLabels)) continue;
-		const ext = componentExtent(c, false, defaultLabels);
-		includeRect(box, ext);
+		includeRect(box, componentExtent(c, false, defaultLabels));
 	}
 	for (let i = 0; i < routes.length; i += 1) {
 		const route = routes[i]!;
@@ -1256,17 +1257,14 @@ export function validateSchematicGeometry(
 		if (insideBox(c, rects[i]!, 0, 0, width, height, defaultLabels)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
 		if (ext.minX >= 0 && ext.minY >= 0 && ext.maxX <= width && ext.maxY <= height) continue;
-		const x = toMilli(c.x);
-		const y = toMilli(c.y);
-		const u = (v: number) => roundDiv(v, 1000);
 		const ov: string[] = [];
-		const add = (delta: number, desc: string, axis: string, pos: number, low: boolean) => {
-			if (delta > 0) ov.push(`extends ${u(delta)} ${desc}; move ${c.id} to ${axis} ${low ? '>=' : '<='} ${u(pos + (low ? delta : -delta))}`);
+		const add = (delta: number, desc: string, axis: 'x' | 'y', low: boolean) => {
+			if (delta > 0) ov.push(`extends ${wholeUnits(delta, true)} ${desc}; move ${c.id} to ${axis} ${low ? '>=' : '<='} ${wholeUnits(toMilli(c[axis]) + (low ? delta : -delta), low)}`);
 		};
-		add(-ext.minX, 'left of x=0', 'x', x, true);
-		add(ext.maxX - width, `past x=${bounds.width}`, 'x', x, false);
-		add(-ext.minY, 'above y=0', 'y', y, true);
-		add(ext.maxY - height, `past y=${bounds.height}`, 'y', y, false);
+		add(-ext.minX, 'left of x=0', 'x', true);
+		add(ext.maxX - width, `past x=${bounds.width}`, 'x', false);
+		add(-ext.minY, 'above y=0', 'y', true);
+		add(ext.maxY - height, `past y=${bounds.height}`, 'y', false);
 		fail(
 			`${c.id} geometry exceeds the declared ${bounds.width}x${bounds.height} bounds: ${ov.join(', and ')}. Widen the fence bounds if the diagram needs the room.`,
 			c.line,

@@ -660,14 +660,14 @@ const mutants = [
 	{
 		name: "the renderer draws every same-net dot, not only the junction",
 		file: "src/renderer.ts",
-		from: "\tif (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p, ' schematic-junction');",
-		to: "",
+		from: " + joins.map((p) => dot(p, true)).join('');",
+		to: ";",
 		tests: ["tests/renderer.test.ts","tests/regressions.test.ts"]
 	},
 	{
-		name: "batched output dots every same-net crossing too",
+		name: "the renderer draws the dot where a wire joins its net",
 		file: "src/renderer.ts",
-		from: "\t\tif (routed.joins !== undefined) for (const p of routed.joins) b.endpoints.push(dotD(p));",
+		from: " + (junction ? dot(junction, true) : '')",
 		to: "",
 		tests: ["tests/renderer.test.ts","tests/regressions.test.ts"]
 	},
@@ -954,22 +954,64 @@ const mutants = [
 	{
 		name: "a junction's text sits beside its dot",
 		file: "src/layout.ts",
-		from: "\t\treturn !centred && isMeetingPoint(c)",
-		to: "\t\treturn !centred && false",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "c.kind === 'testpoint';",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
 	},
 	{
 		name: "the text of a test point sits beside its circle",
 		file: "src/layout.ts",
-		from: "\t\treturn !centred && isMeetingPoint(c)",
-		to: "\t\treturn !centred && c.kind === 'junction'",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "!centred && c.kind === 'junction';",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a part beside a test point is placed clear of its text",
+		file: "src/layout.ts",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "!centred && isMeetingPoint(c);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a part beside a junction stays where it was",
+		file: "src/layout.ts",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "isMeetingPoint(c);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a lower limit in a message is rounded up",
+		file: "src/layout.ts",
+		from: "(up ? v + 999 : v) / 1000",
+		to: "v / 1000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "an upper limit in a message is rounded down",
+		file: "src/layout.ts",
+		from: "(up ? v + 999 : v) / 1000",
+		to: "(v + 999) / 1000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the color decides which connection of a loop is on top",
+		file: "src/renderer.ts",
+		from: ".length + order.length > pins.size ?",
+		to: ".length < 0 ?",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "connections without a loop keep the order of their lines",
+		file: "src/renderer.ts",
+		from: ".length + order.length > pins.size ?",
+		to: ".length > 0 ?",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "the text of a test point is measured before its sheet is accepted",
 		file: "src/layout.ts",
-		from: "return !isMeetingPoint(c) && c.kind !== 'ic'",
-		to: "return c.kind !== 'junction' && c.kind !== 'ic'",
+		from: "(!meets && c.kind !== 'ic'",
+		to: "(c.kind !== 'junction' && c.kind !== 'ic'",
 		tests: ["tests/regressions.test.ts"]
 	},
 	{
@@ -1297,8 +1339,8 @@ const mutants = [
 	{
 		name: "wires need not keep clear of a label row that is not drawn",
 		file: "src/layout.ts",
-		from: "\tif (t.lb) out.push(row(t.lw, t.ly));",
-		to: "\tout.push(row(t.lw, t.ly));",
+		from: "...(t.lb ? [row(t.lw, t.ly)] : [])",
+		to: "row(t.lw, t.ly)",
 		tests: ["tests/labels.test.ts"]
 	},
 	{

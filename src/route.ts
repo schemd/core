@@ -1,4 +1,4 @@
-import { append, axisSegmentEntersRect, bsearch, emptyRect, growRect, inflate, lowerBound, segmentContact, spanOf, type IPoint, type IRect } from './geom.js';
+import { append, axisSegmentEntersRect, bsearch, cmpText, emptyRect, growRect, inflate, lowerBound, segmentContact, spanOf, type IPoint, type IRect } from './geom.js';
 
 export const PITCH = 12_000;
 const BEND = 100_000;
@@ -165,8 +165,6 @@ interface Unit {
 	/** Which of its wires go first: 1 those with a marker 12 units long, 2 the others that cannot join the net, 3 both. */
 	first?: number;
 }
-
-const cmpText = (a: string, b: string): number => +(a > b) - +(a < b);
 
 const findX = (pts: readonly IPoint[], lo: number): number => bsearch(pts.length, (m) => pts[m]!.x <= lo);
 

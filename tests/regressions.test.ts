@@ -14,6 +14,7 @@ import { describe, expect, test } from 'vitest';
 import {
 	canonicalPortName,
 	compileSchematic,
+	componentRectangle,
 	componentTextAnchors,
 	connectionLabelPoint,
 	inspectSchematic,
@@ -943,6 +944,31 @@ describe('wires between the same two pins', () => {
 		for (const drawn of all) expect(drawn).toEqual(all[0]);
 	});
 
+	/** The colors of the traces, from the lowest to the one on top. */
+	const painted = (parts: readonly string[], wires: readonly string[], mode: 'full' | 'embedded-css' | 'default') =>
+		[...compileSchematic([...parts, ...wires].join('\n'), { bounds: { width: 700, height: 600 }, title: 'order', mode }).svg.matchAll(/schematic-token--(\w+) schematic-trace/g)].map((match) => match[1]!);
+
+	test.each(['full', 'embedded-css', 'default'] as const)('the same color is on top whichever line comes first, in %s mode', (mode) => {
+		const repeated = ['A.out -> X.node #blue [ortho]', 'A.out -> B.out #blue [ortho]', 'A.out -> X.node #emerald [ortho]'];
+		const loop = ['A.out -> X.node #emerald [ortho]', 'X.node -> B.out #blue [ortho]', 'B.out -> A.out #cyan [ortho]'];
+		const straight = ['A.out -> X.node #emerald [line]', 'A.out -> X.node #blue [line]'];
+		const parts = ['testpoint:X at (260, 300) #slate [labels=none]', ...AROUND];
+		for (const [wires, colors] of [[repeated, ['blue', 'emerald']], [loop, ['blue', 'cyan', 'emerald']], [straight, ['blue', 'emerald']]] as const) {
+			for (const order of orders(wires)) expect(painted(parts, order, mode).filter((color, i, all) => color !== all[i - 1])).toEqual(colors);
+		}
+	});
+
+	test('connections without a loop are painted in the order of their lines, and every connection keeps its line', () => {
+		const parts = ['testpoint:X at (260, 300) #slate [labels=none]', ...AROUND];
+		const tree = ['A.out -> X.node #emerald [ortho]', 'B.out -> X.node #blue [ortho]'];
+		expect(painted(parts, tree, 'full')).toEqual(['emerald', 'blue']);
+		expect(painted(parts, [...tree].reverse(), 'default')).toEqual(['blue', 'emerald']);
+		const { svg } = compileSchematic([...parts, ...tree, 'A.out -> X.node #amber [ortho]'].join('\n'), { bounds: { width: 700, height: 600 }, title: 'order', mode: 'full', idPrefix: 'p' });
+		expect([...svg.matchAll(/data-source-line="(\d+)"[^>]*>(?:<path[^>]*carrier[^>]*>)?<path id="(p-wire-\d+)-vector" class="schematic-token schematic-token--(\w+) schematic-trace/g)].map((match) => match.slice(1))).toEqual([
+			['6', 'p-wire-2', 'amber'], ['5', 'p-wire-1', 'blue'], ['4', 'p-wire-0', 'emerald']
+		]);
+	});
+
 	test('two kinds of connector between the same sides keep their lanes whichever line comes first', () => {
 		const parts = ['class:C "C" at (160, 300) #slate', 'class:D "D" at (460, 120) #slate'];
 		const all = orders(['C.right -> D.left #blue [ortho composition]', 'C.right -> D.left #blue [ortho association]', 'C.right -> D.left #blue [ortho dependency]']).map((wires) => seen(parts, wires));
@@ -1286,6 +1312,38 @@ C1.in1 -> C2.target #blue [ortho]`,
 		expect(at(310)).toThrow(/exceeds the declared 400x120 bounds/);
 		expect(at(260)).not.toThrow();
 		expect(at(386, ' [labels=none]')).not.toThrow();
+	});
+
+	test('a part placed beside a test point keeps the gap from its text, and one beside a junction stays where it was', () => {
+		const placed = (kind: string, relation: string) => parseSchematic(`${kind}:X "OUTPUT VOLTAGE" at (300, 300) #slate\nresistor:R ${relation} X by 20 #amber`, { bounds: { width: 700, height: 600 }, title: 'placed' }).components.map((part) => ({ x: part.x, box: componentRectangle(part) }));
+		const [point, right] = placed('testpoint', 'right-of');
+		expect(point!.box.maxX).toBeCloseTo(423.56);
+		expect(right!.box.minX).toBeCloseTo(point!.box.maxX + 20);
+		const [above, part] = placed('testpoint', 'above');
+		expect(part!.box.maxY).toBeCloseTo(above!.box.minY - 20);
+		expect(placed('junction', 'right-of')[1]!.x).toBeCloseTo(424.78);
+	});
+
+	test('the position in a message about the bounds is one that fits', () => {
+		const at = (x: number, y: number) => () => draw([`testpoint:TP1 at (${x}, ${y}) #slate`], { width: 700, height: 600 });
+		expect(at(670, 100)).toThrow(/extends 7 past x=700; move TP1 to x <= 663\./);
+		expect(at(664, 100)).toThrow(/extends 1 past x=700; move TP1 to x <= 663\./);
+		expect(at(663, 100)).not.toThrow();
+		expect(at(11.7, 100)).toThrow(/extends 1 left of x=0; move TP1 to x >= 12\./);
+		expect(at(12, 100)).not.toThrow();
+	});
+
+	test.each([[230, 200], [170, 200], [200, 210], [200, 190]])('the position in the message about an overlap at (%s, %s) is one that fits', (x, y) => {
+		const parts = { R1: { x: 200.4, y: 200.4 }, R2: { x, y } };
+		const compile = () => draw(Object.entries(parts).map(([id, at]) => `resistor:${id} at (${at.x}, ${at.y}) #amber`), { width: 700, height: 600 });
+		let advice: RegExpExecArray | null = null;
+		try {
+			compile();
+		} catch (error) {
+			advice = /move (R[12]) to ([xy]) [<>]= (\d+)/.exec((error as Error).message);
+		}
+		parts[advice![1] as 'R1' | 'R2'][advice![2] as 'x' | 'y'] = Number(advice![3]);
+		expect(compile).not.toThrow();
 	});
 
 	test('a wire from above goes round the text of a test point that is set there, and still ends at its centre', () => {
