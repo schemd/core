@@ -659,10 +659,10 @@ export function routeSchematicConnections(
 		const point = placed.point;
 		for (const r of testPointLabels.query(spanOf(point, esc))) {
 			if (!segmentEntersRect(point, esc, r)) continue;
-			if (point.x < r.minX) esc.x = r.minX;
-			else if (point.x > r.maxX) esc.x = r.maxX;
-			else if (point.y < r.minY) esc.y = r.minY;
-			else if (point.y > r.maxY) esc.y = r.maxY;
+			if (point.x <= r.minX) esc.x = r.minX;
+			else if (point.x >= r.maxX) esc.x = r.maxX;
+			else if (point.y <= r.minY) esc.y = r.minY;
+			else if (point.y >= r.maxY) esc.y = r.maxY;
 		}
 		const res = { placed, comp, term: { owner, point, escape: esc } };
 		termCache.set(key, res);
