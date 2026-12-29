@@ -10,10 +10,12 @@
  * the assertion here is deliberately the inverse of what shipped.
  */
 import { describe, expect, test } from 'vitest';
+import { checkLabelOverlaps } from '../src/diagnostics.js';
 
 import {
 	canonicalPortName,
 	compileSchematic,
+	componentRectangle,
 	componentTextAnchors,
 	connectionLabelPoint,
 	inspectSchematic,
@@ -915,6 +917,121 @@ C3.out -> C1.common #blue [ortho]`,
 	});
 });
 
+describe('wires between the same two pins', () => {
+	/** Every wire with its markers, its color and its text, in an order of their own. */
+	const seen = (parts: readonly string[], wires: readonly string[]) =>
+		compileSchematic([...parts, ...wires].join('\n'), { bounds: { width: 700, height: 600 }, title: 'order', mode: 'full' })
+			.svg.split('<g class="schematic-wire"').slice(1)
+			.map((wire) => [...wire.split('<g class="schematic-component"')[0]!.matchAll(/schematic-trace"[^>]*? d="[^"]*"[^>]*>|<text.*?<\/text>/g)].map((match) => match[0].replace(/#schematic-\w+-marker/g, '#marker')).join(''))
+			.sort();
+	const orders = (lines: readonly string[]): string[][] => (lines.length < 2 ? [[...lines]] : lines.flatMap((line) => orders(lines.filter((other) => other !== line)).map((rest) => [line, ...rest])));
+	const AROUND = ['resistor:A at (240, 440) #amber [orientation=down]', 'resistor:B at (240, 240) #amber [orientation=up]'];
+
+	test.each([
+		['the marker', 'marker-end=open-arrow', 'marker-end=none'], ['the kind of marker', 'marker-end=open-arrow', 'marker-end=diamond'], ['the text', 'label="1 V"', 'label="2 V"'], ['having a text', 'label="+5 V"', 'marker-end=none']
+	])('look the same whichever line comes first, when they differ in %s', (_, one, other) => {
+		/* The first line took the whole path, and the next one only the branch to it. */
+		for (const kind of ['testpoint', 'junction']) {
+			const parts = [`${kind}:X at (260, 300) #slate [labels=none]`, ...AROUND];
+			const all = orders(['A.out -> B.out #blue [ortho]', `A.out -> X.node #blue [ortho ${one}]`, `A.out -> X.node #blue [ortho ${other}]`]).map((wires) => seen(parts, wires));
+			expect(all[0]).toHaveLength(3);
+			for (const drawn of all) expect(drawn).toEqual(all[0]);
+		}
+	});
+
+	test('look the same whichever line comes first, when they differ in color', () => {
+		const parts = ['testpoint:X at (260, 300) #slate [labels=none]', ...AROUND];
+		const all = orders(['A.out -> X.node #blue [ortho]', 'A.out -> B.out #blue [ortho]', 'A.out -> X.node #rose [ortho]']).map((wires) => seen(parts, wires));
+		for (const drawn of all) expect(drawn).toEqual(all[0]);
+	});
+
+	/** The colors of the traces, from the lowest to the one on top. */
+	const painted = (parts: readonly string[], wires: readonly string[], mode: 'full' | 'embedded-css' | 'default') =>
+		[...compileSchematic([...parts, ...wires].join('\n'), { bounds: { width: 700, height: 600 }, title: 'order', mode }).svg.matchAll(/schematic-token--(\w+) schematic-trace/g)].map((match) => match[1]!);
+
+	test.each(['full', 'embedded-css', 'default'] as const)('the same color is on top whichever line comes first, in %s mode', (mode) => {
+		const repeated = ['A.out -> X.node #blue [ortho]', 'A.out -> B.out #blue [ortho]', 'A.out -> X.node #emerald [ortho]'];
+		const loop = ['A.out -> X.node #emerald [ortho]', 'X.node -> B.out #blue [ortho]', 'B.out -> A.out #cyan [ortho]'];
+		const straight = ['A.out -> X.node #emerald [line]', 'A.out -> X.node #blue [line]'];
+		const parts = ['testpoint:X at (260, 300) #slate [labels=none]', ...AROUND];
+		for (const [wires, colors] of [[repeated, ['blue', 'emerald']], [loop, ['blue', 'cyan', 'emerald']], [straight, ['blue', 'emerald']]] as const) {
+			for (const order of orders(wires)) expect(painted(parts, order, mode).filter((color, i, all) => color !== all[i - 1])).toEqual(colors);
+		}
+	});
+
+	test('connections without a loop are painted in the order of their lines, and every connection keeps its line', () => {
+		const parts = ['testpoint:X at (260, 300) #slate [labels=none]', ...AROUND];
+		const tree = ['A.out -> X.node #emerald [ortho]', 'B.out -> X.node #blue [ortho]'];
+		expect(painted(parts, tree, 'full')).toEqual(['emerald', 'blue']);
+		expect(painted(parts, [...tree].reverse(), 'default')).toEqual(['blue', 'emerald']);
+		const { svg } = compileSchematic([...parts, ...tree, 'A.out -> X.node #amber [ortho]'].join('\n'), { bounds: { width: 700, height: 600 }, title: 'order', mode: 'full', idPrefix: 'p' });
+		expect([...svg.matchAll(/data-source-line="(\d+)"[^>]*>(?:<path[^>]*carrier[^>]*>)?<path id="(p-wire-\d+)-vector" class="schematic-token schematic-token--(\w+) schematic-trace/g)].map((match) => match.slice(1))).toEqual([
+			['6', 'p-wire-2', 'amber'], ['5', 'p-wire-1', 'blue'], ['4', 'p-wire-0', 'emerald']
+		]);
+	});
+
+	test.each(['full', 'embedded-css', 'default'] as const)('a loop in one net does not change how other nets are painted (%s mode)', (mode) => {
+		const parts = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => `resistor:${id} at (${i % 2 ? 400 : 120}, ${100 + 100 * Math.floor(i / 2)}) #slate`);
+		const others = ['A.out -> B.in #slate [ortho]', 'C.out -> D.in #amber [ortho]'];
+		/* The loop alone is painted by color, in the places of its own lines. */
+		const wires = ['E.out -> F.in #emerald [ortho]', others[0]!, 'E.out -> F.in #cyan [ortho]', others[1]!];
+		expect(painted(parts, wires, mode)).toEqual(['cyan', 'slate', 'emerald', 'amber']);
+
+		const boxes = ['A', 'B', 'C', 'D'].map((id, i) => `class:${id} "${id}" at (${i % 2 ? 460 : 160}, ${i < 2 ? 120 : 400}) #slate`);
+		const connectors = ['A.right -> B.left #slate [ortho association]', 'C.right -> D.left #emerald [ortho association]', 'C.right -> D.left #blue [ortho dependency]'];
+		expect(painted(boxes, connectors, mode)).toEqual(['slate', 'blue', 'emerald']);
+	});
+
+	test('two kinds of connector between the same sides keep their lanes whichever line comes first', () => {
+		const parts = ['class:C "C" at (160, 300) #slate', 'class:D "D" at (460, 120) #slate'];
+		const all = orders(['C.right -> D.left #blue [ortho composition]', 'C.right -> D.left #blue [ortho association]', 'C.right -> D.left #blue [ortho dependency]']).map((wires) => seen(parts, wires));
+		expect(new Set(all[0])).toHaveProperty('size', 3);
+		for (const drawn of all) expect(drawn).toEqual(all[0]);
+	});
+
+	test.each(['full', 'embedded-css', 'default'] as const)('a crossing junction inherits the top painted wire color in every line order (%s mode)', (mode) => {
+		const crossParts = [
+			'resistor:A at (100, 250) #amber',
+			'resistor:B at (600, 250) #amber',
+			'resistor:C at (350, 90) #amber [orientation=down]',
+			'resistor:D at (350, 450) #amber [orientation=down]'
+		];
+		for (const [vColor, expected] of [['amber', 'emerald'], ['slate', 'slate']] as const) {
+			const wires = [
+				`C.out -> D.in #${vColor} [ortho net=N]`,
+				'A.out -> B.in #blue [ortho net=N]',
+				'A.out -> B.in #emerald [ortho net=N]'
+			];
+			for (const order of orders(wires)) {
+				const { svg } = compileSchematic([...crossParts, ...order].join('\n'), { bounds: { width: 700, height: 600 }, title: 'cross', mode });
+				if (mode === 'full') {
+					const dots = [...svg.matchAll(/schematic-token--(\w+) schematic-node-fill schematic-junction"[^>]*cx="350" cy="250"/g)].map((m) => m[1]);
+					expect(dots).toEqual([expected]);
+				} else {
+					const dots = [...svg.matchAll(/schematic-token--(\w+) schematic-node-fill"[^>]*d="[^"]*M 347 250 a 3 3/g)].map((m) => m[1]);
+					expect(dots).toEqual([expected]);
+				}
+			}
+		}
+	});
+
+	test('a crossing takes its color from the two wires that cross there, wherever the loop of the net is', () => {
+		const parts = [
+			'resistor:A at (100, 250) #amber',
+			'resistor:B at (600, 250) #amber',
+			'resistor:C at (350, 90) #amber [orientation=down]',
+			'resistor:D at (350, 400) #amber [orientation=down]',
+			'resistor:E at (100, 550) #amber',
+			'resistor:F at (600, 550) #amber'
+		];
+		const wires = ['A.out -> B.in #amber [ortho net=N]', 'C.out -> D.in #blue [ortho net=N]', 'E.out -> F.in #cyan [ortho net=N]', 'E.out -> F.in #slate [ortho net=N]'];
+		for (const order of orders(wires)) {
+			const { svg } = compileSchematic([...parts, ...order].join('\n'), { bounds: { width: 700, height: 600 }, title: 'cross', mode: 'full' });
+			expect([...svg.matchAll(/schematic-token--(\w+) schematic-node-fill schematic-junction"[^>]*cx="350" cy="250"/g)].map((m) => m[1])).toEqual(['blue']);
+		}
+	});
+});
+
 describe('test points', () => {
 	const traces = (svg: string) => [...svg.matchAll(/schematic-trace[^"]*" d="([^"]*)"/g)].map((match) => match[1]!);
 	const draw = (lines: readonly string[], bounds = { width: 700, height: 480 }) => compileSchematic(lines.join('\n'), { bounds, title: 'test point', mode: 'full' });
@@ -1062,7 +1179,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		return Math.abs(x1 - x0) + Math.abs(y1 - y0) > 0 && (x0 === x1 ? x1 === x && Math.abs(y1 - y) === 12 : y1 === y && Math.abs(x1 - x) === 12);
 	};
 
-	test.each(['', ' [label-pos=right]', ' [label-pos=left]'])('open markers on up to three of four wires take no lane from the others, at "testpoint:X%s"', (place) => {
+	test.each(['', ' [label-pos=top]', ' [label-pos=right]', ' [label-pos=left]'])('open markers on up to three of four wires take no lane from the others, at "testpoint:X%s"', (place) => {
 		/* Room kept at the circle for one marker closed the lane under the name to all four wires; and with the name on one side,
 		   the plain wires took the other three before the marked one. 1.10.1 draws the same 14. */
 		const STAR = [`testpoint:X at (340, 220) #slate${place}`, 'resistor:RA at (160, 220) #amber', 'resistor:RB at (520, 220) #amber', 'resistor:RC at (340, 80) #amber [orientation=down]', 'resistor:RD at (340, 380) #amber [orientation=down]'];
@@ -1083,7 +1200,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 	});
 
 	test.each([
-		['', 354, 228, ''], ['', 354, 252, ''], [' [orientation=down]', 312, 308, ''], [' [orientation=up]', 312, 186, ''], ['', 356, 228, ' [label-pos=left]'], ['', 356, 252, ' [label-pos=left]']
+		...['', ' [label-pos=top]'].flatMap((place): [string, number, number, string][] => [['', 354, 228, place], ['', 354, 252, place], [' [orientation=down]', 312, 308, place], [' [orientation=up]', 312, 186, place]]), ['', 356, 228, ' [label-pos=left]'], ['', 356, 252, ' [label-pos=left]']
 	])('a pin at the corner of the circle%s, from (%s, %s), still leads round to the back of a diamond, at "testpoint:X%s"', (turn, x, y, place) => {
 		/* The lead of the pin ends on a line through the centre, 12 units from it: turning in there leaves no run. */
 		const [route] = traces(draw([`resistor:A at (${x}, ${y}) #blue${turn}`, `testpoint:X at (300, 240) #slate${place}`, 'A.in -> X.node #blue [ortho marker-end=diamond]']).svg);
@@ -1121,7 +1238,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		/* The wire of R5 is drawn first, through the centre of T1, and turned 12 units from it. */
 		const drawn = traces(
 			draw([
-				'testpoint:T1 at (225, 286) #slate', 'resistor:R3 at (606, 279) #amber [orientation=right]', 'resistor:R2 at (254, 468) #amber [orientation=down]', 'resistor:R5 at (214, 369) #amber [orientation=up]',
+				'testpoint:T1 at (225, 286) #slate [label-pos=top]', 'resistor:R3 at (606, 279) #amber [orientation=right]', 'resistor:R2 at (254, 468) #amber [orientation=down]', 'resistor:R5 at (214, 369) #amber [orientation=up]',
 				'T1.node -> R3.in #blue [ortho marker-start=diamond]', 'R5.in -> R3.in #cyan [ortho]'
 			], { width: 800, height: 600 }).svg
 		);
@@ -1149,7 +1266,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		/* Found by a search round a test point: R1 took the side that the arrowhead of R3 needs. 1.10.1 draws it. */
 		const drawn = traces(
 			draw([
-				'testpoint:X at (400, 300) #slate', 'resistor:R0 at (250, 460) #amber [orientation=left]', 'resistor:R1 at (270, 140) #amber [orientation=down]', 'resistor:R2 at (420, 360) #amber [orientation=up]', 'resistor:R3 at (490, 90) #amber [orientation=up]',
+				'testpoint:X at (400, 300) #slate [label-pos=top]', 'resistor:R0 at (250, 460) #amber [orientation=left]', 'resistor:R1 at (270, 140) #amber [orientation=down]', 'resistor:R2 at (420, 360) #amber [orientation=up]', 'resistor:R3 at (490, 90) #amber [orientation=up]',
 				'R0.out -> X.node #amber [ortho arrow]', 'R1.out -> X.node #amber [ortho]', 'R3.out -> X.node #amber [ortho arrow]'
 			], { width: 800, height: 600 }).svg
 		);
@@ -1161,7 +1278,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		/* Found by a search over nets with loops: the diamonds of T0 and T2 left no way for the wire of R1. */
 		const drawn = traces(
 			draw([
-				'testpoint:T0 at (320, 500) #slate [label-pos=right]', 'testpoint:T2 at (320, 360) #slate', 'resistor:R0 at (300, 400) #amber [orientation=right]', 'resistor:R1 at (560, 260) #amber [orientation=right]', 'resistor:R3 at (300, 120) #amber [orientation=left]',
+				'testpoint:T0 at (320, 500) #slate [label-pos=right]', 'testpoint:T2 at (320, 360) #slate [label-pos=top]', 'resistor:R0 at (300, 400) #amber [orientation=right]', 'resistor:R1 at (560, 260) #amber [orientation=right]', 'resistor:R3 at (300, 120) #amber [orientation=left]',
 				'T2.node -> R1.in #blue [ortho]', 'T2.node -> R1.in #blue [ortho marker-start=triangle]', 'T0.node -> T2.node #blue [ortho marker-start=diamond marker-end=diamond]', 'R3.out -> T2.node #blue [ortho]'
 			], { width: 800, height: 600 }).svg
 		);
@@ -1195,7 +1312,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		});
 	});
 
-	test.each([[4, ''], [4, ' [label-pos=right]'], [4, ' [label-pos=left]'], [5, ''], [5, ' [label-pos=right]'], [5, ' [label-pos=left]']])('%s wires with a diamond on one and an arrow on another have a route, whichever they are, at "testpoint:X%s"', (count, place) => {
+	test.each([[4, ''], [4, ' [label-pos=top]'], [4, ' [label-pos=right]'], [4, ' [label-pos=left]'], [5, ''], [5, ' [label-pos=top]'], [5, ' [label-pos=right]'], [5, ' [label-pos=left]']])('%s wires with a diamond on one and an arrow on another have a route, whichever they are, at "testpoint:X%s"', (count, place) => {
 		for (let far = 0; far < count; far += 1) {
 			for (let near = 0; near < count; near += 1) {
 				if (far === near) continue;
@@ -1211,7 +1328,7 @@ C1.in1 -> C2.target #blue [ortho]`,
 		/* Found by a search over nets with loops. With every marker first there is no route here, so that is the last try, not the second. */
 		const drawn = traces(
 			draw([
-				'testpoint:T0 at (640, 180) #slate [label-pos=left]', 'testpoint:T1 at (500, 460) #slate', 'resistor:R0 at (620, 220) #amber [orientation=right]', 'resistor:R1 at (120, 220) #amber [orientation=right]', 'resistor:R3 at (540, 300) #amber [orientation=left]',
+				'testpoint:T0 at (640, 180) #slate [label-pos=left]', 'testpoint:T1 at (500, 460) #slate [label-pos=top]', 'resistor:R0 at (620, 220) #amber [orientation=right]', 'resistor:R1 at (120, 220) #amber [orientation=right]', 'resistor:R3 at (540, 300) #amber [orientation=left]',
 				'T0.node -> R3.in #blue [ortho marker-start=open-arrow]', 'T0.node -> T1.node #blue [ortho marker-start=diamond marker-end=diamond]', 'T0.node -> R1.out #blue [ortho]', 'T0.node -> T1.node #blue [ortho marker-end=arrow]'
 			], { width: 800, height: 600 }).svg
 		);
@@ -1229,19 +1346,86 @@ C1.in1 -> C2.target #blue [ortho]`,
 		}
 	});
 
-	test('three wires meet at a test point with its text, though the one from above goes round it', () => {
-		const result = star(['left', 'right', 'above'], 'testpoint:X1 "T" at (340, 220) #slate');
-		const [left, right, above] = traces(result.svg);
+	test.each<[string, Side[]]>([
+		['left, right and above', ['left', 'right', 'above']], ['above and below', ['above', 'below']], ['all four sides', ['left', 'right', 'above', 'below']]
+	])('the name of a test point leaves every side free, from %s', (_, sides) => {
+		/* The name stood above the circle and the value below, so a wire from there had to go round it. */
+		for (const point of ['testpoint:X1 "T" at (340, 220) #slate', 'testpoint:X1 at (340, 220) #slate', 'testpoint:X1 "T" at (340, 220) #slate [labels=value]']) {
+			expect(traces(star(sides, point).svg), point).toEqual(sides.map((side) => STRAIGHT[side]));
+		}
+	});
+
+	test('the name of a test point stands where the name of a junction does', () => {
+		const text = (kind: string) => [...star(['left'], `${kind}:X1 "T" at (340, 220) #slate`).svg.matchAll(/<text class="schematic-(?:designator|label)"[^>]*>(?:X1|T)<\/text>/g)].map((match) => match[0]);
+		expect(text('testpoint')).toHaveLength(2);
+		expect(text('testpoint')).toEqual(text('junction'));
+	});
+
+	test.each(['', ' "WWWWWWWWWW"'])('the text of a test point%s stays on the sheet', (label) => {
+		/* The text is on one side only, so it reaches twice as far as centred text of the same length. */
+		const at = (x: number, options = '') => () => draw([`testpoint:WWWWWWWWWW${label} at (${x}, 60) #slate${options}`], { width: 400, height: 120 });
+		expect(at(310)).toThrow(/exceeds the declared 400x120 bounds/);
+		expect(at(260)).not.toThrow();
+		expect(at(386, ' [labels=none]')).not.toThrow();
+	});
+
+	test('a part placed beside a test point keeps the gap from its text, and one beside a junction stays where it was', () => {
+		const placed = (kind: string, relation: string) => parseSchematic(`${kind}:X "OUTPUT VOLTAGE" at (300, 300) #slate\nresistor:R ${relation} X by 20 #amber`, { bounds: { width: 700, height: 600 }, title: 'placed' }).components.map((part) => ({ x: part.x, box: componentRectangle(part) }));
+		const [point, right] = placed('testpoint', 'right-of');
+		expect(point!.box.maxX).toBeCloseTo(423.56);
+		expect(right!.box.minX).toBeCloseTo(point!.box.maxX + 20);
+		const [above, part] = placed('testpoint', 'above');
+		expect(part!.box.maxY).toBeCloseTo(above!.box.minY - 20);
+		expect(placed('junction', 'right-of')[1]!.x).toBeCloseTo(424.78);
+	});
+
+	test('the position in a message about the bounds is one that fits', () => {
+		const at = (x: number, y: number) => () => draw([`testpoint:TP1 at (${x}, ${y}) #slate`], { width: 700, height: 600 });
+		expect(at(670, 100)).toThrow(/extends 7 past x=700; move TP1 to x <= 663\./);
+		expect(at(664, 100)).toThrow(/extends 1 past x=700; move TP1 to x <= 663\./);
+		expect(at(663, 100)).not.toThrow();
+		expect(at(11.7, 100)).toThrow(/extends 1 left of x=0; move TP1 to x >= 12\./);
+		expect(at(12, 100)).not.toThrow();
+	});
+
+	test.each([[230, 200], [170, 200], [200, 210], [200, 190]])('the position in the message about an overlap at (%s, %s) is one that fits', (x, y) => {
+		const parts = { R1: { x: 200.4, y: 200.4 }, R2: { x, y } };
+		const compile = () => draw(Object.entries(parts).map(([id, at]) => `resistor:${id} at (${at.x}, ${at.y}) #amber`), { width: 700, height: 600 });
+		let advice: RegExpExecArray | null = null;
+		try {
+			compile();
+		} catch (error) {
+			advice = /move (R[12]) to ([xy]) [<>]= (\d+)/.exec((error as Error).message);
+		}
+		parts[advice![1] as 'R1' | 'R2'][advice![2] as 'x' | 'y'] = Number(advice![3]);
+		expect(compile).not.toThrow();
+	});
+
+	test('a wire from above goes round the text of a test point that is set there, and still ends at its centre', () => {
+		const point = 'testpoint:X1 "T" at (340, 220) #slate [label-pos=top]';
+		const [route] = traces(star(['above'], point).svg);
+		expect(route).not.toBe(STRAIGHT.above);
+		expect(route).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+		const [left, right, above] = traces(star(['left', 'right', 'above'], point).svg);
 		expect(left).toBe(STRAIGHT.left);
 		expect(right).toMatch(/^M 340 220 .* H 478$/);
 		expect(above).toMatch(/^M 340 122 .*(H 340|V 220)$/);
-		expect(result.svg).not.toContain('schematic-junction');
 	});
 
-	test('a wire from above goes round the text of a test point and still ends at its centre', () => {
-		const [route] = traces(star(['above'], 'testpoint:X1 "T" at (340, 220) #slate').svg);
-		expect(route).not.toBe(STRAIGHT.above);
-		expect(route).toMatch(/^M 340 122 .*(H 340|V 220)$/);
+	test.each([
+		[420, 140, 420, 380], [420, 141, 420, 380], [420, 150, 420, 380], [420, 154, 420, 380], [420, 156, 420, 380],
+		[420, 80, 420, 270], [294, 185, 550, 185], [120, 185, 414, 185]
+	])('a lead turns before test-point text from (%i,%i) to (%i,%i)', (x, y, u, v) => {
+		const turn = x === u ? 'orientation=down ' : '';
+		const parts = [
+			`testpoint:X ${turn ? '"OUTPUT VOLTAGE" ' : ''}at (340,220) #slate`,
+			`resistor:A at (${x},${y}) #amber [${turn}labels=none]`,
+			`resistor:B at (${u},${v}) #amber [${turn}labels=none]`
+		];
+		for (const wire of ['A.out -> B.in', 'B.in -> A.out']) {
+			const result = draw([...parts, wire + ' #amber [ortho]']);
+			expect(checkLabelOverlaps(result.document)).toEqual([]);
+		}
 	});
 
 	test('another net keeps clear of the circle of a test point', () => {
@@ -1413,7 +1597,7 @@ C1.node -> C0.out #blue [ortho]`,
 		   promise that only SchematicSyntaxError escapes. */
 		const result = compileSchematic(
 			`junction:C0 "R" at (360, 120) #slate
-testpoint:C1 "T" at (80, 500) #cyan
+testpoint:C1 "T" at (80, 500) #cyan [label-pos=top]
 source:C2 "V" at (220, 540) #slate [type=voltage-dc orientation=up]
 junction:C4 "x" at (220, 400) #cyan
 C1.node -> C0.node #blue [ortho]

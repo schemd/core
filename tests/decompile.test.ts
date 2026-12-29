@@ -261,4 +261,42 @@ describe('refusals', () => {
 			value: 'slate'
 		});
 	});
+
+	test('restores declaration order when full-mode SVG paints looped wires by color', () => {
+		const source = [
+			'port:P at (100,100) #blue',
+			'port:Q at (600,100) #amber',
+			'resistor:R at (350,350) #cyan [orientation=down]',
+			'P.out -> Q.in #cyan [ortho]',
+			'P.out -> R.in #amber [ortho trunk]',
+			'P.out -> Q.in #blue [ortho]'
+		].join('\n');
+		const svg = compileSchematic(source, full).svg;
+		const recovery = parseSchematicSvg(svg);
+		expect(recovery.connections.map((c) => [c.line, c.color.value, Boolean(c.trunk)])).toEqual([
+			[4, 'cyan', false],
+			[5, 'amber', true],
+			[6, 'blue', false]
+		]);
+		expect(() => compileSchematic(recovery.source, full)).not.toThrow();
+	});
+
+	test('keeps the wires of each subcircuit together', () => {
+		/* Every instance has the same source lines, so the line cannot order them. */
+		const source = [
+			'subcircuit cell {',
+			'resistor:R at (0, 0) #amber',
+			'resistor:S at (200, 0) #amber',
+			'R.out -> S.in #slate [ortho]',
+			'R.out -> S.in #blue [ortho]',
+			'}',
+			'cell:U1 at (120, 100)',
+			'cell:U2 at (120, 300)'
+		].join('\n');
+		const { svg } = compileSchematic(source, full);
+		const wires = (text: string) => parseSchematicSvg(text).connections.map((c) => `${c.from} ${c.color.value}`);
+		expect(wires(svg)).toEqual(['U1_R.out slate', 'U1_R.out blue', 'U2_R.out slate', 'U2_R.out blue']);
+		/* Without the ids of the traces, the line is all there is. */
+		expect(wires(svg.replaceAll('-vector"', '"'))).toEqual(['U1_R.out slate', 'U2_R.out slate', 'U1_R.out blue', 'U2_R.out blue']);
+	});
 });

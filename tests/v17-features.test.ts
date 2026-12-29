@@ -546,7 +546,8 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 					net: 1,
 					group: -1,
 					joinFrom: false,
-					joinTo: false
+					joinTo: false,
+					look: ''
 				}
 			],
 			fixed: [],

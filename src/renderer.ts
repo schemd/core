@@ -6,6 +6,7 @@ import {
 	isDigitalComponent,
 	isQuantumSpecial,
 	isUmlComponent,
+	paintOrder,
 	PORT_HOTSPOT_RADIUS,
 	validateSchematicGeometry,
 	type RoutedConnection
@@ -121,7 +122,6 @@ const isOpenMarker = (m: SchematicSignalMarker): boolean => m === 'open-arrow' |
 
 function markerAttrs(c: SchematicConnection, idPrefix: string, open: boolean): string {
 	const dash = !open && c.dashed === true ? ' stroke-dasharray="7 5"' : '';
-	if (c.markerStart === 'none' && c.markerEnd === 'none') return dash;
 	const s = isOpenMarker(c.markerStart) === open ? c.markerStart : 'none';
 	const e = isOpenMarker(c.markerEnd) === open ? c.markerEnd : 'none';
 	return `${s === 'none' ? '' : ` marker-start="url(#${idPrefix}-marker-${s})"`}${e === 'none' ? '' : ` marker-end="url(#${idPrefix}-marker-${e})"`}${dash}`;
@@ -131,7 +131,6 @@ function visiblePath(c: SchematicConnection, route: RoutedConnection): string {
 	const trim = (m: SchematicSignalMarker) => (isOpenMarker(m) ? (m === 'open-arrow' ? 9 : 12) : 0);
 	const st = trim(c.markerStart);
 	const et = trim(c.markerEnd);
-	if (st === 0 && et === 0) return route.d;
 	const inset = (a: SchematicPoint, b: SchematicPoint, dist: number) => {
 		const dx = b.x - a.x;
 		const dy = b.y - a.y;
@@ -165,6 +164,11 @@ const wireLabel = (c: SchematicConnection, route: RoutedConnection): string => {
 const glowUse = (id: string, glowId: string): string =>
 	`<use class="schematic-glow-layer" href="#${id}" filter="url(#${glowId})" aria-hidden="true" pointer-events="none" />`;
 
+/** The dots of a wire: at its end without a marker, and where it joins its net. */
+const wireDots = (c: SchematicConnection, { points, junction, joins = [] }: RoutedConnection, dot: (p: SchematicPoint, joined: boolean) => string): string =>
+	/* v8 ignore next -- parsed documents always materialize relation; fallback preserves old typed ASTs. */
+	((c.relation ?? 'signal') === 'signal' && c.markerEnd === 'none' ? dot(points.at(-1)!, false) : '') + (junction ? dot(junction, true) : '') + joins.map((p) => dot(p, true)).join('');
+
 function connectionMarkup(
 	c: SchematicConnection,
 	routed: RoutedConnection,
@@ -173,20 +177,15 @@ function connectionMarkup(
 	glowId: string,
 	palette?: Readonly<Record<string, string>>
 ): string {
-	const end = routed.points.at(-1)!;
 	const src = escapeXml(epKey(c.from));
 	const dst = escapeXml(epKey(c.to));
 	const traceId = `${idPrefix}-wire-${index}-vector`;
-	const sig = c.signalKind ?? 'electrical';
-	const sigCls = c.signalKind === undefined ? '' : ` schematic-signal--${sig}`;
-	const data = ` data-wire-source="${src}" data-wire-target="${dst}" data-source-line="${c.line}"${c.netId === undefined ? '' : ` data-net-id="${escapeXml(c.netId)}"`}${c.signalKind === undefined ? '' : ` data-signal-kind="${sig}"`}${c.width === undefined ? '' : ` data-bus-width="${c.width}"`}${c.trunk === undefined ? '' : ` data-wire-trunk="${c.trunk}"`}`;
+	const sigCls = c.signalKind === undefined ? '' : ` schematic-signal--${c.signalKind}`;
+	const data = ` data-wire-source="${src}" data-wire-target="${dst}" data-source-line="${c.line}"${c.netId === undefined ? '' : ` data-net-id="${escapeXml(c.netId)}"`}${c.signalKind === undefined ? '' : ` data-signal-kind="${c.signalKind}"`}${c.width === undefined ? '' : ` data-bus-width="${c.width}"`}${c.trunk === undefined ? '' : ` data-wire-trunk="${c.trunk}"`}`;
 	/* v8 ignore next -- parsed documents always materialize relation; fallback preserves old typed ASTs. */
 	const rel = c.relation ?? 'signal';
-	const dot = (p: SchematicPoint, cls = '') => `<circle ${colorAttributes(c.color, `schematic-node-fill${cls}`, palette)} cx="${svgNumber(p.x)}" cy="${svgNumber(p.y)}" r="3" />`;
-	const endDot = rel === 'signal' && c.markerEnd === 'none' ? dot(end) : '';
-	let jDots = routed.junction === undefined ? '' : dot(routed.junction, ' schematic-junction');
-	if (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p, ' schematic-junction');
-	return `<g class="schematic-wire${sigCls}"${data} tabindex="0" role="group" aria-label="${escapeXml(rel)} from ${src} to ${dst}">${openCarrier(c, routed, idPrefix, palette)}<path id="${traceId}" ${colorAttributes(c.color, `schematic-trace${sigCls}`, palette)} d="${visiblePath(c, routed)}"${markerAttrs(c, idPrefix, false)} />${glowUse(traceId, glowId)}${endDot}${jDots}${wireLabel(c, routed)}</g>`;
+	const dots = wireDots(c, routed, (p, joined) => `<circle ${colorAttributes(c.color, `schematic-node-fill${joined ? ' schematic-junction' : ''}`, palette)} cx="${svgNumber(p.x)}" cy="${svgNumber(p.y)}" r="3" />`);
+	return `<g class="schematic-wire${sigCls}"${data} tabindex="0" role="group" aria-label="${escapeXml(rel)} from ${src} to ${dst}">${openCarrier(c, routed, idPrefix, palette)}<path id="${traceId}" ${colorAttributes(c.color, `schematic-trace${sigCls}`, palette)} d="${visiblePath(c, routed)}"${markerAttrs(c, idPrefix, false)} />${glowUse(traceId, glowId)}${dots}${wireLabel(c, routed)}</g>`;
 }
 
 function compactConnectionMarkup(
@@ -197,36 +196,31 @@ function compactConnectionMarkup(
 	glowId: string,
 	palette?: Readonly<Record<string, string>>
 ): string {
-	const batches = new Map<string, { color: SchematicColor; markerAttributes: string; signalKind: string; traces: string[]; endpoints: string[]; labels: string[]; carriers: string[] }>();
-	const dotD = (p: SchematicPoint) => `M ${svgNumber(p.x - 3)} ${svgNumber(p.y)} a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0`;
-	for (let i = 0; i < connections.length; i += 1) {
+	const batches = new Map<string, { c: SchematicConnection; sig: string; attrs: string; d: string; ends: string; text: string; open: string }>();
+	const dotD = (p: SchematicPoint) => ` M ${svgNumber(p.x - 3)} ${svgNumber(p.y)} a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0`;
+	for (const i of paintOrder(connections)) {
 		const c = connections[i]!;
 		const ma = markerAttrs(c, idPrefix, false);
-		const sig = c.signalKind ?? 'electrical';
-		const key = ma.includes('marker-') ? `#${i}` : `${c.color.kind}:${c.color.value}|${ma}|${sig}|${c.width ?? 1}`;
+		const sig = (c.signalKind ?? 'electrical') === 'electrical' ? '' : ` schematic-signal--${c.signalKind}`;
+		const key = ma.includes('marker-') ? `#${i}` : `${c.color.value}|${ma}|${sig}|${c.width ?? 1}`;
 		let b = batches.get(key);
 		if (b === undefined) {
-			b = { color: c.color, markerAttributes: ma, signalKind: sig, traces: [], endpoints: [], labels: [], carriers: [] };
+			b = { c, sig, attrs: ma, d: '', ends: '', text: '', open: '' };
 			batches.set(key, b);
 		}
 		const routed = routes[i]!;
-		b.traces.push(visiblePath(c, routed));
-		const car = openCarrier(c, routed, idPrefix, palette);
-		if (car !== '') b.carriers.push(car);
-		/* v8 ignore next -- parsed documents always materialize relation; fallback preserves old typed ASTs. */
-		if ((c.relation ?? 'signal') === 'signal' && c.markerEnd === 'none') b.endpoints.push(dotD(routed.points.at(-1)!));
-		if (routed.junction !== undefined) b.endpoints.push(dotD(routed.junction));
-		if (routed.joins !== undefined) for (const p of routed.joins) b.endpoints.push(dotD(p));
-		const lbl = wireLabel(c, routed);
-		if (lbl !== '') b.labels.push(lbl);
+		b.d += ` ${visiblePath(c, routed)}`;
+		b.open += openCarrier(c, routed, idPrefix, palette);
+		b.ends += wireDots(c, routed, dotD);
+		b.text += wireLabel(c, routed);
 	}
 	let out = '';
 	let idx = 0;
 	for (const b of batches.values()) {
 		const traceId = `${idPrefix}-wire-batch-${idx++}-vector`;
-		const trace = `<path${embedVisuals ? ` id="${traceId}"` : ''} ${colorAttributes(b.color, `schematic-trace${b.signalKind === 'electrical' ? '' : ` schematic-signal--${b.signalKind}`}`, palette)} d="${b.traces.join(' ')}"${b.markerAttributes} />`;
-		const eps = b.endpoints.length === 0 ? '' : `<path ${colorAttributes(b.color, 'schematic-node-fill', palette)} d="${b.endpoints.join(' ')}" />`;
-		const rest = `${b.carriers.join('')}${trace}${embedVisuals ? glowUse(traceId, glowId) : ''}${eps}${b.labels.join('')}`;
+		const trace = `<path${embedVisuals ? ` id="${traceId}"` : ''} ${colorAttributes(b.c.color, `schematic-trace${b.sig}`, palette)} d="${b.d.slice(1)}"${b.attrs} />`;
+		const eps = b.ends === '' ? '' : `<path ${colorAttributes(b.c.color, 'schematic-node-fill', palette)} d="${b.ends.slice(1)}" />`;
+		const rest = `${b.open}${trace}${embedVisuals ? glowUse(traceId, glowId) : ''}${eps}${b.text}`;
 		out += embedVisuals ? `<g class="schematic-wire">${rest}</g>` : rest;
 	}
 	return out;
@@ -346,7 +340,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		: '';
 	let compBuf = '';
 	if (wireHooks) {
-		for (let i = 0; i < nConn; i += 1) compBuf += chk(connectionMarkup(document.connections[i]!, routedConnections[i]!, i, safePrefix, glowId, pal));
+		for (const i of paintOrder(document.connections)) compBuf += chk(connectionMarkup(document.connections[i]!, routedConnections[i]!, i, safePrefix, glowId, pal));
 	} else if (nConn > 0) {
 		compBuf += chk(compactConnectionMarkup(document.connections, routedConnections, safePrefix, norm.mode === 'embedded-css', glowId, pal));
 	}

@@ -1,6 +1,7 @@
 import {
 	append,
 	bsearch,
+	cmpText,
 	contains,
 	emptyRect,
 	epKey,
@@ -52,6 +53,7 @@ import {
 	type SchematicComponent,
 	type SchematicConnection,
 	type SchematicDocument,
+	type SchematicEndpoint,
 	type SchematicFence,
 	type SchematicLabelMode,
 	type SchematicOrientation,
@@ -140,6 +142,7 @@ export const isQuantumSpecial = (c: SchematicComponent): c is QuantumSpecialComp
 export const isUmlKind = (kind: string): boolean => UML.has(kind);
 export const isUmlComponent = (c: SchematicComponent): c is UmlComponent => UML.has(c.kind);
 
+const milliPoint = (p: SchematicPoint): IPoint => ({ x: toMilli(p.x), y: toMilli(p.y) });
 const unitPoint = (p: IPoint): SchematicPoint => ({ x: fromMilli(p.x), y: fromMilli(p.y) });
 const rectUnits = (r: IRect): SchematicRectangle => ({ minX: fromMilli(r.minX), minY: fromMilli(r.minY), maxX: fromMilli(r.maxX), maxY: fromMilli(r.maxY) });
 
@@ -187,6 +190,9 @@ export interface ResolvedComponentText {
 	readonly a?: 'start' | 'end';
 }
 
+/** Whether the text of `c` stands at its upper right. Relative placement measures that of a junction above and below it, as it always has. */
+const textBeside = (c: SchematicComponent, centred: boolean): boolean => c.kind === 'testpoint' || (!centred && c.kind === 'junction');
+
 export function componentTextLayout(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false, measure = true): ResolvedComponentText {
 	const mode = c.labels ?? defaultLabels;
 	const id = mode === 'both' || mode === 'id';
@@ -197,7 +203,7 @@ export function componentTextLayout(c: SchematicComponent, defaultLabels: Schema
 	const [hwM, hhM] = halfExtents(c);
 	const hh = fromMilli(hhM);
 	if (pos === 'auto') {
-		return !centred && c.kind === 'junction'
+		return textBeside(c, centred)
 			? { id, lb, x: 10, dy: -27, ly: -10, iw, lw, a: 'start' }
 			: { id, lb, x: 0, dy: -hh - 10, ly: hh + 19, iw, lw };
 	}
@@ -219,7 +225,6 @@ export function componentTextAnchors(component: SchematicComponent, centred = fa
 export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelMode = 'both', centred = false): readonly SchematicRectangle[] {
 	if (UML.has(c.kind) || (c.labels ?? defaultLabels) === 'none') return [];
 	const t = componentTextLayout(c, defaultLabels, centred);
-	if (!t.id && !t.lb) return [];
 	const row = (w: number, base: number): IRect => {
 		const left = c.x + t.x - (t.a === 'start' ? 0 : t.a === 'end' ? w : w / 2);
 		return {
@@ -229,10 +234,7 @@ export function labelRects(c: SchematicComponent, defaultLabels: SchematicLabelM
 			maxY: toMilli(c.y + base + TEXT_DESCENT_GUTTER)
 		};
 	};
-	const out: IRect[] = [];
-	if (t.id) out.push(row(t.iw, t.dy));
-	if (t.lb) out.push(row(t.lw, t.ly));
-	return out;
+	return [...(t.id ? [row(t.iw, t.dy)] : []), ...(t.lb ? [row(t.lw, t.ly)] : [])];
 }
 
 function includeRect(box: SchematicRectangle, r: IRect): void {
@@ -244,7 +246,7 @@ export function componentExtent(c: SchematicComponent, centred = false, defaultL
 	const bot = box.maxY;
 	if (!UML.has(c.kind)) {
 		for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);
-		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || c.kind !== 'junction')) {
+		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && !textBeside(c, centred)) {
 			box.maxY = Math.max(box.maxY, bot + toMilli(19 + TEXT_DESCENT_GUTTER));
 		}
 	}
@@ -287,7 +289,7 @@ export function connectionLabelPoint(route: RoutedConnection): SchematicPoint {
 		const [a, b, c, d] = route.points as unknown as [SchematicPoint, SchematicPoint, SchematicPoint, SchematicPoint];
 		return { x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8, y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 };
 	}
-	return unitPoint(midpoint(route.points.map((p) => ({ x: toMilli(p.x), y: toMilli(p.y) }))));
+	return unitPoint(midpoint(route.points.map(milliPoint)));
 }
 
 function labelRectAt(connection: SchematicConnection, pt: IPoint): IRect | undefined {
@@ -297,8 +299,7 @@ function labelRectAt(connection: SchematicConnection, pt: IPoint): IRect | undef
 }
 
 function wireLabelRect(connection: SchematicConnection, route: RoutedConnection): IRect | undefined {
-	const pt = connectionLabelPoint(route);
-	return labelRectAt(connection, { x: toMilli(pt.x), y: toMilli(pt.y) });
+	return labelRectAt(connection, milliPoint(connectionLabelPoint(route)));
 }
 
 export function connectionLabelRectangle(connection: SchematicConnection, route: RoutedConnection): SchematicRectangle | undefined {
@@ -320,19 +321,15 @@ function contactIdentities(connections: readonly SchematicConnection[], fromKeys
 		set.tie(wired, toKeys[i]!, i);
 		if (c.from.componentId === c.to.componentId) set.tie(seen, `i:${c.from.componentId}`, i);
 	}
-	const out = new Int32Array(connections.length);
-	for (let i = 0; i < connections.length; i += 1) out[i] = set.find(i);
-	return out;
+	return Int32Array.from(connections, (_, i) => set.find(i));
 }
 
 function cubicEntersRect(pts: readonly [IPoint, IPoint, IPoint, IPoint], rect: IRect): boolean {
 	const [a, b, c, d] = pts;
-	const minX = Math.min(a.x, b.x, c.x, d.x);
-	const minY = Math.min(a.y, b.y, c.y, d.y);
-	const maxX = Math.max(a.x, b.x, c.x, d.x);
-	const maxY = Math.max(a.y, b.y, c.y, d.y);
-	if (maxX <= rect.minX || minX >= rect.maxX || maxY <= rect.minY || minY >= rect.maxY) return false;
-	if (maxX - minX <= 250 && maxY - minY <= 250) return true;
+	const box = emptyRect();
+	for (const p of pts) growRect(box, p.x, p.y);
+	if (!overlaps(box, rect)) return false;
+	if (box.maxX - box.minX <= 250 && box.maxY - box.minY <= 250) return true;
 	const mid = (l: IPoint, r: IPoint): IPoint => ({ x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 });
 	const ab = mid(a, b);
 	const bc = mid(b, c);
@@ -358,7 +355,7 @@ function flattenCubic(a: IPoint, b: IPoint, c: IPoint, d: IPoint): IPoint[] {
 
 // The two interior cubic points are controls, never points on the trace.
 const tracePoints = (route: RoutedConnection): readonly IPoint[] => {
-	const pts = route.points.map((p) => ({ x: toMilli(p.x), y: toMilli(p.y) }));
+	const pts = route.points.map(milliPoint);
 	return route.curve === 'bezier' ? flattenCubic(pts[0]!, pts[1]!, pts[2]!, pts[3]!) : pts;
 };
 
@@ -440,6 +437,26 @@ function orthogonalPathData(
 /** Whether wires meet `c` at its centre, from any side: its one port is there, and has no lead. */
 const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction' || c.kind === 'testpoint';
 
+/**
+ * The order in which the connections are painted. A net with a loop, as a connection written twice makes one, has wires that lie on
+ * each other, so there the color decides which is on top. All other nets keep the order of the source.
+ */
+export function paintOrder(connections: readonly SchematicConnection[]): number[] {
+	const wires = unions(connections.length);
+	const pins = new Map<string, number>();
+	const order = [...connections.keys()];
+	const closing = order.filter((i) => {
+		wires.tie(pins, epKey(connections[i]!.from), i);
+		return wires.tie(pins, epKey(connections[i]!.to), i);
+	});
+	/* A UML connector has no net, so there the connectors that share their ends stand for it. */
+	const net = (i: number) => connections[i]!.netId ?? wires.find(i);
+	const nets = new Set(closing.map(net));
+	const looped = (i: number) => nets.has(net(i));
+	const sorted = order.filter(looped).sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value));
+	return order.map((i) => (looped(i) ? sorted.shift()! : i));
+}
+
 export function routeSchematicConnections(
 	connections: readonly SchematicConnection[],
 	components: ReadonlyMap<string, SchematicComponent>,
@@ -456,6 +473,7 @@ export function routeSchematicConnections(
 	const owners = new Map<string, number>();
 	const clearance = SCHEMATIC_OBSTACLE_CLEARANCE * 1000;
 	const obstacles: RouterObstacle[] = [];
+	const testPointLabels = new Buckets<IRect>();
 	const hasNonOrtho = connections.some((c) => c.curve !== 'ortho');
 	const occupied = new Buckets<{ owner: string; rect: IRect; body?: boolean; comp?: SchematicComponent; pin?: string; point?: IPoint }>();
 	const wired = new Map<string, number>();
@@ -477,27 +495,32 @@ export function routeSchematicConnections(
 		obstacles.push({ owner: i, kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
 		/* The net of a test point enters its circle along the lines through its centre alone. */
 		if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {
-			const centre = { x: toMilli(c.x), y: toMilli(c.y) };
+			const centre = milliPoint(c);
 			for (const x of [body.minX, body.maxX]) {
 				for (const y of [body.minY, body.maxY]) obstacles.push({ owner: i, kind: 'body', rect: spanOf(centre, { x, y }) });
 			}
 		}
 		occupied.add({ owner: c.id, rect: body, body: true, comp: c }, body);
 		for (const rect of labelRects(c, defaultLabels)) {
-			if (hasNonOrtho) occupied.add({ owner: c.id, rect }, rect);
-			obstacles.push({ owner: i, kind: 'label', rect: inflate(rect, TEXT_WIRE_CLEARANCE) });
+			occupied.add({ owner: c.id, rect }, rect);
+			/* A pin inside the padding of a test point's text may give up the gap, but the text itself must still block the wire. */
+			for (const gap of c.kind === 'testpoint' ? [TEXT_WIRE_CLEARANCE, 0] : [TEXT_WIRE_CLEARANCE]) {
+				const padded = inflate(rect, gap);
+				if (c.kind === 'testpoint') testPointLabels.add(padded, padded);
+				obstacles.push({ owner: i, kind: 'label', rect: padded });
+			}
 		}
 		for (const local of definition(c).ports(c)) {
 			const key = `${c.id}.${local.id}`;
 			if (wired.has(key)) continue;
 			const pt = placedPort(c, local).point;
-			const rect = { minX: pt.x - 1, minY: pt.y - 1, maxX: pt.x + 1, maxY: pt.y + 1 };
+			const rect = inflate(spanOf(pt, pt), 1);
 			obstacles.push({ owner: i, kind: 'label', rect });
 			occupied.add({ owner: c.id, rect, pin: key, point: pt }, rect);
 		}
 	}
 
-	const endpoint = (cid: string, port: string): PlacedPort => {
+	const endpoint = ({ componentId: cid, port }: SchematicEndpoint): PlacedPort => {
 		const c = components.get(cid);
 		if (c === undefined) throw new Error(`Validated component ${cid} is missing.`);
 		return requirePort(c, port);
@@ -517,8 +540,8 @@ export function routeSchematicConnections(
 			orthogonal.push(i);
 			continue;
 		}
-		const start = endpoint(c.from.componentId, c.from.port).point;
-		const end = endpoint(c.to.componentId, c.to.port).point;
+		const start = endpoint(c.from).point;
+		const end = endpoint(c.to).point;
 		let chords: IPoint[];
 		const reach = spanOf(start, end);
 		const candidates = occupied.query(reach, true);
@@ -600,12 +623,12 @@ export function routeSchematicConnections(
 
 	const groups = unions(connections.length);
 	const termOwner = new Map<string, number>();
-	let labelsIndexed = hasNonOrtho;
 	const termCache = new Map<string, { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }>();
-	const getTerm = (cid: string, port: string, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
+	const getTerm = (at: SchematicEndpoint, key: string): { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } => {
 		const hit = termCache.get(key);
 		if (hit !== undefined) return hit;
-		const placed = endpoint(cid, port);
+		const placed = endpoint(at);
+		const cid = at.componentId;
 		const comp = components.get(cid)!;
 		const owner = owners.get(cid) ?? -1;
 		if (isMeetingPoint(comp)) {
@@ -614,7 +637,7 @@ export function routeSchematicConnections(
 			return res;
 		}
 		const body = preBodies?.[owner] ?? bodyRect(comp, 0);
-		let esc: IPoint = {
+		let esc = {
 			x: placed.normal.x < 0 ? body.minX - clearance : placed.normal.x > 0 ? body.maxX + clearance : placed.point.x,
 			y: placed.normal.y < 0 ? body.minY - clearance : placed.normal.y > 0 ? body.maxY + clearance : placed.point.y
 		};
@@ -628,43 +651,44 @@ export function routeSchematicConnections(
 			}
 		}
 		if (esc !== orig) {
-			if (!labelsIndexed) {
-				labelsIndexed = true;
-				for (const item of list) for (const rect of labelRects(item, defaultLabels)) occupied.add({ owner: item.id, rect }, rect);
-			}
-			const outB = bounds !== undefined && (esc.x < 0 || esc.y < 0 || esc.x > toMilli(bounds.width) || esc.y > toMilli(bounds.height));
-			if (
-				outB ||
-				occupied
-					.query(spanOf(esc, esc))
-					.some((e) => e.pin === undefined && e.owner !== cid && esc.x > e.rect.minX && esc.x < e.rect.maxX && esc.y > e.rect.minY && esc.y < e.rect.maxY)
-			) {
+			const exit = spanOf(esc, esc);
+			if ((bounds !== undefined && (esc.x < 0 || esc.y < 0 || esc.x > toMilli(bounds.width) || esc.y > toMilli(bounds.height))) || occupied.query(exit).some((e) => e.pin === undefined && e.owner !== cid && overlaps(exit, e.rect))) {
 				esc = orig;
 			}
 		}
-		const res = { placed, comp, term: { owner, point: placed.point, escape: esc } };
+		/* Stop the lead at the near edge. A label containing its exit would be
+		   relaxed by the grid, letting the entire wire cross the text. */
+		const point = placed.point;
+		for (const r of testPointLabels.query(spanOf(point, esc))) {
+			if (!segmentEntersRect(point, esc, r)) continue;
+			if (point.x <= r.minX) esc.x = r.minX;
+			if (point.x >= r.maxX) esc.x = r.maxX;
+			if (point.y <= r.minY) esc.y = r.minY;
+			if (point.y >= r.maxY) esc.y = r.maxY;
+		}
+		const res = { placed, comp, term: { owner, point, escape: esc } };
 		termCache.set(key, res);
 		return res;
 	};
 
 	const stubs: { index: number; owner: string; name: string; a: IPoint; b: IPoint; rect: IRect }[] = [];
 	const wireEnds: { from: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent }; to: { placed: PlacedPort; term: RouterTerminal; comp: SchematicComponent } }[] = new Array(orthogonal.length);
-	const pushStub = (index: number, owner: string, name: string, tm: RouterTerminal) =>
-		stubs.push({ index, owner, name, a: tm.point, b: tm.escape, rect: spanOf(tm.point, tm.escape) });
+	const pushStub = (index: number, name: string, { comp, term: { point: a, escape: b } }: { term: RouterTerminal; comp: SchematicComponent }) =>
+		stubs.push({ index, owner: comp.id, name, a, b, rect: spanOf(a, b) });
 	for (let p = 0; p < orthogonal.length; p += 1) {
 		const i = orthogonal[p]!;
 		const c = connections[i]!;
 		const fk = fromKeys[i]!;
 		const tk = toKeys[i]!;
-		const f = getTerm(c.from.componentId, c.from.port, fk);
-		const t = getTerm(c.to.componentId, c.to.port, tk);
+		const f = getTerm(c.from, fk);
+		const t = getTerm(c.to, tk);
 		wireEnds[p] = { from: f, to: t };
 		if (c.relation === 'signal') {
 			groups.tie(termOwner, fk, i);
 			groups.tie(termOwner, tk, i);
 		}
-		pushStub(i, c.from.componentId, fk, f.term);
-		pushStub(i, c.to.componentId, tk, t.term);
+		pushStub(i, fk, f);
+		pushStub(i, tk, t);
 	}
 
 	const sortedStubs = [...stubs].sort((l, r) => l.rect.minX - r.rect.minX || l.index - r.index);
@@ -733,7 +757,8 @@ export function routeSchematicConnections(
 			joinTo: sig && c.markerEnd === 'none',
 			meetFrom: isMeetingPoint(ends.from.comp),
 			meetTo: isMeetingPoint(ends.to.comp),
-			label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))
+			label: (route) => labelRectAt(c, midpoint(route)),
+			look: [c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed].join('\0')
 		};
 	});
 
@@ -774,10 +799,7 @@ export function routeSchematicConnections(
 		for (let s = 1; s < pts.length; s += 1) {
 			const a = pts[s - 1]!;
 			const b = pts[s]!;
-			const x0 = Math.min(a.x, b.x);
-			const x1 = Math.max(a.x, b.x);
-			const y0 = Math.min(a.y, b.y);
-			const y1 = Math.max(a.y, b.y);
+			const { minX: x0, maxX: x1, minY: y0, maxY: y1 } = spanOf(a, b);
 			if (a.y === b.y) horizontals.push({ index: i, y: a.y, low: x0, high: x1 });
 			else verticals.push({ index: i, x: a.x, low: y0, high: y1 });
 			const c0 = Math.floor(x0 / cellSize);
@@ -797,10 +819,15 @@ export function routeSchematicConnections(
 	}
 
 	const joins = new Map<number, IPoint[]>();
-	const seenJoins = new Set<string>();
 	const allCrossings = new Map<number, Map<number, number[]>>();
 	let crossingCount = 0;
 	if (verticals.length > 0 && horizontals.length > 0) {
+		const rank: number[] = [];
+		const order = paintOrder(connections);
+		order.forEach((w, at) => {
+			rank[w] = at;
+		});
+		const dots = new Map<string, IPoint & { top: number }>();
 		horizontals.sort((l, r) => l.y - r.y || l.index - r.index);
 		for (const i of orthogonal) {
 			const route = points[i]!;
@@ -809,8 +836,7 @@ export function routeSchematicConnections(
 				const a = route[s - 1]!;
 				const b = route[s]!;
 				if (a.x !== b.x) continue;
-				const lo = Math.min(a.y, b.y);
-				const hi = Math.max(a.y, b.y);
+				const { minY: lo, maxY: hi } = spanOf(a, b);
 				const first = bsearch(horizontals.length, (m) => horizontals[m]!.y <= lo);
 				let segList: number[] | undefined;
 				let lastY = NaN;
@@ -821,9 +847,9 @@ export function routeSchematicConnections(
 					if (run.index === i) continue;
 					if (identity[run.index] === myNet) {
 						const key = `${a.x},${run.y}`;
-						if (seenJoins.has(key)) continue;
-						seenJoins.add(key);
-						append(joins, i > run.index ? i : run.index, { x: a.x, y: run.y });
+						const dot = dots.get(key) ?? { x: a.x, y: run.y, top: 0 };
+						dot.top = Math.max(dot.top, rank[i]!, rank[run.index]!);
+						dots.set(key, dot);
 						continue;
 					}
 					if (run.y === lastY) continue;
@@ -841,6 +867,7 @@ export function routeSchematicConnections(
 				}
 			}
 		}
+		for (const dot of dots.values()) append(joins, order[dot.top]!, dot);
 	}
 
 	const radius = SCHEMATIC_BRIDGE_RADIUS * 1000;
@@ -932,25 +959,28 @@ function overlapAllowed(l: { component: SchematicComponent; rect: IRect }, r: { 
 	return (l.component.kind === 'lifeline' && PINNED.has(r.component.kind)) || (r.component.kind === 'lifeline' && PINNED.has(l.component.kind));
 }
 
+/** Whole units, away from the limit, so that the position in a message is one that fits. */
+const wholeUnits = (v: number, up: boolean): number => Math.floor((up ? v + 999 : v) / 1000);
+
 function separationAdvice(m: IRect, f: IRect, origin: SchematicComponent): string {
 	const ox = (m.minX + m.maxX - f.minX - f.maxX) / 2;
 	const oy = (m.minY + m.maxY - f.minY - f.maxY) / 2;
 	const h = Math.abs(ox) >= Math.abs(oy);
 	const shift = h ? (ox >= 0 ? f.maxX - m.minX : f.minX - m.maxX) : oy >= 0 ? f.maxY - m.minY : f.minY - m.maxY;
 	const ov = h ? Math.min(m.maxX, f.maxX) - Math.max(m.minX, f.minX) : Math.min(m.maxY, f.maxY) - Math.max(m.minY, f.minY);
-	const amt = roundDiv(ov, 1000);
-	const target = roundDiv(toMilli(h ? origin.x : origin.y) + shift, 1000);
+	const amt = wholeUnits(ov, true);
+	const target = wholeUnits(toMilli(h ? origin.x : origin.y) + shift, shift > 0);
 	return `by ${amt} unit${amt === 1 ? '' : 's'} ${h ? 'horizontally' : 'vertically'}; move ${origin.id} to ${h ? 'x' : 'y'} ${shift > 0 ? '>=' : '<='} ${target}`;
 }
 
 export const SCHEMATIC_SHEET_MARGIN = 24;
 
 const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number, defaultLabels: SchematicLabelMode): boolean => {
-	if (c.kind === 'junction' && (c.labels ?? defaultLabels) === 'none') {
-		return r.minX >= x0 && r.maxX <= x1 && r.minY >= y0 && r.maxY <= y1;
-	}
-	const maxText = Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
-	return c.kind !== 'junction' && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
+	const meets = isMeetingPoint(c);
+	const bare = meets && (c.labels ?? defaultLabels) === 'none';
+	const x = bare ? 0 : Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
+	const y = bare ? 0 : 30_000;
+	return (bare || (!meets && c.kind !== 'ic' && c.labelPos === undefined)) && r.minX >= x0 + x && r.maxX <= x1 - x && r.minY >= y0 + y && r.maxY <= y1 - y;
 };
 
 /** Coordinates and extents are in thousandths of a sheet unit. */
@@ -1161,8 +1191,7 @@ function measureSheet(
 	for (let i = 0; i < document.components.length; i += 1) {
 		const c = document.components[i]!;
 		if (insideBox(c, rects[i]!, box.minX, box.minY, box.maxX, box.maxY, defaultLabels)) continue;
-		const ext = componentExtent(c, false, defaultLabels);
-		includeRect(box, ext);
+		includeRect(box, componentExtent(c, false, defaultLabels));
 	}
 	for (let i = 0; i < routes.length; i += 1) {
 		const route = routes[i]!;
@@ -1255,17 +1284,14 @@ export function validateSchematicGeometry(
 		if (insideBox(c, rects[i]!, 0, 0, width, height, defaultLabels)) continue;
 		const ext = componentExtent(c, false, defaultLabels);
 		if (ext.minX >= 0 && ext.minY >= 0 && ext.maxX <= width && ext.maxY <= height) continue;
-		const x = toMilli(c.x);
-		const y = toMilli(c.y);
-		const u = (v: number) => roundDiv(v, 1000);
 		const ov: string[] = [];
-		const add = (delta: number, desc: string, axis: string, pos: number, low: boolean) => {
-			if (delta > 0) ov.push(`extends ${u(delta)} ${desc}; move ${c.id} to ${axis} ${low ? '>=' : '<='} ${u(pos + (low ? delta : -delta))}`);
+		const add = (delta: number, desc: string, axis: 'x' | 'y', low: boolean) => {
+			if (delta > 0) ov.push(`extends ${wholeUnits(delta, true)} ${desc}; move ${c.id} to ${axis} ${low ? '>=' : '<='} ${wholeUnits(toMilli(c[axis]) + (low ? delta : -delta), low)}`);
 		};
-		add(-ext.minX, 'left of x=0', 'x', x, true);
-		add(ext.maxX - width, `past x=${bounds.width}`, 'x', x, false);
-		add(-ext.minY, 'above y=0', 'y', y, true);
-		add(ext.maxY - height, `past y=${bounds.height}`, 'y', y, false);
+		add(-ext.minX, 'left of x=0', 'x', true);
+		add(ext.maxX - width, `past x=${bounds.width}`, 'x', false);
+		add(-ext.minY, 'above y=0', 'y', true);
+		add(ext.maxY - height, `past y=${bounds.height}`, 'y', false);
 		fail(
 			`${c.id} geometry exceeds the declared ${bounds.width}x${bounds.height} bounds: ${ov.join(', and ')}. Widen the fence bounds if the diagram needs the room.`,
 			c.line,

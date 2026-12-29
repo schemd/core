@@ -268,8 +268,8 @@ const mutants = [
 	{
 		name: "connector labels remain routing obstacles",
 		file: "src/layout.ts",
-		from: "label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))",
-		to: "label: undefined",
+		from: "label: (route) => labelRectAt(c, midpoint(route)),",
+		to: "label: () => undefined,",
 		tests: ["tests/layout.test.ts"]
 	},
 	{
@@ -359,7 +359,7 @@ const mutants = [
 	{
 		name: "routing order is geometric, not declaration order",
 		file: "src/route.ts",
-		from: "\t\t\ta.key[0] - b.key[0] ||\n\t\t\ta.key[1] - b.key[1] ||\n\t\t\ta.key[2] - b.key[2] ||\n\t\t\ta.key[3] - b.key[3] ||\n",
+		from: "cmpPt(a.a, b.a) || cmpPt(a.b, b.b) || ",
 		to: "",
 		tests: ["tests/route.test.ts"]
 	},
@@ -646,28 +646,28 @@ const mutants = [
 	{
 		name: "equal-key drafts are ordered by their endpoints, not by source order",
 		file: "src/route.ts",
-		from: "\t\t\t(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||\n",
-		to: "",
+		from: " || cmpText(sigOf(a), sigOf(b)));",
+		to: ");",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
 		name: "a same-net crossing is marked with a dot",
 		file: "src/layout.ts",
-		from: "if (seenJoins.has(key)) continue;",
-		to: "if (true) continue;",
+		from: "for (const dot of dots.values()) append(joins, order[dot.top]!, dot);",
+		to: "",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
 		name: "the renderer draws every same-net dot, not only the junction",
 		file: "src/renderer.ts",
-		from: "\tif (routed.joins !== undefined) for (const p of routed.joins) jDots += dot(p, ' schematic-junction');",
-		to: "",
+		from: " + joins.map((p) => dot(p, true)).join('');",
+		to: ";",
 		tests: ["tests/renderer.test.ts","tests/regressions.test.ts"]
 	},
 	{
-		name: "batched output dots every same-net crossing too",
+		name: "the renderer draws the dot where a wire joins its net",
 		file: "src/renderer.ts",
-		from: "\t\tif (routed.joins !== undefined) for (const p of routed.joins) b.endpoints.push(dotD(p));",
+		from: " + (junction ? dot(junction, true) : '')",
 		to: "",
 		tests: ["tests/renderer.test.ts","tests/regressions.test.ts"]
 	},
@@ -761,6 +761,13 @@ const mutants = [
 		from: "else if (rel.kind === 'left-of') x = rg.minX - gap - atOrigin.maxX;",
 		to: "else if (rel.kind === 'left-of') x = rg.minX - gap - atOrigin.maxX + 1;",
 		tests: ["tests/placement.test.ts"]
+	},
+	{
+		name: "a lead stops before the text beside a test point",
+		file: "src/layout.ts",
+		from: "[TEXT_WIRE_CLEARANCE, 0]",
+		to: "[TEXT_WIRE_CLEARANCE]",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "a junction has no lead: its wires leave the node itself",
@@ -954,9 +961,128 @@ const mutants = [
 	{
 		name: "a junction's text sits beside its dot",
 		file: "src/layout.ts",
-		from: "\t\treturn !centred && c.kind === 'junction'",
-		to: "\t\treturn !centred && c.kind === 'nothing'",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "c.kind === 'testpoint';",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "the text of a test point sits beside its circle",
+		file: "src/layout.ts",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "!centred && c.kind === 'junction';",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a part beside a test point is placed clear of its text",
+		file: "src/layout.ts",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "!centred && isMeetingPoint(c);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a part beside a junction stays where it was",
+		file: "src/layout.ts",
+		from: "c.kind === 'testpoint' || (!centred && c.kind === 'junction');",
+		to: "isMeetingPoint(c);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a lower limit in a message is rounded up",
+		file: "src/layout.ts",
+		from: "(up ? v + 999 : v) / 1000",
+		to: "v / 1000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "an upper limit in a message is rounded down",
+		file: "src/layout.ts",
+		from: "(up ? v + 999 : v) / 1000",
+		to: "(v + 999) / 1000",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the color decides which connection of a loop is on top",
+		file: "src/layout.ts",
+		from: ".sort((a, b) => cmpText(connections[a]!.color.value, connections[b]!.color.value));",
+		to: ";",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "a loop in one net leaves the paint order of the other nets alone",
+		file: "src/layout.ts",
+		from: "const looped = (i: number) => nets.has(net(i));",
+		to: "const looped = (i: number) => nets.size > 0 || i < 0;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "crossing junctions inherit the top painted wire's color",
+		file: "src/layout.ts",
+		from: "dot.top = Math.max(dot.top, rank[i]!, rank[run.index]!);",
+		to: "dot.top = Math.max(rank[i]!, rank[run.index]!);",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "crossing junction ownership compares paint rank, not source index",
+		file: "src/layout.ts",
+		from: "rank[w] = at;",
+		to: "rank[w] = w;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "SVG recovery restores the order of the source",
+		file: "src/decompile.ts",
+		from: ".sort((a, b) => a[0] - b[0])",
+		to: "",
+		tests: ["tests/decompile.test.ts"]
+	},
+	{
+		name: "UML connectors with a loop are told apart by the ends they share",
+		file: "src/layout.ts",
+		from: "connections[i]!.netId ?? wires.find(i);",
+		to: "connections[i]!.netId;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "SVG recovery orders the wires of a subcircuit by the id of their trace",
+		file: "src/decompile.ts",
+		from: "?.[1] ?? line)",
+		to: " && line)",
+		tests: ["tests/decompile.test.ts"]
+	},
+	{
+		name: "the text of a test point is measured before its sheet is accepted",
+		file: "src/layout.ts",
+		from: "(!meets && c.kind !== 'ic'",
+		to: "(c.kind !== 'junction' && c.kind !== 'ic'",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "two connectors between the same sides are ordered by how they look",
+		file: "src/route.ts",
+		from: ",${w.look}`;",
+		to: "`;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "two wires of a net between the same pins are ordered by how they look",
+		file: "src/route.ts",
+		from: "\t\t\t\t\tcmpText(aw.look, bw.look) ||\n",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the marker of a wire is part of how it looks",
+		file: "src/layout.ts",
+		from: "[c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed]",
+		to: "[c.label, c.markerStart, c.color.value, c.width, c.dashed]",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the color of a wire is part of how it looks",
+		file: "src/layout.ts",
+		from: "[c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed]",
+		to: "[c.label, c.markerStart, c.markerEnd, c.width, c.dashed]",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "text set beside a part starts at its anchor",
@@ -1255,8 +1381,8 @@ const mutants = [
 	{
 		name: "wires need not keep clear of a label row that is not drawn",
 		file: "src/layout.ts",
-		from: "\tif (t.lb) out.push(row(t.lw, t.ly));",
-		to: "\tout.push(row(t.lw, t.ly));",
+		from: "...(t.lb ? [row(t.lw, t.ly)] : [])",
+		to: "row(t.lw, t.ly)",
 		tests: ["tests/labels.test.ts"]
 	},
 	{
