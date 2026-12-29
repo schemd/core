@@ -12,21 +12,32 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   below it left by the left and turned back, a short chain through a test point
   had no route, and of three wires only one reached it. It now has no lead, as a
   junction has none since 1.0. Its own net enters its circle along the two lines
-  through the centre alone, other nets still go around it, and a wire from above
-  or below still goes around its text.
+  through the centre alone, and other nets still go around it.
 - **An arrowhead no longer leaves a junction with many wires without a route.** A
   wire with an arrowhead at a junction cannot join its net beside it, so it needs
   one of the four sides, but plain wires could take all of them first. A net
   that has no route is now drawn again with those wires first, at a junction or a
   test point.
+- **The order of the lines no longer changes how wires between the same two pins
+  are drawn.** When a connection was written twice with another marker, color or
+  label, the first line got the whole path and the next one only the branch to
+  it. Connectors between the same sides of two UML boxes exchanged their lanes in
+  the same way. Their appearance now decides, so every order gives one drawing.
 
 ### Changed
 
+- **The name and the value of a test point stand at its upper right**, where a
+  junction has them. They were above and below the circle, so a wire from there
+  had to go around them. `label-pos=top` puts them above again, on two rows.
 - **Drawings with a wired test point can change.** Some documents that failed now
   compile, and a few crowded ones have no route any more. Four wires can meet
   there, and a fifth joins its net beside the test point. Five with an arrowhead
   there are refused, as at a junction. Other drawings can change only where a net
-  with an arrowhead had no route at the first try.
+  with an arrowhead had no route at the first try, or where two wires join the
+  same pins.
+- A document whose test point has a long name near the right edge of the sheet can
+  be refused now, because the text is on that side. The message gives the position
+  that fits.
 - Raise the compiler budget from 50.75 to 51 KiB gzip (44.5 to 44.75 KiB
   brotli-11) and the package budget from 54.5 to 54.75 KiB gzip for the wires of
   a test point. The package budget stays at 47.75 KiB brotli-11.

@@ -25,6 +25,7 @@ const wire = (from: RouterTerminal, to: RouterTerminal, net: number, extra: Part
 	group: -1,
 	joinFrom: false,
 	joinTo: false,
+	look: '',
 	...extra
 });
 const units = (points: readonly { x: number; y: number }[]) => points.map((p) => [p.x / U, p.y / U]);

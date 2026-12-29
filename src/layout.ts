@@ -197,7 +197,7 @@ export function componentTextLayout(c: SchematicComponent, defaultLabels: Schema
 	const [hwM, hhM] = halfExtents(c);
 	const hh = fromMilli(hhM);
 	if (pos === 'auto') {
-		return !centred && c.kind === 'junction'
+		return !centred && isMeetingPoint(c)
 			? { id, lb, x: 10, dy: -27, ly: -10, iw, lw, a: 'start' }
 			: { id, lb, x: 0, dy: -hh - 10, ly: hh + 19, iw, lw };
 	}
@@ -244,7 +244,7 @@ export function componentExtent(c: SchematicComponent, centred = false, defaultL
 	const bot = box.maxY;
 	if (!UML.has(c.kind)) {
 		for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);
-		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || c.kind !== 'junction')) {
+		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && (centred || !isMeetingPoint(c))) {
 			box.maxY = Math.max(box.maxY, bot + toMilli(19 + TEXT_DESCENT_GUTTER));
 		}
 	}
@@ -733,7 +733,8 @@ export function routeSchematicConnections(
 			joinTo: sig && c.markerEnd === 'none',
 			meetFrom: isMeetingPoint(ends.from.comp),
 			meetTo: isMeetingPoint(ends.to.comp),
-			label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))
+			label: (route) => labelRectAt(c, midpoint(route)),
+			look: [c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed].join('\0')
 		};
 	});
 
@@ -946,11 +947,11 @@ function separationAdvice(m: IRect, f: IRect, origin: SchematicComponent): strin
 export const SCHEMATIC_SHEET_MARGIN = 24;
 
 const insideBox = (c: SchematicComponent, r: IRect, x0: number, y0: number, x1: number, y1: number, defaultLabels: SchematicLabelMode): boolean => {
-	if (c.kind === 'junction' && (c.labels ?? defaultLabels) === 'none') {
+	if (isMeetingPoint(c) && (c.labels ?? defaultLabels) === 'none') {
 		return r.minX >= x0 && r.maxX <= x1 && r.minY >= y0 && r.maxY <= y1;
 	}
 	const maxText = Math.max(c.id.length, c.label.length) * 7_000 + 8_000;
-	return c.kind !== 'junction' && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
+	return !isMeetingPoint(c) && c.kind !== 'ic' && c.labelPos === undefined && r.minX >= x0 + maxText && r.maxX <= x1 - maxText && r.minY >= y0 + 30_000 && r.maxY <= y1 - 30_000;
 };
 
 /** Coordinates and extents are in thousandths of a sheet unit. */

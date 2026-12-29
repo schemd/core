@@ -268,8 +268,8 @@ const mutants = [
 	{
 		name: "connector labels remain routing obstacles",
 		file: "src/layout.ts",
-		from: "label: c.label === undefined ? undefined : (route) => labelRectAt(c, midpoint(route))",
-		to: "label: undefined",
+		from: "label: (route) => labelRectAt(c, midpoint(route)),",
+		to: "label: () => undefined,",
 		tests: ["tests/layout.test.ts"]
 	},
 	{
@@ -359,7 +359,7 @@ const mutants = [
 	{
 		name: "routing order is geometric, not declaration order",
 		file: "src/route.ts",
-		from: "\t\t\ta.key[0] - b.key[0] ||\n\t\t\ta.key[1] - b.key[1] ||\n\t\t\ta.key[2] - b.key[2] ||\n\t\t\ta.key[3] - b.key[3] ||\n",
+		from: "cmpPt(a.a, b.a) || cmpPt(a.b, b.b) || ",
 		to: "",
 		tests: ["tests/route.test.ts"]
 	},
@@ -646,8 +646,8 @@ const mutants = [
 	{
 		name: "equal-key drafts are ordered by their endpoints, not by source order",
 		file: "src/route.ts",
-		from: "\t\t\t(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||\n",
-		to: "",
+		from: " || cmpText(sigOf(a), sigOf(b)));",
+		to: ");",
 		tests: ["tests/layout.test.ts","tests/regressions.test.ts","tests/route.test.ts","tests/trunk.test.ts"]
 	},
 	{
@@ -954,9 +954,51 @@ const mutants = [
 	{
 		name: "a junction's text sits beside its dot",
 		file: "src/layout.ts",
-		from: "\t\treturn !centred && c.kind === 'junction'",
-		to: "\t\treturn !centred && c.kind === 'nothing'",
+		from: "\t\treturn !centred && isMeetingPoint(c)",
+		to: "\t\treturn !centred && false",
 		tests: ["tests/regressions.test.ts","tests/trunk.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "the text of a test point sits beside its circle",
+		file: "src/layout.ts",
+		from: "\t\treturn !centred && isMeetingPoint(c)",
+		to: "\t\treturn !centred && c.kind === 'junction'",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the text of a test point is measured before its sheet is accepted",
+		file: "src/layout.ts",
+		from: "return !isMeetingPoint(c) && c.kind !== 'ic'",
+		to: "return c.kind !== 'junction' && c.kind !== 'ic'",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "two connectors between the same sides are ordered by how they look",
+		file: "src/route.ts",
+		from: ",${w.look}`;",
+		to: "`;",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "two wires of a net between the same pins are ordered by how they look",
+		file: "src/route.ts",
+		from: "\t\t\t\t\tcmpText(aw.look, bw.look) ||\n",
+		to: "",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the marker of a wire is part of how it looks",
+		file: "src/layout.ts",
+		from: "[c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed]",
+		to: "[c.label, c.markerStart, c.color.value, c.width, c.dashed]",
+		tests: ["tests/regressions.test.ts"]
+	},
+	{
+		name: "the color of a wire is part of how it looks",
+		file: "src/layout.ts",
+		from: "[c.label, c.markerStart, c.markerEnd, c.color.value, c.width, c.dashed]",
+		to: "[c.label, c.markerStart, c.markerEnd, c.width, c.dashed]",
+		tests: ["tests/regressions.test.ts"]
 	},
 	{
 		name: "text set beside a part starts at its anchor",

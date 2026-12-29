@@ -33,7 +33,9 @@ export interface RouterWire {
 	readonly joinTo: boolean;
 	readonly meetFrom?: boolean;
 	readonly meetTo?: boolean;
-	readonly label?: ((points: readonly IPoint[]) => IRect | undefined) | undefined;
+	readonly label?: (points: readonly IPoint[]) => IRect | undefined;
+	/** What a reader sees of it, so that two wires between the same pins do not depend on the order of their lines. */
+	readonly look: string;
 }
 
 export interface RouterFixed {
@@ -163,6 +165,8 @@ interface Unit {
 	/** Which of its wires go first: 1 those with a marker 12 units long, 2 the others that cannot join the net, 3 both. */
 	first?: number;
 }
+
+const cmpText = (a: string, b: string): number => +(a > b) - +(a < b);
 
 const findX = (pts: readonly IPoint[], lo: number): number => bsearch(pts.length, (m) => pts[m]!.x <= lo);
 
@@ -474,12 +478,12 @@ export function routeWires(input: RouterInput): RouterResult {
 	for (const f of input.fixed) fixed.add(f, spanOf(f.a, f.b));
 
 	const groups = new Map<number, number[]>();
-	const drafts: { net: number; wires: number[]; tree: boolean; key: [number, number, number, number]; sig?: string }[] = [];
+	const drafts: { net: number; wires: number[]; tree: boolean; a: IPoint; b: IPoint; sig?: string }[] = [];
 	const sigOf = (d: (typeof drafts)[number]): string =>
 		(d.sig ??= d.wires
 			.map((i) => {
 				const w = wires[i]!;
-				return `${w.from.point.x},${w.from.point.y},${w.to.point.x},${w.to.point.y}`;
+				return `${w.from.point.x},${w.from.point.y},${w.to.point.x},${w.to.point.y},${w.look}`;
 			})
 			.sort()
 			.join(';'));
@@ -496,7 +500,7 @@ export function routeWires(input: RouterInput): RouterResult {
 				second = high;
 			}
 		}
-		drafts.push({ net: wires[members[0]!]!.net, wires: members, tree, key: [best!.x, best!.y, second!.x, second!.y] });
+		drafts.push({ net: wires[members[0]!]!.net, wires: members, tree, a: best!, b: second! });
 	};
 	for (let i = 0; i < wires.length; i += 1) {
 		const g = wires[i]!.group;
@@ -504,15 +508,7 @@ export function routeWires(input: RouterInput): RouterResult {
 		else append(groups, g, i);
 	}
 	for (const members of groups.values()) makeDraft(members, true);
-	drafts.sort(
-		(a, b) =>
-			a.key[0] - b.key[0] ||
-			a.key[1] - b.key[1] ||
-			a.key[2] - b.key[2] ||
-			a.key[3] - b.key[3] ||
-			(sigOf(a) > sigOf(b) ? 1 : sigOf(a) < sigOf(b) ? -1 : 0) ||
-			a.wires[0]! - b.wires[0]!
-	);
+	drafts.sort((a, b) => cmpPt(a.a, b.a) || cmpPt(a.b, b.b) || cmpText(sigOf(a), sigOf(b)));
 	const units: Unit[] = drafts.map((d, index) => {
 		unitCopper.push([]);
 		for (const wi of d.wires) unitOf[wi] = index;
@@ -1065,7 +1061,7 @@ export function routeWires(input: RouterInput): RouterResult {
 			pts.set(pointKey(p.b), p.b);
 		}
 		for (const p of ends) pts.set(pointKey(p), p);
-		const entries = [...pts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+		const entries = [...pts.entries()].sort((a, b) => cmpText(a[0], b[0]));
 		const n = entries.length;
 		const ptArr = entries.map((e) => e[1]);
 		const idOf = new Map(entries.map((e, i) => [e[0], i]));
@@ -1199,7 +1195,7 @@ export function routeWires(input: RouterInput): RouterResult {
 					cmpPt(aA.point, bA.point) ||
 					+bf - +af ||
 					+(bf ? bw.joinFrom : bw.joinTo) - +(af ? aw.joinFrom : aw.joinTo) ||
-					+(aw.label !== undefined) - +(bw.label !== undefined) ||
+					cmpText(aw.look, bw.look) ||
 					ai - bi) < 0
 			);
 		};
