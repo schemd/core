@@ -82,8 +82,7 @@ function growTyped<T extends Uint32Array | Int32Array | Float64Array>(arr: T, ca
 	return out;
 }
 
-const CELL = 131_072;
-const X_OFF = 65_536;
+const CELL = 128_000;
 const EMPTY: readonly never[] = [];
 
 export class Buckets<T> {
@@ -97,10 +96,10 @@ export class Buckets<T> {
 	add(item: T, rect: IRect): void {
 		const id = this.items.push(item) - 1;
 		if (id >= this.stamps.length) this.stamps = growTyped(this.stamps, this.stamps.length * 2);
-		const x1 = Math.floor((rect.maxX + X_OFF) / CELL);
+		const x1 = Math.floor(rect.maxX / CELL);
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
-		for (let x = Math.floor((rect.minX + X_OFF) / CELL); x <= x1; x += 1) {
+		for (let x = Math.floor(rect.minX / CELL); x <= x1; x += 1) {
 			const base = (x + 16_384) * 32_768 + 16_384;
 			for (let y = y0; y <= y1; y += 1) append(this.cells, base + y, id);
 		}
@@ -110,8 +109,8 @@ export class Buckets<T> {
 		const items = this.items;
 		const len = items.length;
 		if (len === 0) return items;
-		const x0 = Math.floor((rect.minX + X_OFF) / CELL);
-		const x1 = Math.floor((rect.maxX + X_OFF) / CELL);
+		const x0 = Math.floor(rect.minX / CELL);
+		const x1 = Math.floor(rect.maxX / CELL);
 		const y0 = Math.floor(rect.minY / CELL);
 		const y1 = Math.floor(rect.maxY / CELL);
 		const out = this.out;

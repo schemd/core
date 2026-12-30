@@ -1134,7 +1134,7 @@ function placeAnnotations(
 				let cost = passed[flip]!;
 				let free = true;
 				for (const box of g.boxes) {
-					for (const t of taken.query(box, true)) {
+					for (const t of taken.query(box)) {
 						if (overlaps(t.rect, box)) {
 							free = false;
 							clash = t.line;

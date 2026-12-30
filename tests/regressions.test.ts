@@ -23,7 +23,9 @@ import {
 	renderSchematic,
 	resolvePortPoint,
 	routeConnections,
+	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LIMITS,
+	SCHEMATIC_STANDARDS,
 	SCHEMD_OUTPUT_MODES,
 	type SchematicComponent,
 	type SchematicConnection,
@@ -1737,5 +1739,22 @@ Q1.out -> B.in2 #blue [ortho]`,
 			{ title: 'fitted barrier' }
 		).svg;
 		expect(fittedBarrier).toContain('stroke-dasharray="4 3" d="M 0 -68 V 68"');
+	});
+
+	test('keeps default ieee standard and both label mode even if exported enum arrays are reordered', () => {
+		const source = 'resistor:R1 "1 k" at (100,100) #amber';
+		const baseline = compileSchematic(source, { title: 'defaults' }).svg;
+		const origStandards = [...SCHEMATIC_STANDARDS];
+		const origLabelModes = [...SCHEMATIC_LABEL_MODES];
+		const standards = SCHEMATIC_STANDARDS as unknown as string[];
+		const labelModes = SCHEMATIC_LABEL_MODES as unknown as string[];
+		try {
+			standards.sort();
+			labelModes.reverse();
+			expect(compileSchematic(source, { title: 'defaults' }).svg).toBe(baseline);
+		} finally {
+			standards.splice(0, standards.length, ...origStandards);
+			labelModes.splice(0, labelModes.length, ...origLabelModes);
+		}
 	});
 });

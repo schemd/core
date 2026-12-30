@@ -13,44 +13,43 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   - Cache connection paint order on parsed geometry, skip `NON_ASCII` scans on
     ASCII wire paths, bypass marker/dot helpers for plain markerless wires, and
     share cached math-label rendering across components and annotations.
-  - Offset the spatial bucket X-grid (`CELL = 131_072`, `X_OFF = 65_536`) to
-    avoid straddling boundaries on aligned stacks while preserving Y boundaries
-    and deterministic ordered queries for overlap diagnostics, deduplicate axis
-    coordinates in place, skip far-marker bend penalties when none are present,
-    fuse A* edge/avoid checks, and reuse scratch buffers in multi-wire copper
-    graph traversal.
+  - Deduplicate router axis coordinates in place, skip far-marker bend
+    penalties when none are present, fuse A* edge/avoid checks, and reuse
+    scratch buffers in multi-wire copper graph traversal while preserving the
+    exact `v1.11.0` spatial bucket grid (`CELL = 128_000`) and conflict order.
   - Benchmark improvements over `1.11.0` (interleaved in-process A/B, Node
-    v26.13.1 on darwin-arm64): repeated annotated rendering `1.857 → 1.137 ms`
-    (`1.63×`; `scripts/benchmark.mjs` `first512`: `1.318 → 0.638 ms`, `2.07×`),
-    `vertical-stack-8000` `7.588 → 5.544 ms` (`1.37×`; standalone `5.866 ms`),
-    `serpentine-long-route` `2.553 → 2.000 ms` (`1.28×`; standalone `1.924 ms`),
-    `maximum-512-components` `0.706 → 0.589 ms` (`1.20×`; standalone `0.735 ms`),
-    `contended-12-wire-bus` `0.524 → 0.436 ms` (`1.20×`; standalone `0.645 ms`),
-    `dense-16x16-routing` `2.089 → 1.828 ms` (`1.14×`), and `simple-rc`
-    `0.175 → 0.168 ms` (`1.04×`).
+    v26.13.1 on darwin-arm64): repeated annotated rendering `1.761 → 1.021 ms`
+    (`1.72×`; `scripts/benchmark.mjs` `first512`: `1.318 → 0.611 ms`, `2.16×`),
+    `maximum-512-components` `0.755 → 0.582 ms` (`1.30×`), `vertical-stack-8000`
+    `7.761 → 6.008 ms` (`1.29×`), `serpentine-long-route` `2.519 → 2.030 ms`
+    (`1.24×`), `contended-12-wire-bus` `0.621 → 0.522 ms` (`1.19×`),
+    `dense-16x16-routing` `2.078 → 1.859 ms` (`1.12×`), and `simple-rc`
+    `0.180 → 0.174 ms` (`1.03×`).
 - **Smaller bundles and unpacked npm package across every tracked target.**
   - Consolidate symbol parsing/drawing/resolution helpers, schema option tables,
-    limit enum validators, netlist terminal deduplication, layout
-    overlap/endpoint maps, and grammar declaration types (`-518 B` in
-    `grammar.d.ts`).
-  - Reduce the unpacked npm package from `247,041 B` to `245,253 B` (`-1,788 B`,
-    `2,555 B` under budget).
+    limit enum validators (retaining explicit `'both'` and `'ieee'` defaults),
+    netlist terminal deduplication, layout overlap/endpoint maps, and grammar
+    declaration types (`-518 B` in `grammar.d.ts`).
+  - Reduce the unpacked npm package from `247,041 B` to `245,233 B` (`-1,808 B`,
+    `2,575 B` under budget).
 
 ### Verified
 
-- Source bundles: compiler `133,806 B` minified / `45,694 B` brotli-11 /
-  `52,120 B` gzip; package `143,402 B` minified / `48,948 B` brotli-11 /
-  `55,911 B` gzip; schema `10,068 B` minified / `3,836 B` brotli-11 / `4,350 B`
-  gzip. Built bundles: compiler `132,646 B` minified / `45,797 B` brotli-11 /
-  `52,057 B` gzip; package `142,008 B` minified / `48,862 B` brotli-11 /
-  `55,741 B` gzip; schema `9,468 B` minified / `3,915 B` brotli-11 / `4,420 B`
+- Source bundles: compiler `133,786 B` minified / `45,643 B` brotli-11 /
+  `52,115 B` gzip; package `143,382 B` minified / `48,940 B` brotli-11 /
+  `55,892 B` gzip; schema `10,068 B` minified / `3,836 B` brotli-11 / `4,350 B`
+  gzip. Built bundles: compiler `132,626 B` minified / `45,774 B` brotli-11 /
+  `52,046 B` gzip; package `141,988 B` minified / `48,891 B` brotli-11 /
+  `55,733 B` gzip; schema `9,468 B` minified / `3,915 B` brotli-11 / `4,420 B`
   gzip. All 19 size metrics are strictly below `1.11.0`.
-- All 1,455 tests pass across 44 suites with 100% statement, branch, function
+- All 1,456 tests pass across 44 suites with 100% statement, branch, function
   and line coverage; 257/257 mutants are killed; 10/10 Playwright visual tests
   pass; 20,000/20,000 contract fuzz cases hold; all 278 benchmark and corpus
-  SHA-256 digests and 4,919 differential routing, symbol/quantum, and
-  annotation-diagnostic cases match `1.11.0` byte-for-byte; and the contract is
-  verified for `1.11.1` (`115 kinds, 21 vectors`,
+  SHA-256 digests and 5,175 differential routing, symbol/quantum, and
+  annotation-diagnostic cases (including 256 cell-straddling horizontal offsets
+  on both `parseSchematic` and `diagnoseSchematic`) match `1.11.0`
+  byte-for-byte; and the contract is verified for `1.11.1` (`115 kinds, 21
+  vectors`,
   `1560fcda382d5d48efb4e983cd02f96d67f889ce4b68d5f79f0369ae0804710f`).
 
 ## [1.11.0] - 2026-12-28
