@@ -125,8 +125,8 @@ const TEXT_WIRE_CLEARANCE = 4_000;
 
 export const orientationQuarterTurn = (orientation: SchematicOrientation): SchematicQuarterTurn => TURNS[orientation]!;
 export const composeQuarterTurns = (a: SchematicQuarterTurn, b: SchematicQuarterTurn): SchematicQuarterTurn => ((a + b) & 3) as SchematicQuarterTurn;
-export const inverseQuarterTurn = (t: SchematicQuarterTurn): SchematicQuarterTurn => ((4 - t) & 3) as SchematicQuarterTurn;
-export const rotateQuarterPoint = (p: SchematicPoint, t: SchematicQuarterTurn): SchematicPoint => rotate(p, t);
+export const inverseQuarterTurn = (t: SchematicQuarterTurn): SchematicQuarterTurn => (-t & 3) as SchematicQuarterTurn;
+export const rotateQuarterPoint: (p: SchematicPoint, t: SchematicQuarterTurn) => SchematicPoint = rotate;
 export const rotateQuarterExtents = (e: SchematicHalfExtents, t: SchematicQuarterTurn): SchematicHalfExtents =>
 	t % 2 === 0 ? { halfWidth: e.halfWidth + 0, halfHeight: e.halfHeight + 0 } : { halfWidth: e.halfHeight + 0, halfHeight: e.halfWidth + 0 };
 
@@ -143,8 +143,8 @@ export const isUmlKind = (kind: string): boolean => UML.has(kind);
 export const isUmlComponent = (c: SchematicComponent): c is UmlComponent => UML.has(c.kind);
 
 const milliPoint = (p: SchematicPoint): IPoint => ({ x: toMilli(p.x), y: toMilli(p.y) });
-const unitPoint = (p: IPoint): SchematicPoint => ({ x: fromMilli(p.x), y: fromMilli(p.y) });
-const rectUnits = (r: IRect): SchematicRectangle => ({ minX: fromMilli(r.minX), minY: fromMilli(r.minY), maxX: fromMilli(r.maxX), maxY: fromMilli(r.maxY) });
+const unitPoint = (p: IPoint): SchematicPoint => ({ x: p.x / 1000, y: p.y / 1000 });
+const rectUnits = (r: IRect): SchematicRectangle => ({ minX: r.minX / 1000, minY: r.minY / 1000, maxX: r.maxX / 1000, maxY: r.maxY / 1000 });
 
 export function positionIcPin(component: IntegratedCircuitComponent, side: IcPinSide, index: number): SchematicPoint {
 	if (!Number.isInteger(index) || index < 0 || index >= component.pins[side].length) {
@@ -161,13 +161,13 @@ function requirePort(component: SchematicComponent, port: string): PlacedPort {
 	return resolvePlaced(component, port) ?? missingPort(component, port);
 }
 
-const portGeom = (p: PlacedPort) => ({ point: unitPoint(p.point), normal: { x: p.normal.x, y: p.normal.y } });
+const portGeom = (p: PlacedPort) => ({ point: unitPoint(p.point), normal: { ...p.normal } });
 export const resolvePortPoint = (c: SchematicComponent, port: string): SchematicPoint => unitPoint(requirePort(c, port).point);
 export const resolvePortGeometry = (c: SchematicComponent, port: string): { readonly point: SchematicPoint; readonly normal: SchematicPoint } => portGeom(requirePort(c, port));
 export const enumerateComponentPorts = (c: SchematicComponent): readonly ComponentPort[] => placedPorts(c).map((p) => ({ id: p.id, ...portGeom(p) }));
 export const canonicalPortName = (component: SchematicComponent, port: string): string => canonicalName(component, port) ?? missingPort(component, port);
 
-export function bodyRect(component: SchematicComponent, clearance: number): SchematicRectangle {
+export function bodyRect(component: SchematicComponent, clearance = 0): SchematicRectangle {
 	const [w, h] = halfExtents(component);
 	const x = toMilli(component.x);
 	const y = toMilli(component.y);
@@ -242,12 +242,12 @@ function includeRect(box: SchematicRectangle, r: IRect): void {
 }
 
 export function componentExtent(c: SchematicComponent, centred = false, defaultLabels: SchematicLabelMode = 'both'): SchematicRectangle {
-	const box = bodyRect(c, 0);
+	const box = bodyRect(c);
 	const bot = box.maxY;
 	if (!UML.has(c.kind)) {
 		for (const t of labelRects(c, defaultLabels, centred)) includeRect(box, t);
 		if ((c.labels ?? defaultLabels) === 'both' && (c.labelPos ?? 'auto') === 'auto' && c.label === '' && !textBeside(c, centred)) {
-			box.maxY = Math.max(box.maxY, bot + toMilli(19 + TEXT_DESCENT_GUTTER));
+			box.maxY = Math.max(box.maxY, bot + 24_000);
 		}
 	}
 	const r = PORT_HOTSPOT_RADIUS * 1000;
@@ -393,13 +393,14 @@ function orthogonalPathData(
 	net: number,
 	line: number
 ): { d: string; extrema: IPoint[] } {
-	let d = `M ${fmt(pts[0]!.x)} ${fmt(pts[0]!.y)}`;
+	const f = (v: number): number => v / 1000 + 0;
+	let d = `M ${f(pts[0]!.x)} ${f(pts[0]!.y)}`;
 	const extrema: IPoint[] = [pts[0]!];
 	for (let i = 1; i < pts.length; i += 1) {
 		const a = pts[i - 1]!;
 		const b = pts[i]!;
 		if (a.y === b.y) {
-			d += ` H ${fmt(b.x)}`;
+			d += ` H ${f(b.x)}`;
 			extrema.push(b);
 			continue;
 		}
@@ -420,14 +421,14 @@ function orthogonalPathData(
 				);
 				if (r < 1) fail('Wire crossings are too close to render distinct bridge arcs.', line, undefined, 'routing');
 				const dr = dir * r;
-				if (y - dr !== cur) d += ` V ${fmt(y - dr)}`;
-				d += ` A ${fmt(r)} ${fmt(r)} 0 0 ${dir > 0 ? 0 : 1} ${fmt(a.x)} ${fmt(y + dr)}`;
+				if (y - dr !== cur) d += ` V ${f(y - dr)}`;
+				d += ` A ${f(r)} ${f(r)} 0 0 ${dir > 0 ? 0 : 1} ${f(a.x)} ${f(y + dr)}`;
 				cur = y + dr;
 				extrema.push({ x: a.x, y: y - dr }, { x: a.x - r, y }, { x: a.x, y: y + dr });
 			}
-			if (cur !== b.y) d += ` V ${fmt(b.y)}`;
+			if (cur !== b.y) d += ` V ${f(b.y)}`;
 		} else {
-			d += ` V ${fmt(b.y)}`;
+			d += ` V ${f(b.y)}`;
 		}
 		extrema.push(b);
 	}
@@ -442,13 +443,14 @@ const isMeetingPoint = (c: SchematicComponent): boolean => c.kind === 'junction'
  * each other, so there the color decides which is on top. All other nets keep the order of the source.
  */
 export function paintOrder(connections: readonly SchematicConnection[]): number[] {
-	const wires = unions(connections.length);
-	const pins = new Map<string, number>();
 	const order = [...connections.keys()];
+	const wires = unions(order.length);
+	const pins = new Map<string, number>();
 	const closing = order.filter((i) => {
 		wires.tie(pins, epKey(connections[i]!.from), i);
 		return wires.tie(pins, epKey(connections[i]!.to), i);
 	});
+	if (closing.length === 0) return order;
 	/* A UML connector has no net, so there the connectors that share their ends stand for it. */
 	const net = (i: number) => connections[i]!.netId ?? wires.find(i);
 	const nets = new Set(closing.map(net));
@@ -474,24 +476,21 @@ export function routeSchematicConnections(
 	const clearance = SCHEMATIC_OBSTACLE_CLEARANCE * 1000;
 	const obstacles: RouterObstacle[] = [];
 	const testPointLabels = new Buckets<IRect>();
-	const hasNonOrtho = connections.some((c) => c.curve !== 'ortho');
 	const occupied = new Buckets<{ owner: string; rect: IRect; body?: boolean; comp?: SchematicComponent; pin?: string; point?: IPoint }>();
 	const wired = new Map<string, number>();
 	const fromKeys = connections.map((c) => epKey(c.from));
 	const toKeys = connections.map((c) => epKey(c.to));
 	const identity = contactIdentities(connections, fromKeys, toKeys, wired);
 	const netTerminals = new Map<number, Set<string>>();
-	if (hasNonOrtho) {
-		for (let i = 0; i < connections.length; i += 1) {
-			let set = netTerminals.get(identity[i]!);
-			if (set === undefined) netTerminals.set(identity[i]!, (set = new Set()));
-			set.add(fromKeys[i]!).add(toKeys[i]!);
-		}
+	for (let i = 0; i < connections.length; i += 1) {
+		let set = netTerminals.get(identity[i]!);
+		if (set === undefined) netTerminals.set(identity[i]!, (set = new Set()));
+		set.add(fromKeys[i]!).add(toKeys[i]!);
 	}
 	for (let i = 0; i < list.length; i += 1) {
 		const c = list[i]!;
 		owners.set(c.id, i);
-		const body = preBodies?.[i] ?? bodyRect(c, 0);
+		const body = preBodies?.[i] ?? bodyRect(c);
 		obstacles.push({ owner: i, kind: isMeetingPoint(c) ? 'node' : 'body', rect: body }, { owner: i, kind: 'expanded', rect: inflate(body, clearance) });
 		/* The net of a test point enters its circle along the lines through its centre alone. */
 		if (c.kind === 'testpoint' && wired.has(`${c.id}.node`)) {
@@ -560,19 +559,16 @@ export function routeSchematicConnections(
 				fail(`${routeKind} route intersects ${e.owner}; use an orthogonal route or move the obstacle.`, c.line, undefined, 'routing');
 			}
 		}
-		if (isBez) {
-			points[i] = [start, cA, cB, end];
-			routes[i] = {
-				curve: 'bezier',
-				d: `M ${fmt(start.x)} ${fmt(start.y)} C ${fmt(cA.x)} ${fmt(cA.y)}, ${fmt(cB.x)} ${fmt(cB.y)}, ${fmt(end.x)} ${fmt(end.y)}`,
-				points: [unitPoint(start), unitPoint(cA), unitPoint(cB), unitPoint(end)]
-			};
-			chords = flattenCubic(start, cA, cB, end);
-		} else {
-			points[i] = [start, end];
-			routes[i] = { curve: 'line', d: `M ${fmt(start.x)} ${fmt(start.y)} L ${fmt(end.x)} ${fmt(end.y)}`, points: [unitPoint(start), unitPoint(end)] };
-			chords = [start, end];
-		}
+		const pts = isBez ? [start, cA, cB, end] : [start, end];
+		points[i] = pts;
+		routes[i] = {
+			curve: c.curve,
+			d: isBez
+				? `M ${fmt(start.x)} ${fmt(start.y)} C ${fmt(cA.x)} ${fmt(cA.y)}, ${fmt(cB.x)} ${fmt(cB.y)}, ${fmt(end.x)} ${fmt(end.y)}`
+				: `M ${fmt(start.x)} ${fmt(start.y)} L ${fmt(end.x)} ${fmt(end.y)}`,
+			points: pts.map(unitPoint) as unknown as [SchematicPoint, SchematicPoint, ...SchematicPoint[]]
+		};
+		chords = isBez ? flattenCubic(start, cA, cB, end) : pts;
 		checkMarkers(c, points[i]!, occupied);
 		const myNet = netTerminals.get(identity[i]!)!;
 		// checkMarkers reuses the bucket query buffer, invalidating candidates.
@@ -636,7 +632,7 @@ export function routeSchematicConnections(
 			termCache.set(key, res);
 			return res;
 		}
-		const body = preBodies?.[owner] ?? bodyRect(comp, 0);
+		const body = preBodies?.[owner] ?? bodyRect(comp);
 		let esc = {
 			x: placed.normal.x < 0 ? body.minX - clearance : placed.normal.x > 0 ? body.maxX + clearance : placed.point.x,
 			y: placed.normal.y < 0 ? body.minY - clearance : placed.normal.y > 0 ? body.maxY + clearance : placed.point.y
@@ -871,23 +867,18 @@ export function routeSchematicConnections(
 	}
 
 	const radius = SCHEMATIC_BRIDGE_RADIUS * 1000;
-	const ends = new Map<number, Map<number, number[]>>();
+	const ends = new Map<string, number[]>();
 	if (crossingCount > 0) {
 		verticals.sort((l, r) => l.x - r.x);
-		const addEnd = (net: number, x: number, y: number): void => {
-			let byX = ends.get(net);
-			if (byX === undefined) ends.set(net, (byX = new Map()));
-			append(byX, x, y);
-		};
 		for (const i of orthogonal) {
 			const pts = points[i]!;
 			const net = identity[i]!;
-			addEnd(net, pts[0]!.x, pts[0]!.y);
-			addEnd(net, pts.at(-1)!.x, pts.at(-1)!.y);
+			append(ends, `${net},${pts[0]!.x}`, pts[0]!.y);
+			append(ends, `${net},${pts.at(-1)!.x}`, pts.at(-1)!.y);
 		}
 	}
 	const roomFor = (myNet: number, x: number): ((y: number) => number) => {
-		const segEnds = ends.get(myNet)?.get(x);
+		const segEnds = ends.get(`${myNet},${x}`);
 		const minX = x - 2 * radius;
 		const vStart = bsearch(verticals.length, (m) => verticals[m]!.x <= minX);
 		let vEnd = vStart;
@@ -948,15 +939,15 @@ const PINNED = new Set('activation execution destruction'.split(' '));
 
 function overlapAllowed(l: { component: SchematicComponent; rect: IRect }, r: { component: SchematicComponent; rect: IRect }): boolean {
 	for (const [box, child] of [[l, r], [r, l]] as const) {
+		if (box.component.kind === 'lifeline' && PINNED.has(child.component.kind)) return true;
 		if (!CONTAINERS.has(box.component.kind)) continue;
 		if (contains(box.rect, child.rect)) return true;
 		if (child.component.kind === 'component-port' || child.component.kind === 'gate') {
-			const x = toMilli(child.component.x);
-			const y = toMilli(child.component.y);
-			if (x >= box.rect.minX && x <= box.rect.maxX && y >= box.rect.minY && y <= box.rect.maxY) return true;
+			const p = milliPoint(child.component);
+			if (contains(box.rect, spanOf(p, p))) return true;
 		}
 	}
-	return (l.component.kind === 'lifeline' && PINNED.has(r.component.kind)) || (r.component.kind === 'lifeline' && PINNED.has(l.component.kind));
+	return false;
 }
 
 /** Whole units, away from the limit, so that the position in a message is one that fits. */
@@ -1016,7 +1007,8 @@ export function resolveAnnotationGeometry(
 	let ux: number;
 	let uy: number;
 	let half = 12_000;
-	let reach = [12_000, 12_000, 12_000, 12_000];
+	const r0 = isVoltage || a.connectionIndex === undefined ? 18_000 : 12_000;
+	let reach = [r0, r0, r0, r0];
 	let slack = -1;
 	if (!isVoltage && a.connectionIndex !== undefined) {
 		const forward = connections[a.connectionIndex]!.from.componentId === a.from.componentId;
@@ -1035,9 +1027,8 @@ export function resolveAnnotationGeometry(
 		half = isVoltage ? len / 2 - Math.min(8_000, len * 0.15) : Math.min(12_000, Math.max(6_000, len * 0.22));
 		// A voltage arrow points at its positive end.
 		if (isVoltage && !isSigns) half = -half;
-		reach = [18_000, 18_000, 18_000, 18_000];
 		if (a.from.componentId === a.to.componentId) {
-			const box = bodyRect(part, 0);
+			const box = bodyRect(part);
 			for (const r of labelRects(part, defaultLabels)) includeRect(box, r);
 			const x = toMilli(part.x);
 			const y = toMilli(part.y);
@@ -1108,7 +1099,7 @@ function placeAnnotations(
 	const obstacles = new Buckets<{ rect: IRect; solid: boolean; a: IPoint | undefined; b: IPoint | undefined }>();
 	const block = (rect: IRect, solid: boolean, a?: IPoint, b?: IPoint): void => obstacles.add({ rect, solid, a, b }, rect);
 	for (const c of document.components) {
-		if (!CONTAINERS.has(c.kind)) block(bodyRect(c, 0), true);
+		if (!CONTAINERS.has(c.kind)) block(bodyRect(c), true);
 		for (const rect of labelRects(c, labels)) block(rect, false);
 	}
 	routes.forEach((route, i) => {
@@ -1234,7 +1225,7 @@ export function validateSchematicGeometry(
 	const ordered: { component: SchematicComponent; rect: IRect }[] = new Array(n);
 	for (let i = 0; i < n; i += 1) {
 		const component = comps[i]!;
-		const rect = bodyRect(component, 0);
+		const rect = bodyRect(component);
 		rects[i] = rect;
 		ordered[i] = { component, rect };
 	}

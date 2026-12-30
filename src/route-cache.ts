@@ -9,6 +9,7 @@ interface CachedDoc {
 	readonly sheet: SchematicSheet;
 	readonly placements: readonly SchematicPlacement[];
 	readonly routing: SchematicRoutingReport;
+	order?: readonly number[];
 }
 
 const cache = new WeakMap<SchematicDocument, CachedDoc>();

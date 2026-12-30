@@ -76,7 +76,7 @@ const DEC = '-?\\d+(?:\\.\\d+)?';
 const COMP_SRC = `^(${ID}):(${ID})(?:\\s+"([^"]+)")?\\s+at\\s+\\((${DEC}),\\s*(${DEC})\\)\\s+(.+)$`;
 const CONN_SRC = `^(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})\\s+(.+)$`;
 const ANNO_SRC = `^(voltage|current)(?:\\s+"([^"]*)")?\\s+(across|along)\\s+(${ID})\\.(${PORT})\\s*->\\s*(${ID})\\.(${PORT})(?:\\s+(.*))?$`;
-const COMP_FAST = new RegExp(COMP_SRC);
+export const COMP_FAST = new RegExp(COMP_SRC);
 const CONN_FAST = new RegExp(CONN_SRC);
 const ANNO_FAST = new RegExp(ANNO_SRC);
 const COMPONENT = new RegExp(COMP_SRC, 'd');
@@ -303,18 +303,14 @@ const OPEN_ENDED = new Set('dependency message asynchronous return control-flow 
 export const DASHED_REL = new Set('dependency realization return include extend'.split(' '));
 
 export function parseConnectionOptions(raw: string | undefined, line: number): ConnectionOptions {
-	const opts: ConnectionOptions = {
+	const opts = {
 		curve: 'line',
 		markerStart: 'none',
 		markerEnd: 'none',
 		relation: 'signal',
-		label: undefined,
 		dashed: false,
-		signalKind: undefined,
-		net: undefined,
-		width: undefined,
 		trunk: false
-	};
+	} as ConnectionOptions;
 	if (raw === undefined || raw === 'line' || raw === 'ortho' || raw === 'bezier') {
 		if (raw !== undefined) opts.curve = raw;
 		return opts;
@@ -325,71 +321,70 @@ export function parseConnectionOptions(raw: string | undefined, line: number): C
 		if (seen.has(key)) err(`Connection ${label} can only be declared once.`);
 		seen.add(key);
 	};
-	const trimmed = raw.trim();
-	if (trimmed !== '') {
-		for (const token of optionTokens(trimmed, line)) {
-			if (token === 'line' || token === 'bezier' || token === 'ortho') {
-				once('curve', 'routing');
-				opts.curve = token;
-			} else if (token === 'dashed' || token === 'solid') {
-				once('stroke-style', 'stroke style');
-				opts.dashed = token === 'dashed';
-			} else if (includesValue(UML_RELATION_KINDS, token)) {
-				once('relation');
-				opts.relation = token;
-			} else if (includesValue(SCHEMATIC_SIGNAL_KINDS, token)) {
-				once('signal', 'signal kind');
-				opts.signalKind = token;
-			} else if (token === 'trunk') {
-				once('trunk');
-				opts.trunk = true;
-			} else if (token === 'arrow' || token === 'dot') {
-				once('marker-end');
-				opts.markerEnd = token;
+	for (const token of optionTokens(raw.trim(), line)) {
+		if (token === 'line' || token === 'bezier' || token === 'ortho') {
+			once('curve', 'routing');
+			opts.curve = token;
+		} else if (token === 'dashed' || token === 'solid') {
+			once('stroke-style', 'stroke style');
+			opts.dashed = token === 'dashed';
+		} else if (includesValue(UML_RELATION_KINDS, token)) {
+			once('relation');
+			opts.relation = token;
+		} else if (includesValue(SCHEMATIC_SIGNAL_KINDS, token)) {
+			once('signal', 'signal kind');
+			opts.signalKind = token;
+		} else if (token === 'trunk') {
+			once('trunk');
+			opts.trunk = true;
+		} else if (token === 'arrow' || token === 'dot') {
+			once('marker-end');
+			opts.markerEnd = token;
+		} else {
+			const m = /^(marker-start|marker-end|relation|label|signal|net|width)=(.*)$/.exec(token);
+			if (m === null) err('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
+			const opt = m[1]!;
+			once(opt);
+			let val = m[2]!;
+			if (val.startsWith('"') || val.endsWith('"')) {
+				if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) err(`Malformed connection ${opt}.`);
+				val = val.slice(1, -1);
+			}
+			const pick = <const T extends readonly string[]>(list: T, name: string): T[number] => {
+				if (!includesValue(list, val)) err(`${name} must be one of: ${list.join(', ')}.`);
+				return val;
+			};
+			if (opt === 'relation') opts.relation = pick(UML_RELATION_KINDS, 'relation');
+			else if (opt === 'label') {
+				if (val === '' || val.length > 256) err('Connection labels require 1 through 256 characters.');
+				opts.label = val;
+			} else if (opt === 'signal') opts.signalKind = pick(SCHEMATIC_SIGNAL_KINDS, 'signal');
+			else if (opt === 'net') {
+				if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(val)) err('net must begin with a letter and contain at most 64 letters, digits, underscores, or hyphens.');
+				opts.net = val;
+			} else if (opt === 'width') {
+				const w = Number(val);
+				if (!/^\d+$/.test(val) || w < 1 || w > 256) err('width must be an integer from 1 through 256.');
+				opts.width = w;
 			} else {
-				const m = /^(marker-start|marker-end|relation|label|signal|net|width)=(.*)$/.exec(token);
-				if (m === null) err('Unsupported connection routing, topology, marker, relation, label, or stroke option.');
-				const opt = m[1]!;
-				once(opt);
-				let val = m[2]!;
-				if (val.startsWith('"') || val.endsWith('"')) {
-					if (!(val.length >= 2 && val.startsWith('"') && val.endsWith('"'))) err(`Malformed connection ${opt}.`);
-					val = val.slice(1, -1);
-				}
-				const pick = <const T extends readonly string[]>(list: T, name: string): T[number] => {
-					if (!includesValue(list, val)) err(`${name} must be one of: ${list.join(', ')}.`);
-					return val;
-				};
-				if (opt === 'relation') opts.relation = pick(UML_RELATION_KINDS, 'relation');
-				else if (opt === 'label') {
-					if (val === '' || val.length > 256) err('Connection labels require 1 through 256 characters.');
-					opts.label = val;
-				} else if (opt === 'signal') opts.signalKind = pick(SCHEMATIC_SIGNAL_KINDS, 'signal');
-				else if (opt === 'net') {
-					if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(val)) err('net must begin with a letter and contain at most 64 letters, digits, underscores, or hyphens.');
-					opts.net = val;
-				} else if (opt === 'width') {
-					if (!/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 256) err('width must be an integer from 1 through 256.');
-					opts.width = Number(val);
-				} else {
-					const mk = pick(SCHEMATIC_SIGNAL_MARKERS, opt);
-					if (opt === 'marker-start') opts.markerStart = mk;
-					else opts.markerEnd = mk;
-				}
+				const mk = pick(SCHEMATIC_SIGNAL_MARKERS, opt);
+				if (opt === 'marker-start') opts.markerStart = mk;
+				else opts.markerEnd = mk;
 			}
 		}
 	}
+	const rel = opts.relation;
 	if (!seen.has('marker-start')) {
-		if (opts.relation === 'aggregation') opts.markerStart = 'diamond';
-		else if (opts.relation === 'composition') opts.markerStart = 'diamond-filled';
+		if (rel === 'aggregation') opts.markerStart = 'diamond';
+		else if (rel === 'composition') opts.markerStart = 'diamond-filled';
 	}
 	if (!seen.has('marker-end')) {
-		if (opts.relation === 'generalization' || opts.relation === 'realization') opts.markerEnd = 'triangle';
-		else if (OPEN_ENDED.has(opts.relation)) opts.markerEnd = 'open-arrow';
-		else if (opts.relation === 'synchronous') opts.markerEnd = 'arrow';
+		if (rel === 'generalization' || rel === 'realization') opts.markerEnd = 'triangle';
+		else if (OPEN_ENDED.has(rel)) opts.markerEnd = 'open-arrow';
+		else if (rel === 'synchronous') opts.markerEnd = 'arrow';
 	}
-	if (!seen.has('stroke-style')) opts.dashed = DASHED_REL.has(opts.relation);
-	if (opts.label === undefined && (opts.relation === 'include' || opts.relation === 'extend')) opts.label = `«${opts.relation}»`;
+	if (!seen.has('stroke-style')) opts.dashed = DASHED_REL.has(rel);
+	if (opts.label === undefined && (rel === 'include' || rel === 'extend')) opts.label = `«${rel}»`;
 	return opts;
 }
 

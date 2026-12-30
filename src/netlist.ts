@@ -12,7 +12,7 @@
  *
  * @packageDocumentation
  */
-import { epKey, unions } from './geom.js';
+import { cmpText, epKey, unions } from './geom.js';
 import { definition } from './symbols/index.js';
 import type { SchematicComponent, SchematicDocument, SchematicSignalKind } from './types.js';
 
@@ -139,7 +139,7 @@ export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 		ports: definition(c).ports(c).map((p) => p.id)
 	}));
 	const edges: NetlistEdge[] = [];
-	const nets = new Map<string, { id: string; name: string | undefined; signalKinds: Set<SchematicSignalKind>; widths: Set<number>; terminals: NetlistTerminal[]; seen: Set<string>; lines: number[] }>();
+	const nets = new Map<string, { id: string; name: string | undefined; signalKinds: Set<SchematicSignalKind>; widths: Set<number>; terminals: Map<string, NetlistTerminal>; lines: number[] }>();
 	for (const c of document.connections) {
 		const e: NetlistEdge = {
 			from: { ...c.from },
@@ -151,36 +151,33 @@ export function buildNetlist(document: SchematicDocument): SchematicNetlist {
 		};
 		edges.push(e);
 		let net = nets.get(e.netId);
-		if (!net) nets.set(e.netId, (net = { id: e.netId, name: c.net, signalKinds: new Set(), widths: new Set(), terminals: [], seen: new Set(), lines: [] }));
+		if (!net) nets.set(e.netId, (net = { id: e.netId, name: c.net, signalKinds: new Set(), widths: new Set(), terminals: new Map(), lines: [] }));
 		net.name ??= c.net;
 		net.signalKinds.add(e.signalKind);
 		if (e.width !== undefined) net.widths.add(e.width);
 		net.lines.push(e.line);
 		for (const t of [e.from, e.to]) {
 			const k = epKey(t);
-			if (!net.seen.has(k)) {
-				net.seen.add(k);
-				net.terminals.push(t);
-			}
+			if (!net.terminals.has(k)) net.terminals.set(k, t);
 		}
 	}
 	return {
 		nodes,
 		edges,
-		nets: [...nets.values()].map((n) => ({
-			id: n.id,
-			name: n.name,
-			signalKinds: [...n.signalKinds],
-			widths: [...n.widths],
-			terminals: n.terminals,
-			lines: n.lines
+		nets: [...nets.values()].map(({ id, name, signalKinds, widths, terminals, lines }) => ({
+			id,
+			name,
+			signalKinds: [...signalKinds],
+			widths: [...widths],
+			terminals: [...terminals.values()],
+			lines
 		}))
 	};
 }
 
 export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiagnostic[] {
 	const diagnostics: SchematicDiagnostic[] = [];
-	const emit = (code: SchematicRuleCode, message: string, subjects: readonly string[], line: number | undefined): void => {
+	const emit = (code: SchematicRuleCode, message: string, subjects: readonly string[], line?: number): void => {
 		diagnostics.push({ code, severity: SCHEMATIC_RULES[code].severity, message, subjects, line });
 	};
 	const nodeIdx = new Map(netlist.nodes.map((n, i) => [n.id, i]));
@@ -216,14 +213,14 @@ export function verifyNetlist(netlist: SchematicNetlist): readonly SchematicDiag
 	}
 	const roots = new Set<number>();
 	netlist.nodes.forEach((n, i) => {
-		if (!connected.has(n.id)) emit('unconnected-component', `Component ${n.id} takes part in no connection.`, [n.id], undefined);
+		if (!connected.has(n.id)) emit('unconnected-component', `Component ${n.id} takes part in no connection.`, [n.id]);
 		roots.add(uf.find(i));
 	});
-	if (roots.size > 1) emit('disconnected-subcircuit', `The diagram contains ${roots.size} independent connected groups.`, [], undefined);
+	if (roots.size > 1) emit('disconnected-subcircuit', `The diagram contains ${roots.size} independent connected groups.`, []);
 
 	const rank: Record<SchematicDiagnosticSeverity, number> = { error: 0, warning: 1, info: 2 };
 	return diagnostics.sort(
-		(l, r) => rank[l.severity] - rank[r.severity] || (l.line ?? Number.MAX_SAFE_INTEGER) - (r.line ?? Number.MAX_SAFE_INTEGER) || l.code.localeCompare(r.code)
+		(l, r) => rank[l.severity] - rank[r.severity] || (l.line ?? Infinity) - (r.line ?? Infinity) || cmpText(l.code, r.code)
 	);
 }
 

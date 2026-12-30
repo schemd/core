@@ -46,12 +46,16 @@ function fill(known: readonly (number | undefined)[], pitch: number): number[] |
 	if (wired.length === 0) return undefined;
 	const first = wired[0]!;
 	const last = wired.at(-1)!;
+	let w = 0;
 	return known.map((v, i) => {
-		if (v !== undefined) return v;
+		if (v !== undefined) {
+			w += 1;
+			return v;
+		}
 		if (i < first) return known[first]! - (first - i) * pitch;
 		if (i > last) return known[last]! + (i - last) * pitch;
-		const lo = wired.filter((e) => e < i).at(-1)!;
-		const hi = wired.find((e) => e > i)!;
+		const lo = wired[w - 1]!;
+		const hi = wired[w]!;
 		return known[lo]! + roundDiv((known[hi]! - known[lo]!) * (i - lo), hi - lo);
 	});
 }

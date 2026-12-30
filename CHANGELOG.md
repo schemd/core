@@ -2,6 +2,52 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [1.11.1] - 2026-12-29
+
+### Performance
+
+- **Faster parsing, routing, and repeated SVG rendering with identical output.**
+  - Add a strict-mode fast path for cached absolute component declarations in
+    the parser, move line-metadata creation out of loop closures, and collapse
+    strict duplicate-ID checks to a single `Map.set` lookup.
+  - Cache connection paint order on parsed geometry, skip `NON_ASCII` scans on
+    ASCII wire paths, bypass marker/dot helpers for plain markerless wires, and
+    share cached math-label rendering across components and annotations.
+  - Offset the spatial bucket X-grid (`CELL = 131_072`, `X_OFF = 65_536`) to
+    avoid straddling boundaries on aligned stacks while preserving Y boundaries,
+    deduplicate axis coordinates in place, skip far-marker bend penalties when
+    none are present, fuse A* edge/avoid checks, and reuse scratch buffers in
+    multi-wire copper graph traversal.
+  - Benchmark improvements over `1.11.0` (`scripts/benchmark.mjs`, Node v26.13.1
+    on darwin-arm64): repeated annotated rendering `1.318 → 0.577 ms` (`2.28×`),
+    `vertical-stack-8000` `9.333 → 5.547 ms` (`1.68×`), `serpentine-long-route`
+    `2.454 → 1.845 ms` (`1.33×`), `maximum-512-components` `0.754 → 0.664 ms`
+    (`1.14×`), `contended-12-wire-bus` `0.707 → 0.636 ms` (`1.11×`),
+    `dense-16x16-routing` `1.959 → 1.898 ms` (`1.03×`), and `simple-rc`
+    `0.186 → 0.181 ms` (`1.03×`).
+- **Smaller bundles and unpacked npm package across every tracked target.**
+  - Consolidate symbol parsing/drawing/resolution helpers, schema option tables,
+    netlist terminal deduplication, layout overlap/endpoint maps, and grammar
+    declaration types (`-518 B` in `grammar.d.ts`).
+  - Reduce the unpacked npm package from `247,041 B` to `245,313 B` (`-1,728 B`,
+    `2,495 B` under budget).
+
+### Verified
+
+- Source bundles: compiler `133,840 B` minified / `45,656 B` brotli-11 /
+  `52,071 B` gzip; package `143,445 B` minified / `48,981 B` brotli-11 /
+  `55,861 B` gzip; schema `10,068 B` minified / `3,836 B` brotli-11 / `4,350 B`
+  gzip. Built bundles: compiler `132,726 B` minified / `45,770 B` brotli-11 /
+  `51,875 B` gzip; package `142,063 B` minified / `48,922 B` brotli-11 /
+  `55,725 B` gzip; schema `9,468 B` minified / `3,915 B` brotli-11 / `4,420 B`
+  gzip. All 19 size metrics are strictly below `1.11.0`.
+- All 1,452 tests pass across 44 suites with 100% statement, branch, function
+  and line coverage; 257/257 mutants are killed; 10/10 Playwright visual tests
+  pass; 20,000/20,000 contract fuzz cases hold; all 278 benchmark and corpus
+  SHA-256 digests match `1.11.0` byte-for-byte; and the contract is verified for
+  `1.11.1` (`115 kinds, 21 vectors`,
+  `1560fcda382d5d48efb4e983cd02f96d67f889ce4b68d5f79f0369ae0804710f`).
+
 ## [1.11.0] - 2026-12-28
 
 ### Fixed

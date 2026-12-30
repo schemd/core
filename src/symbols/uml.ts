@@ -63,44 +63,39 @@ function sides(c: UmlComponent): LocalPort[] {
 	];
 }
 
-const rowText = (v: string, x: number, y: number) => T('schematic-uml-text schematic-uml-row', u(x), u(y), 12, renderMathLabelTspans(v));
 const labelText = (c: UmlComponent, y = '4', sz = 12, post = '') => T('schematic-uml-text', 0, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
-const rowLines = (list: readonly string[], x: number, y0: number) => list.map((v, i) => rowText(v, x, y0 + i * ROW)).join('');
+const rowLines = (list: readonly string[], x: number, y0: number) =>
+	list.map((v, i) => T('schematic-uml-text schematic-uml-row', u(x), u(y0 + i * ROW), 12, renderMathLabelTspans(v))).join('');
 
-function classShape(c: UmlClassComponent, p: string): string {
-	const l = -c.bodyWidth / 2;
-	const t = -c.bodyHeight / 2;
-	const attrY = t + 36 + (c.stereotype === undefined ? 0 : 14);
-	const opY = attrY + Math.max(24, c.attributes.length * ROW + 8);
-	const stereo = c.stereotype === undefined ? '' : T('schematic-uml-text schematic-uml-stereotype', 0, u(t + 13), 11, `«${renderMathLabelTspans(c.stereotype)}»`, ' text-anchor="middle"');
-	return (
-		R(p, u(l), u(t), u(c.bodyWidth), u(c.bodyHeight), 2) +
-		P(p, `M ${u(l)} ${u(attrY)} H ${u(-l)} M ${u(l)} ${u(opY)} H ${u(-l)}`) +
-		stereo +
-		labelText(c, u(t + (c.stereotype === undefined ? 23 : 32)), 13, ' font-weight="600"') +
-		rowLines(c.attributes, l + 8, attrY + 17) +
-		rowLines(c.operations, l + 8, opY + 17)
-	);
-}
-
-function stateShape(c: UmlStateComponent, p: string): string {
-	const l = -c.bodyWidth / 2;
-	const t = -c.bodyHeight / 2;
-	const sep = t + 32;
-	return (
-		R(p, u(l), u(t), u(c.bodyWidth), u(c.bodyHeight), 10) +
-		(c.details.length === 0 ? '' : P(p, `M ${u(l)} ${u(sep)} H ${u(-l)}`)) +
-		labelText(c, u(t + 21), 13, ' font-weight="600"') +
-		rowLines(c.details, l + 8, sep + 17)
-	);
-}
-
-function sizedShape(c: UmlSizedComponent, p: string): string {
+function boxedShape(c: UmlClassComponent | UmlStateComponent | UmlSizedComponent, p: string): string {
 	const l = -c.bodyWidth / 2;
 	const t = -c.bodyHeight / 2;
 	const r = -l;
 	const b = -t;
 	const box = (extra = '', rx?: number) => R(`${p}${extra}`, u(l), u(t), u(c.bodyWidth), u(c.bodyHeight), rx);
+	if (CLASS_KINDS.has(c.kind)) {
+		const cl = c as UmlClassComponent;
+		const attrY = t + 36 + (cl.stereotype === undefined ? 0 : 14);
+		const opY = attrY + Math.max(24, cl.attributes.length * ROW + 8);
+		const stereo = cl.stereotype === undefined ? '' : T('schematic-uml-text schematic-uml-stereotype', 0, u(t + 13), 11, `«${renderMathLabelTspans(cl.stereotype)}»`, ' text-anchor="middle"');
+		return (
+			box('', 2) +
+			P(p, `M ${u(l)} ${u(attrY)} H ${u(r)} M ${u(l)} ${u(opY)} H ${u(r)}`) +
+			stereo +
+			labelText(cl, u(t + (cl.stereotype === undefined ? 23 : 32)), 13, ' font-weight="600"') +
+			rowLines(cl.attributes, l + 8, attrY + 17) +
+			rowLines(cl.operations, l + 8, opY + 17)
+		);
+	}
+	if (c.kind === 'state') {
+		const sep = t + 32;
+		return (
+			box('', 10) +
+			(c.details.length === 0 ? '' : P(p, `M ${u(l)} ${u(sep)} H ${u(r)}`)) +
+			labelText(c, u(t + 21), 13, ' font-weight="600"') +
+			rowLines(c.details, l + 8, sep + 17)
+		);
+	}
 	switch (c.kind) {
 		case 'usecase': return `<ellipse ${p} cx="0" cy="0" rx="${u(r)}" ry="${u(b)}" />${labelText(c, '4', 13)}`;
 		case 'lifeline': return R(p, u(l), u(t), u(c.bodyWidth), 32, 2) + labelText(c, u(t + 21)) + `<path ${p} stroke-dasharray="6 5" d="M 0 ${u(t + 32)} V ${u(b)}" />`;
@@ -195,8 +190,7 @@ const uml: KindDef<UmlComponent> = {
 	ports: sides,
 	resolve(c, name) {
 		const pts = sides(c);
-		if (name === 'in') return { ...pts[0]!, id: 'in' };
-		if (name === 'out') return { ...pts[1]!, id: 'out' };
+		if (name === 'in' || name === 'out') return { ...pts[name === 'in' ? 0 : 1]!, id: name };
 		const exact = byName(pts, name);
 		if (exact !== undefined || c.kind !== 'lifeline') return exact;
 		const m = /^(left|right)(\d+)$/.exec(name);
@@ -207,10 +201,7 @@ const uml: KindDef<UmlComponent> = {
 		return { id: name, x: m[1] === 'left' ? -w : w, y: -h + off * 1000, nx: m[1] === 'left' ? -1 : 1, ny: 0 };
 	},
 	draw(c, p, np) {
-		if (CLASS_KINDS.has(c.kind)) return classShape(c as UmlClassComponent, p);
-		if (c.kind === 'state') return stateShape(c, p);
-		if (SIZED_KINDS.has(c.kind)) return sizedShape(c as UmlSizedComponent, p);
-		return smallShape(c as UmlActorComponent | UmlPseudostateComponent, p, np);
+		return 'bodyWidth' in c ? boxedShape(c, p) : smallShape(c, p, np);
 	}
 };
 

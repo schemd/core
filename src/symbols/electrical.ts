@@ -56,10 +56,7 @@ const IN = port('in', -42, 0, -1, 0);
 const OUT = port('out', 42, 0, 1, 0);
 const twoTerminal = (ports: readonly [LocalPort, LocalPort], aliases: Readonly<Record<string, 0 | 1>>) => ({
 	ports: () => ports,
-	resolve: (_: unknown, name: string) => {
-		const i = aliases[name];
-		return i === undefined ? undefined : ports[i];
-	}
+	resolve: (_: unknown, name: string) => ports[aliases[name]!]
 });
 
 const PASSIVE_ALLOWED: Readonly<Record<PassiveComponent['kind'], readonly string[]>> = {
@@ -95,15 +92,15 @@ const passive: KindDef<PassiveComponent> = {
 		const k = common.kind as PassiveComponent['kind'];
 		only(options, k === 'capacitor' ? 'type' : 'type standard', line);
 		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
-		const hasStd = k !== 'capacitor' && options.has('standard');
-		const standard = k !== 'capacitor' ? enumOption(options.get('standard'), SCHEMATIC_STANDARDS, line, 'standard') : undefined;
+		const rawStd = options.get('standard');
+		const standard = rawStd === undefined ? undefined : enumOption(rawStd, SCHEMATIC_STANDARDS, line, 'standard');
 		if (k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {
 			fail(`Option standard=iec is not supported for inductor type ${passiveType}; allowed values: ieee.`, line);
 		}
 		return {
 			...common,
 			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
-			...(hasStd ? { standard: standard! } : {})
+			...(standard === undefined ? {} : { standard })
 		} as PassiveComponent;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
@@ -176,10 +173,7 @@ const transistor: KindDef<TransistorComponent> = {
 	},
 	extents: () => [42_000, 38_000],
 	ports: (c) => (c.transistorType === 'npn' || c.transistorType === 'pnp' ? BJT_PORTS : FET_PORTS),
-	resolve(c, name) {
-		const i = TRANSISTOR_NAMES[name];
-		return i === undefined ? undefined : transistor.ports(c)[i];
-	},
+	resolve: (c, name) => transistor.ports(c)[TRANSISTOR_NAMES[name]!],
 	draw(c, p) {
 		const t = c.transistorType;
 		const ring = C(p, 0, 0, 30);
@@ -295,10 +289,10 @@ const electrical: KindDef<ElectricalComponent> = {
 		const pts = electricalPorts(c);
 		const exact = byName(pts, name);
 		if (exact !== undefined) return exact;
-		if (c.kind === 'junction' || c.kind === 'testpoint') return name === 'in' ? NODE : name === 'out' ? { ...NODE, nx: 1 } : undefined;
-		if (c.kind === 'source') return name === 'in' ? pts[0] : name === 'out' ? pts[1] : undefined;
-		if (c.kind === 'switch' && c.variant === 'spdt') return name === 'in' ? pts[0] : name === 'out' ? OUT : undefined;
-		if (c.kind === 'amplifier') return name === 'in' ? pts[0] : undefined;
+		if (name === 'in') return pts[0];
+		if (name === 'out') {
+			return c.kind === 'junction' || c.kind === 'testpoint' ? { ...NODE, nx: 1 } : c.kind === 'source' ? pts[1] : c.kind === 'switch' ? OUT : undefined;
+		}
 		return undefined;
 	},
 	draw(c, p, np) {
@@ -356,8 +350,8 @@ export function icPin(c: IcComponent, side: Side, index: number): LocalPort {
 	const w = c.bodyWidth * 1000;
 	const h = c.bodyHeight * 1000;
 	const [nx, ny] = NORMALS[side];
-	const lr = side === 'left' || side === 'right';
-	const fitted = lr ? c.rows?.[side][index] : undefined;
+	const lr = nx !== 0;
+	const fitted = lr ? c.rows?.[side as 'left' | 'right'][index] : undefined;
 	return lr
 		? { id: pins[index]!, x: nx * (w / 2 + 16_000), y: fitted === undefined ? distributed(index, pins.length, h) : toMilli(fitted), nx, ny }
 		: { id: pins[index]!, x: distributed(index, pins.length, w), y: ny * (h / 2 + 16_000), nx, ny };
@@ -382,7 +376,7 @@ const ic: KindDef<IcComponent> = {
 			}
 			return list;
 		};
-		const pins: IntegratedCircuitPins = { left: side('left'), right: side('right'), top: side('top'), bottom: side('bottom') };
+		const pins = Object.fromEntries(SIDES.map((s) => [s, side(s)])) as unknown as IntegratedCircuitPins;
 		if (reg.size === 0) fail('An IC must declare at least one pin.', line);
 		return {
 			...common,
@@ -412,10 +406,11 @@ const ic: KindDef<IcComponent> = {
 		let pins = '';
 		for (const side of SIDES) {
 			const list = c.pins[side];
-			const lr = side === 'left' || side === 'right';
-			const neg = side === 'left' || side === 'top';
+			const [nx, ny] = NORMALS[side];
+			const lr = nx !== 0;
+			const sign = nx + ny;
+			const neg = sign < 0;
 			const span = lr ? w : h;
-			const sign = neg ? -1 : 1;
 			const stub = n(sign * (span / 2 + 16_000));
 			const body = n((sign * span) / 2);
 			const [hd, tl] = neg ? [stub, body] : [body, stub];
@@ -424,12 +419,13 @@ const ic: KindDef<IcComponent> = {
 			for (let i = 0; i < list.length; i += 1) {
 				const pin = list[i]!;
 				const fit = fitText(pin, fitted, 10);
+				const esc = escapeXml(pin);
+				const pt = icPin(c, side, i);
 				if (lr) {
-					const { y } = icPin(c, side, i);
-					pins += P(p, `M ${hd} ${n(y)} H ${tl}`) + T('schematic-pin-label', lp, n(y + 3_000), 10, escapeXml(pin), ` text-anchor="${neg ? 'start' : 'end'}"`, fit);
+					pins += P(p, `M ${hd} ${n(pt.y)} H ${tl}`) + T('schematic-pin-label', lp, n(pt.y + 3_000), 10, esc, ` text-anchor="${neg ? 'start' : 'end'}"`, fit);
 				} else {
-					const x = n(distributed(i, list.length, w));
-					pins += P(p, `M ${x} ${hd} V ${tl}`) + T('schematic-pin-label', x, lp, 10, escapeXml(pin), ' text-anchor="start"', `${fit} transform="rotate(${neg ? 90 : -90} ${x} ${lp})"`);
+					const x = n(pt.x);
+					pins += P(p, `M ${x} ${hd} V ${tl}`) + T('schematic-pin-label', x, lp, 10, esc, ' text-anchor="start"', `${fit} transform="rotate(${neg ? 90 : -90} ${x} ${lp})"`);
 				}
 			}
 		}
