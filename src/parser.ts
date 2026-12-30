@@ -17,6 +17,7 @@ import { cacheParsedSchematic, isParsedSchematic } from './route-cache.js';
 import { canonicalName, KINDS } from './symbols/index.js';
 import { enumOption, only } from './symbols/common.js';
 import {
+	COMP_FAST,
 	optionTokens,
 	parseAttributes,
 	parseConnectionOptions,
@@ -63,7 +64,7 @@ const FENCE_BOUNDS = /^(?:(\d+)x(\d+)|auto)$/i;
 const FENCE_USAGE =
 	'A schemd fence is: schemd bounds="WIDTHxHEIGHT" title="Optional title" labels="both|value|id|none" standard="ieee|iec". Leave bounds out, or write bounds="auto", to have the sheet measured from the drawing.';
 const COMP_CACHE = new Map<string, SchematicComponent>();
-const coord = (t: string, d: number): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
+const coord = (t: string, d = 0): number => (d === 0 && !t.includes('.') ? +t || 0 : fromMilli(parseMilli(t) + d));
 
 function freezeDocument(document: SchematicDocument, hasNested: boolean): SchematicDocument {
 	const F = Object.freeze;
@@ -79,8 +80,8 @@ function freezeDocument(document: SchematicDocument, hasNested: boolean): Schema
 				F(c.operations);
 			}
 			if (c.kind === 'state') F(c.details);
-			if ('rails' in c && c.rails !== undefined) F(c.rails);
-			if ('rows' in c && c.rows !== undefined) {
+			if ('rails' in c && c.rails) F(c.rails);
+			if ('rows' in c && c.rows) {
 				F(c.rows.left);
 				F(c.rows.right);
 				F(c.rows);
@@ -88,7 +89,7 @@ function freezeDocument(document: SchematicDocument, hasNested: boolean): Schema
 		}
 		F(c);
 	}
-	const freezeEdges = (list: readonly (SchematicConnection | SchematicAnnotation)[]): void => {
+	for (const list of document.annotations === undefined ? [document.connections] : [document.connections, document.annotations]) {
 		for (const x of list) {
 			F(x.from);
 			F(x.to);
@@ -96,9 +97,7 @@ function freezeDocument(document: SchematicDocument, hasNested: boolean): Schema
 			F(x);
 		}
 		F(list);
-	};
-	freezeEdges(document.connections);
-	if (document.annotations !== undefined) freezeEdges(document.annotations);
+	}
 	F(document.components);
 	return F(document);
 }
@@ -137,12 +136,11 @@ export function parseSchematicFence(info: string | undefined, defaultTitle = 'En
 	if (rawBounds !== undefined) {
 		const bm = FENCE_BOUNDS.exec(rawBounds);
 		if (bm === null) fail(FENCE_USAGE);
-		if (bm[1] !== undefined) bounds = normalizeSchematicBounds(Number(bm[1]), Number(bm[2]), 'Schematic');
+		if (bm[1] !== undefined) bounds = normalizeSchematicBounds(+bm[1], +bm[2]!, 'Schematic');
 	}
-	const rawTitle = attrs.get('title');
 	const fence: SchematicFence = {
 		bounds,
-		title: normalizeSchematicTitle(rawTitle ?? defaultTitle, 'Schematic')
+		title: normalizeSchematicTitle(attrs.get('title') ?? defaultTitle, 'Schematic')
 	};
 	const rawLabels = attrs.get('labels');
 	if (rawLabels !== undefined) fence.labels = normalizeSchematicLabels(rawLabels, 'Schematic');
@@ -306,13 +304,14 @@ class Reporter {
 		const finalCode = error.code !== 'syntax' ? error.code : (code ?? 'syntax');
 		const finalSpan = error.column !== undefined ? { column: error.column, endColumn: error.endColumn! } : error.line === undefined ? undefined : fallback;
 		const message = error.line === undefined ? error.message : error.message.slice(`Line ${error.line}: `.length);
-		const located = finalCode === error.code && finalSpan?.column === error.column ? error : new SchematicSyntaxError(message, error.line, finalSpan, finalCode);
-		if (this.strict) throw located;
+		if (this.strict) {
+			throw finalCode === error.code && finalSpan?.column === error.column ? error : new SchematicSyntaxError(message, error.line, finalSpan, finalCode);
+		}
 		this.diagnostics.push({
-			code: located.code,
+			code: finalCode,
 			message,
-			...(located.line === undefined ? {} : { line: located.line }),
-			...(located.column === undefined ? {} : { column: located.column, endColumn: located.endColumn! }),
+			...(error.line === undefined ? {} : { line: error.line }),
+			...(finalSpan === undefined ? {} : finalSpan),
 			severity: 'error'
 		});
 	}
@@ -327,6 +326,9 @@ class Reporter {
 }
 
 type Span = { column: number; endColumn: number } | undefined;
+
+const srcLine = (line: SourceLine | undefined, text: string, num: number, raw: string): SourceLine =>
+	line ?? { text, line: num, indent: raw.indexOf(text) };
 
 function span(source: SourceLine, item: Token | undefined, pick?: (s: DeclarationSyntax) => Token): Span {
 	if (source.shifted === true) return undefined;
@@ -386,7 +388,7 @@ function assignNets(connections: SchematicConnection[], reporter: Reporter): voi
 	}
 	// Union roots are the earliest signal segments in source order. Their
 	// width and domain already define the net, even if its name comes later.
-	const ids = new Array<string | undefined>(connections.length).fill(undefined);
+	const ids: (string | undefined)[] = [];
 	for (let i = 0; i < connections.length; i += 1) {
 		const c = connections[i]!;
 		if (c.relation !== 'signal') continue;
@@ -449,15 +451,14 @@ function resolveTrunks(connections: readonly SchematicConnection[], reporter: Re
 	}
 }
 
-function boundsOffences(c: SchematicComponent, fence: NormalizedFence): string | undefined {
+function checkBounds(c: SchematicComponent, fence: NormalizedFence, reporter: Reporter): void {
 	if (fence.bounds === 'auto') return undefined;
-	const w = fence.bounds.width;
-	const h = fence.bounds.height;
-	if (c.x >= 0 && c.x <= w && c.y >= 0 && c.y <= h) return undefined;
-	const off: string[] = [];
-	if (c.x < 0 || c.x > w) off.push(`x is ${c.x}, and must be between 0 and ${w}`);
-	if (c.y < 0 || c.y > h) off.push(`y is ${c.y}, and must be between 0 and ${h}`);
-	return `${c.id} is outside the declared ${w}x${h} bounds: ${off.join('; ')}.`;
+	const { width: w, height: h } = fence.bounds;
+	const bx = c.x < 0 || c.x > w;
+	const by = c.y < 0 || c.y > h;
+	if (!bx && !by) return;
+	const off = [bx && `x is ${c.x}, and must be between 0 and ${w}`, by && `y is ${c.y}, and must be between 0 and ${h}`].filter(Boolean);
+	reporter.err(`${c.id} is outside the declared ${w}x${h} bounds: ${off.join('; ')}.`, c.line, undefined, 'geometry');
 }
 
 function analyze(source: string, fence: SchematicFence, reporter: Reporter): SchematicDocument | undefined {
@@ -500,6 +501,9 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 	let rawIdx = 0;
 	let declIdx = 0;
 	const strict = reporter.strict;
+	let lastKind = '';
+	let lastTail = '';
+	let lastHit: SchematicComponent | undefined;
 	for (;;) {
 		let syntax: DeclarationSyntax | undefined;
 		let line: SourceLine | undefined;
@@ -509,6 +513,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		let prefix = '';
 		let dx = 0;
 		let dy = 0;
+		let component: SchematicComponent | undefined;
+		let id = '';
 		if (declarations !== undefined) {
 			if (declIdx >= declarations.length) break;
 			({ syntax, source: line, prefix, dx, dy } = declarations[declIdx++]!);
@@ -519,105 +525,118 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			rawLine = nl < 0 ? rawText.slice(pos) : rawText.slice(pos, nl);
 			pos = nl < 0 ? rawLen + 1 : nl + 1;
 			lineNum = ++rawIdx;
-			const trimmed = rawLine.trim();
-			if (trimmed === '' || trimmed.startsWith('//')) continue;
-			textLine = trimmed;
-			syntax = scanDeclaration(trimmed, !strict);
-		}
-		const ln = (): SourceLine => (line ??= { text: textLine, line: lineNum, indent: rawLine.indexOf(textLine) });
-		if (syntax === undefined) {
-			reporter.err('Unrecognized schematic declaration.', lineNum, span(ln(), undefined));
-			continue;
-		}
-		if (syntax.form === 'connection') {
-			if (connections.length >= limits.connections) {
-				reporter.err(`Schematic exceeds the ${fmtCount(limits.connections)} connection limit.`, lineNum, undefined, 'limit');
-				break;
-			}
-			try {
-				const tail = splitDeclarationTail(syntax.tail.text, lineNum);
-				const options = parseConnectionOptions(tail.options, lineNum);
-				const color = parseColor(tail.color, lineNum);
-				const connection: SchematicConnection = {
-					from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
-					to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
-					color,
-					curve: options.curve,
-					markerStart: options.markerStart,
-					markerEnd: options.markerEnd,
-					relation: options.relation,
-					dashed: options.dashed,
-					line: lineNum
-				};
-				if (options.label !== undefined) connection.label = options.label;
-				if (options.signalKind !== undefined) connection.signalKind = options.signalKind;
-				if (options.net !== undefined) connection.net = options.net;
-				if (options.width !== undefined) connection.width = options.width;
-				if (options.trunk) {
-					connection.trunk = 'from';
-					hasTrunk = true;
+			textLine = rawLine.trim();
+			if (textLine === '' || textLine.startsWith('//')) continue;
+			if (strict && components.length < limits.components) {
+				const m = COMP_FAST.exec(textLine);
+				if (m !== null) {
+					const mk = m[1]!;
+					const mt = m[6]!;
+					const hit = mk === lastKind && mt === lastTail ? lastHit : COMP_CACHE.get(`${mk}\0${normalized.standard}\0${mt}`);
+					if (hit !== undefined) {
+						id = m[2]!;
+						component = { ...hit, id, label: m[3] ?? '', x: coord(m[4]!), y: coord(m[5]!), line: lineNum } as SchematicComponent;
+						lastKind = mk;
+						lastTail = mt;
+						lastHit = hit;
+					}
 				}
-				connections.push(connection);
-				connMeta.push({ line: ln(), syn: syntax });
-			} catch (error) {
-				reporter.report(error, undefined, span(ln(), syntax.tail, (s) => s.tail));
 			}
-			continue;
+			if (component === undefined) syntax = scanDeclaration(textLine, !strict);
 		}
-		if (syntax.form === 'annotation') {
-			if (annotations.length >= limits.maxAnnotations) {
-				reporter.err(`Schematic exceeds the ${fmtCount(limits.maxAnnotations)} annotation limit.`, lineNum, undefined, 'limit');
-				break;
-			}
-			const quantity = syntax.quantity.text as AnnotationQuantity;
-			const expectedPrep = quantity === 'voltage' ? 'across' : 'along';
-			if (syntax.prep.text !== expectedPrep) {
-				reporter.err(`${quantity} annotations use ${expectedPrep}, not ${syntax.prep.text}.`, lineNum, span(ln(), syntax.prep, (s) => (s as AnnotationSyntax).prep), 'syntax');
+		if (syntax !== undefined) {
+			if (syntax.form === 'connection') {
+				if (connections.length >= limits.connections) {
+					reporter.err(`Schematic exceeds the ${fmtCount(limits.connections)} connection limit.`, lineNum, undefined, 'limit');
+					break;
+				}
+				try {
+					const tail = splitDeclarationTail(syntax.tail.text, lineNum);
+					const options = parseConnectionOptions(tail.options, lineNum);
+					const color = parseColor(tail.color, lineNum);
+					const connection: SchematicConnection = {
+						from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
+						to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
+						color,
+						curve: options.curve,
+						markerStart: options.markerStart,
+						markerEnd: options.markerEnd,
+						relation: options.relation,
+						dashed: options.dashed,
+						line: lineNum
+					};
+					if (options.label !== undefined) connection.label = options.label;
+					if (options.signalKind !== undefined) connection.signalKind = options.signalKind;
+					if (options.net !== undefined) connection.net = options.net;
+					if (options.width !== undefined) connection.width = options.width;
+					if (options.trunk) {
+						connection.trunk = 'from';
+						hasTrunk = true;
+					}
+					connections.push(connection);
+					connMeta.push({ line: srcLine(line, textLine, lineNum, rawLine), syn: syntax });
+				} catch (error) {
+					reporter.report(error, undefined, span(srcLine(line, textLine, lineNum, rawLine), syntax.tail, (s) => s.tail));
+				}
 				continue;
 			}
-			try {
-				const label = syntax.label?.text ?? '';
-				if (syntax.label && (!label || label.length > 256)) {
-					fail('Annotation labels require 1 through 256 characters.', lineNum, span(ln(), syntax.label, (s) => (s as AnnotationSyntax).label!), 'option');
+			if (syntax.form === 'annotation') {
+				if (annotations.length >= limits.maxAnnotations) {
+					reporter.err(`Schematic exceeds the ${fmtCount(limits.maxAnnotations)} annotation limit.`, lineNum, undefined, 'limit');
+					break;
 				}
-				const tail = splitDeclarationTail(syntax.tail.text, lineNum, true);
-				const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
-				const attrs = parseAttributes(tail.options, lineNum);
-				only(attrs, quantity === 'voltage' ? 'side style' : 'side pos', lineNum);
-				const side = enumOption(attrs.get('side'), ANNOTATION_SIDES, lineNum, 'side');
-				annotations.push({
-					label,
-					from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
-					to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
-					color,
-					side,
-					...(quantity === 'voltage'
-						? { quantity, style: enumOption(attrs.get('style'), ANNOTATION_STYLES, lineNum, 'style') }
-						: { quantity, pos: enumOption(attrs.get('pos'), ANNOTATION_POSITIONS, lineNum, 'pos', ANNOTATION_DEFAULTS.pos) }),
-					line: lineNum
-				});
-				annoMeta.push({ line: ln(), syn: syntax });
-			} catch (error) {
-				reporter.report(error, 'option', span(ln(), syntax.tail, (s) => s.tail));
+				const quantity = syntax.quantity.text as AnnotationQuantity;
+				const expectedPrep = quantity === 'voltage' ? 'across' : 'along';
+				if (syntax.prep.text !== expectedPrep) {
+					reporter.err(`${quantity} annotations use ${expectedPrep}, not ${syntax.prep.text}.`, lineNum, span(srcLine(line, textLine, lineNum, rawLine), syntax.prep, (s) => (s as AnnotationSyntax).prep), 'syntax');
+					continue;
+				}
+				try {
+					const label = syntax.label?.text ?? '';
+					if (syntax.label && (!label || label.length > 256)) {
+						fail('Annotation labels require 1 through 256 characters.', lineNum, span(srcLine(line, textLine, lineNum, rawLine), syntax.label, (s) => (s as AnnotationSyntax).label!), 'option');
+					}
+					const tail = splitDeclarationTail(syntax.tail.text, lineNum, true);
+					const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
+					const attrs = parseAttributes(tail.options, lineNum);
+					only(attrs, quantity === 'voltage' ? 'side style' : 'side pos', lineNum);
+					const side = enumOption(attrs.get('side'), ANNOTATION_SIDES, lineNum, 'side');
+					annotations.push({
+						label,
+						from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
+						to: terminal(prefix + syntax.toId.text, syntax.toPort.text, lineNum, expanded),
+						color,
+						side,
+						...(quantity === 'voltage'
+							? { quantity, style: enumOption(attrs.get('style'), ANNOTATION_STYLES, lineNum, 'style') }
+							: { quantity, pos: enumOption(attrs.get('pos'), ANNOTATION_POSITIONS, lineNum, 'pos', ANNOTATION_DEFAULTS.pos) }),
+						line: lineNum
+					});
+					annoMeta.push({ line: srcLine(line, textLine, lineNum, rawLine), syn: syntax });
+				} catch (error) {
+					reporter.report(error, 'option', span(srcLine(line, textLine, lineNum, rawLine), syntax.tail, (s) => s.tail));
+				}
+				continue;
 			}
+			if (components.length >= limits.components) {
+				reporter.err(`Schematic exceeds the ${fmtCount(limits.components)} component limit.`, lineNum, undefined, 'limit');
+				break;
+			}
+			id = prefix + syntax.id.text;
+			if (expanded?.instances.has(id)) {
+				reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(srcLine(line, textLine, lineNum, rawLine), syntax.id));
+				continue;
+			}
+		} else if (component === undefined) {
+			reporter.err('Unrecognized schematic declaration.', lineNum, span(srcLine(line, textLine, lineNum, rawLine), undefined));
 			continue;
 		}
-		if (components.length >= limits.components) {
-			reporter.err(`Schematic exceeds the ${fmtCount(limits.components)} component limit.`, lineNum, undefined, 'limit');
-			break;
-		}
-		const id = prefix + syntax.id.text;
-		if (expanded?.instances.has(id)) {
-			reporter.err(`${id} names both a component and a subcircuit instance; rename one of them.`, lineNum, span(ln(), syntax.id));
-			continue;
-		}
-		let component: SchematicComponent;
-		try {
+		if (syntax !== undefined) try {
 			const rawKind = syntax.kind.text;
 			const kind = KINDS[rawKind] !== undefined ? rawKind : rawKind.toLowerCase();
 			const def = KINDS[kind];
 			if (def === undefined) {
-				fail(`Unsupported component kind ${rawKind}.`, lineNum, span(ln(), syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>).kind), 'reference');
+				fail(`Unsupported component kind ${rawKind}.`, lineNum, span(srcLine(line, textLine, lineNum, rawLine), syntax.kind, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>).kind), 'reference');
 			}
 			const x = syntax.form === 'absolute' ? coord(syntax.x.text, dx) : 0;
 			const y = syntax.form === 'absolute' ? coord(syntax.y.text, dy) : 0;
@@ -625,7 +644,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 			const tailRaw = syntax.tail.text;
 			const useIec = normalized.standard === 'iec' && (kind === 'resistor' || kind === 'inductor' || (CLASSICAL_GATE_KINDS as readonly string[]).includes(kind));
 			const uml = isUmlKind(kind);
-			const ck = kind !== 'ic' && !uml ? `${kind}\0${useIec ? '1' : ''}\0${tailRaw}` : '';
+			const ck = kind !== 'ic' && !uml ? `${kind}\0${normalized.standard}\0${tailRaw}` : '';
 			const hit = ck !== '' ? COMP_CACHE.get(ck) : undefined;
 			if (hit !== undefined) {
 				component = { ...hit, id, label, x, y, line: lineNum } as SchematicComponent;
@@ -639,17 +658,15 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					attrs.delete(k);
 					return enumOption(v, vals, lineNum, k);
 				};
-				const isNonUml = attrs.size > 0 && !uml;
-				const labels = isNonUml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
-				const labelPos = isNonUml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
-				const rawOrient = isNonUml && kind !== 'junction' && kind !== 'testpoint' ? attrs.get('orientation') : undefined;
-				if (rawOrient !== undefined) attrs.delete('orientation');
+				const labels = !uml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
+				const labelPos = !uml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
+				const orient = !uml && kind !== 'junction' && kind !== 'testpoint' ? pop('orientation', SCHEMATIC_ORIENTATIONS) : undefined;
 				const parsedAttrs =
 					useIec && !attrs.has('standard') && (kind !== 'inductor' || (attrs.get('type') ?? 'fixed') === 'fixed')
 						? new Map([...attrs, ['standard', 'iec']])
 						: attrs;
 				// Digital variants and gate details follow orientation in the legacy SVG ID hash.
-				const rotation = rawOrient === undefined ? undefined : { orientation: enumOption(rawOrient, SCHEMATIC_ORIENTATIONS, lineNum, 'orientation') };
+				const rotation = orient === undefined ? undefined : { orientation: orient };
 				component = def.parse({ kind, id, label, x, y, color, line: lineNum }, parsedAttrs, lineNum, rotation);
 				if (rotation) {
 					if ('fit' in component && component.fit !== undefined) {
@@ -659,28 +676,31 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				}
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;
-				if (ck !== '') {
+				if (ck !== '' && !('fit' in component)) {
 					if (COMP_CACHE.size >= 128) COMP_CACHE.clear();
-					COMP_CACHE.set(ck, { ...component });
+					const snap = { ...component };
+					COMP_CACHE.set(ck, snap);
+					lastKind = kind;
+					lastTail = tailRaw;
+					lastHit = snap;
 				}
 			}
 			if (uml || kind === 'ic' || ('fit' in component && component.fit === 'wires')) hasNested = true;
 		} catch (error) {
 			poisoned.add(id);
-			reporter.report(error, 'option', span(ln(), syntax.tail, (s) => s.tail));
+			reporter.report(error, 'option', span(srcLine(line, textLine, lineNum, rawLine), syntax.tail, (s) => s.tail));
 			continue;
 		}
-		if (byId.has(id)) {
-			reporter.err(`Duplicate component ID ${id}.`, lineNum, span(ln(), syntax.id, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>).id), 'reference');
+		if (strict ? byId.set(id, component!).size === components.length : byId.has(id)) {
+			reporter.err(`Duplicate component ID ${id}.`, lineNum, span(srcLine(line, textLine, lineNum, rawLine), undefined, (s) => (s as Exclude<DeclarationSyntax, { form: 'connection' | 'annotation' }>).id), 'reference');
 			continue;
 		}
-		byId.set(id, component);
-		components.push(component);
-		if (syntax.form === 'absolute') {
-			const offences = boundsOffences(component, normalized);
-			if (offences !== undefined) reporter.err(offences, lineNum, undefined, 'geometry');
+		if (!strict) byId.set(id, component!);
+		components.push(component!);
+		if (syntax === undefined || syntax.form === 'absolute') {
+			checkBounds(component!, normalized, reporter);
 		} else if (syntax.form === 'unplaced') {
-			drafted.add(component);
+			drafted.add(component!);
 		} else {
 			let relations: SchematicPlacementRelation[];
 			try {
@@ -703,8 +723,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				poisoned.add(id);
 				continue;
 			}
-			const sourceLine = ln();
-			pending.push({ component, relations, spans: syntax.references.map((r) => span(sourceLine, r)) });
+			const sourceLine = srcLine(line, textLine, lineNum, rawLine);
+			pending.push({ component: component!, relations, spans: syntax.references.map((r) => span(sourceLine, r)) });
 		}
 	}
 	if (components.length === 0 && !reporter.failed) {
@@ -727,10 +747,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		for (const e of pending) (late.has(e.component.id) ? waiting : settled).push(e);
 	}
 	const checkPlaced = (entries: readonly PendingPlacement[]): void => {
-		for (const entry of entries) {
-			const off = boundsOffences(entry.component, normalized);
-			if (off !== undefined) reporter.err(off, entry.component.line, undefined, 'geometry');
-		}
+		for (const entry of entries) checkBounds(entry.component, normalized, reporter);
 	};
 	let placements: ReturnType<typeof resolvePlacements> = [];
 	if (settled.length > 0) {
@@ -761,7 +778,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 		to.port = checkEnd(to, true);
 	};
 
-	const pairKey = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;
+	const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 	// A skipped or invalid connection always has a diagnostic. Only a clean
 	// pass reaches net assignment, so no second connection array is needed.

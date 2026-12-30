@@ -230,24 +230,14 @@ const digital: KindDef<DigitalComponent> = {
 		const h = c.bodyHeight * 1000;
 		let stubs = '';
 		for (const pt of digitalPorts(c)) {
-			stubs += P(p, pt.ny === 0 ? `M ${n(pt.x)} ${n(pt.y)} H ${n(pt.nx * (w / 2))}` : `M ${n(pt.x)} ${n(pt.y)} V ${n(pt.ny * (h / 2))}`);
+			stubs += P(p, `M ${n(pt.x)} ${n(pt.y)} ${pt.ny === 0 ? `H ${n(pt.nx * (w / 2))}` : `V ${n(pt.ny * (h / 2))}`}`);
 		}
 		return R(p, n(-w / 2), n(-h / 2), c.bodyWidth, c.bodyHeight, 3) + stubs;
 	},
 	inner(c, palette) {
-		const val =
-			c.kind === 'buffer'
-				? ''
-				: c.kind === 'logic'
-					? LOGIC_TEXT[c.variant!]!
-					: c.kind === 'mux'
-						? c.variant === 'demux' ? 'DEMUX' : 'MUX'
-						: c.kind === 'adder'
-							? c.variant === 'full' ? 'FA' : 'HA'
-							: c.kind === 'flipflop' || c.kind === 'bus'
-								? String(c.variant).toUpperCase()
-								: DIGITAL_LABELS[c.kind]!;
-		return val === '' ? '' : gateLabel(c.color, val, 11, 4, palette);
+		if (c.kind === 'buffer') return '';
+		const val = DIGITAL_LABELS[c.kind] ?? (c.kind === 'logic' ? LOGIC_TEXT[c.variant!]! : c.kind === 'adder' ? (c.variant === 'full' ? 'FA' : 'HA') : c.variant!.toUpperCase());
+		return gateLabel(c.color, val, 11, 4, palette);
 	},
 	symbol: (c) =>
 		`digital-${c.kind}-${c.variant ?? ''}-${c.inputs}-${c.outputs}-${c.bodyWidth}-${c.bodyHeight}${c.rows === undefined ? '' : `-${c.rows.left.join('_')}-${c.rows.right.join('_')}`}`

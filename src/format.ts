@@ -133,18 +133,15 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 		if (k !== 'logic' && k !== 'clock' && d.inputs !== defaultFor('inputs')) attrs.push(`inputs=${d.inputs}`);
 		if (d.outputs !== defaultFor('outputs')) attrs.push(`outputs=${d.outputs}`);
 		if (k === 'register' || k === 'bus') push('width', d.width);
-		if (d.fit !== undefined) attrs.push(`fit=${d.fit}`);
 	} else if (k === 'ic') {
 		for (const side of ['left', 'right', 'top', 'bottom'] as const) {
 			if (component.pins[side].length > 0) attrs.push(`${side}="${component.pins[side].join(',')}"`);
 		}
-		if (component.fit !== undefined) attrs.push(`fit=${component.fit}`);
 	} else if (QGATE_SET.has(k)) {
 		const q = component as QuantumGateComponent;
 		push('parameter', q.parameter);
 		push('phase', q.phase);
 		push('matrix', q.matrix);
-		if (q.fit !== undefined) attrs.push(`fit=${q.fit}`);
 	} else if (QSPECIAL_SET.has(k)) {
 		const q = component as QuantumSpecialComponent;
 		push('control', q.controlType);
@@ -155,7 +152,6 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 		}
 		if (k === 'barrier' || k === 'delay') push('wires', q.wires);
 		if (k === 'classical-register') push('width', q.width);
-		if (q.fit !== undefined) attrs.push(`fit=${q.fit}`);
 	} else if (hasOpt(k, 'attributes')) {
 		const u = component as UmlClassComponent;
 		push('stereotype', u.stereotype);
@@ -173,6 +169,7 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 		attrs.push(`height=${formatSchematicNumber(u.bodyHeight)}`);
 	}
 
+	if ('fit' in component) push('fit', component.fit);
 	if ('orientation' in component && component.orientation !== undefined) {
 		push('orientation', component.orientation);
 	}

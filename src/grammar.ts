@@ -55,7 +55,15 @@ export const SCHEMATIC_CURVE_KINDS = F(['line', 'bezier', 'ortho'] as const);
 export const SCHEMATIC_MATH_COMMANDS: Readonly<Record<string, string>> = MATH_SYMBOLS;
 
 /** Formal contract for `schemd` Markdown fences. */
-export const SCHEMATIC_FENCE_SCHEMA = F({
+export const SCHEMATIC_FENCE_SCHEMA: Readonly<{
+	keyword: 'schemd';
+	attributes: Readonly<{
+		bounds: Readonly<{ required: false; default: 'auto'; pattern: '^(?:auto|\\d+x\\d+)$'; minBound: 64; maxBound: 1048576 }>;
+		title: Readonly<{ required: false; minLength: 1; maxLength: 512 }>;
+		labels: Readonly<{ required: false; default: 'both'; values: typeof SCHEMATIC_LABEL_MODES }>;
+		standard: Readonly<{ required: false; default: 'ieee'; values: typeof SCHEMATIC_STANDARDS }>;
+	}>;
+}> = F({
 	keyword: 'schemd',
 	attributes: F({
 		bounds: F({ required: false, default: 'auto', pattern: '^(?:auto|\\d+x\\d+)$', minBound: MIN_SCHEMATIC_BOUND, maxBound: MAX_SCHEMATIC_BOUND }),
@@ -66,7 +74,13 @@ export const SCHEMATIC_FENCE_SCHEMA = F({
 });
 
 /** Formal contract for declaration placement clauses and draft defaults. */
-export const SCHEMATIC_PLACEMENT_SCHEMA = F({
+export const SCHEMATIC_PLACEMENT_SCHEMA: Readonly<{
+	forms: readonly ['absolute', 'relative', 'unplaced'];
+	relations: typeof SCHEMATIC_PLACEMENT_KINDS;
+	directions: readonly ['right-of', 'left-of', 'above', 'below'];
+	alignments: readonly ['aligned-x', 'aligned-y'];
+	defaults: Readonly<{ horizontalGap: 160; verticalGap: 140; draftPinGap: 100; draftClearance: 30; draftOrigin: 80; draftBandWidth: 960 }>;
+}> = F({
 	forms: F(['absolute', 'relative', 'unplaced'] as const),
 	relations: SCHEMATIC_PLACEMENT_KINDS,
 	directions: F(['right-of', 'left-of', 'above', 'below'] as const),
@@ -84,7 +98,24 @@ export const SCHEMATIC_PLACEMENT_SCHEMA = F({
 const enumOpt = <T extends readonly string[]>(values: T) => F({ type: 'enum' as const, values });
 
 /** Formal contract for connection option brackets `[...]`. */
-export const SCHEMATIC_CONNECTION_SCHEMA = F({
+export const SCHEMATIC_CONNECTION_SCHEMA: Readonly<{
+	curves: typeof SCHEMATIC_CURVE_KINDS;
+	defaultCurve: 'line';
+	strokeStyles: readonly ['solid', 'dashed'];
+	flags: readonly ['trunk', 'arrow', 'dot'];
+	signalKinds: typeof SCHEMATIC_SIGNAL_KINDS;
+	markers: typeof SCHEMATIC_SIGNAL_MARKERS;
+	relations: typeof UML_RELATION_KINDS;
+	keyValueOptions: Readonly<{
+		'marker-start': Readonly<{ type: 'enum'; values: typeof SCHEMATIC_SIGNAL_MARKERS }>;
+		'marker-end': Readonly<{ type: 'enum'; values: typeof SCHEMATIC_SIGNAL_MARKERS }>;
+		relation: Readonly<{ type: 'enum'; values: typeof UML_RELATION_KINDS }>;
+		signal: Readonly<{ type: 'enum'; values: typeof SCHEMATIC_SIGNAL_KINDS }>;
+		label: Readonly<{ type: 'text'; minLength: 1; maxLength: 256 }>;
+		net: Readonly<{ type: 'identifier'; pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }>;
+		width: Readonly<{ type: 'integer'; min: 1; max: 256 }>;
+	}>;
+}> = F({
 	curves: SCHEMATIC_CURVE_KINDS,
 	defaultCurve: 'line' as const,
 	strokeStyles: F(['solid', 'dashed'] as const),

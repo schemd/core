@@ -1,13 +1,9 @@
 import { fail, normalizeSchematicFence, type SchematicResolvedLimits } from './limits.js';
 import { parseSchematicColor } from './syntax.js';
 import {
-	SCHEMATIC_PALETTES,
-	SCHEMD_OUTPUT_MODES,
-	SCHEMD_SEMANTIC_HOOKS,
 	type SchematicBounds,
 	type SchematicLabelMode,
 	type SchematicPalettePreset,
-	type SchematicSemanticHook,
 	type SchemdOutputMode
 } from './types.js';
 
@@ -48,7 +44,7 @@ export function normalizeRenderOptions(value: unknown): NormalizedRenderOptions 
 	};
 	const idPrefix = checkStr(c.idPrefix, 'idPrefix', 128);
 	const mode = c.mode;
-	if (mode !== undefined && !(SCHEMD_OUTPUT_MODES as readonly unknown[]).includes(mode)) {
+	if (mode !== undefined && mode !== 'default' && mode !== 'embedded-css' && mode !== 'full') {
 		fail('Render mode must be one of: default, embedded-css, or full.');
 	}
 	let mask = 7;
@@ -57,7 +53,7 @@ export function normalizeRenderOptions(value: unknown): NormalizedRenderOptions 
 		if (!Array.isArray(rawHooks)) fail('Render semanticHooks must be an array.');
 		mask = 0;
 		for (const hook of rawHooks) {
-			const idx = SCHEMD_SEMANTIC_HOOKS.indexOf(hook as SchematicSemanticHook);
+			const idx = hook === 'nodes' ? 0 : hook === 'ports' ? 1 : hook === 'wires' ? 2 : -1;
 			if (idx < 0) fail('Render semanticHooks may contain only: nodes, ports, or wires.');
 			mask |= 1 << idx;
 		}
@@ -70,8 +66,8 @@ export function normalizeRenderOptions(value: unknown): NormalizedRenderOptions 
 	let resolvedPalette: Readonly<Record<string, string>> | undefined;
 	const rawPalette = c.palette;
 	if (rawPalette !== undefined) {
-		if (typeof rawPalette === 'string' && (SCHEMATIC_PALETTES as readonly unknown[]).includes(rawPalette)) {
-			resolvedPalette = BUILTIN_PALETTES[rawPalette as SchematicPalettePreset];
+		if (rawPalette === 'light' || rawPalette === 'dark') {
+			resolvedPalette = BUILTIN_PALETTES[rawPalette];
 		} else if (typeof rawPalette === 'object' && rawPalette !== null && !Array.isArray(rawPalette)) {
 			const map = Object.create(null) as Record<string, string>;
 			for (const [k, v] of Object.entries(rawPalette as Record<string, unknown>)) {

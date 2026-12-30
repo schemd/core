@@ -18,8 +18,8 @@ export function gateDimensions(c: QuantumGateComponent): { bodyWidth: number; bo
 	return { bodyWidth, bodyHeight: 50 + details.length * 15, stubExtent: bodyWidth / 2 + 23 };
 }
 
-const GATE_SYMBOLS: Readonly<Record<QuantumGateComponent['kind'], string>> = {
-	qgate: '', cnot: '⊕', hadamard: 'H', xgate: 'X', ygate: 'Y', zgate: 'Z', sgate: 'S', sdg: 'S†',
+const GATE_SYMBOLS: Readonly<Partial<Record<QuantumGateComponent['kind'], string>>> = {
+	hadamard: 'H', xgate: 'X', ygate: 'Y', zgate: 'Z', sgate: 'S', sdg: 'S†',
 	tgate: 'T', tdg: 'T†', sx: '√X', phase: 'P', rx: 'Rx', ry: 'Ry', rz: 'Rz', ugate: 'U'
 };
 
@@ -31,14 +31,11 @@ function gatePorts(c: QuantumGateComponent): LocalPort[] {
 const operator: KindDef<QuantumGateComponent> = {
 	parse(common, options, line, rotation) {
 		const kind = common.kind;
-		const detailed = kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind);
-		only(options, detailed ? 'parameter matrix phase' : kind === 'cnot' ? 'fit' : '', line);
+		only(options, kind === 'qgate' || includesValue(NAMED_QUANTUM_GATE_KINDS, kind) ? 'parameter matrix phase' : kind === 'cnot' ? 'fit' : '', line);
 		const comp = { ...common, ...rotation, ...fit(options, line) } as QuantumGateComponent;
-		if (detailed) {
-			for (const k of ['parameter', 'matrix', 'phase'] as const) {
-				const v = options.get(k);
-				if (v !== undefined) comp[k] = v;
-			}
+		for (const k of ['parameter', 'matrix', 'phase'] as const) {
+			const v = options.get(k);
+			if (v !== undefined) comp[k] = v;
 		}
 		return comp;
 	},
@@ -54,7 +51,7 @@ const operator: KindDef<QuantumGateComponent> = {
 		return R(p, u(-half), u(-bodyHeight / 2), u(bodyWidth), u(bodyHeight), 3) + P(p, `M ${u(-stubExtent)} 0 H ${u(-half)} M ${u(half)} 0 H ${u(stubExtent)}`);
 	},
 	inner(c, palette) {
-		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind], ...detailsOf(c)];
+		const rows = [c.kind === 'qgate' ? c.label : GATE_SYMBOLS[c.kind]!, ...detailsOf(c)];
 		const { bodyWidth } = gateDimensions(c);
 		const start = -((rows.length - 1) * 15) / 2 + 4;
 		return `<g ${colorAttributes(c.color, '', palette)}>${rows.map((v, i) => T(i === 0 ? 'schematic-gate-symbol' : 'schematic-quantum-detail', 0, start + i * 15, i === 0 ? 14 : 10, renderMathLabelTspans(v), ' text-anchor="middle"', fitText(v, bodyWidth - 12, i === 0 ? 14 : 10))).join('')}</g>`;
@@ -107,15 +104,16 @@ function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
 		case 'classical-register': return [port('in', -40, 0, -1, 0), port('out', 40, 0, 1, 0)];
 		default: {
 			const tracks = tracksOf(c);
+			const r = (i: number) => railAt(c.rails, i, tracks);
 			const pts: LocalPort[] = [];
 			let lowest = 0;
 			for (let i = 0; i < tracks; i += 1) {
-				const y = railAt(c.rails, i, tracks);
-				if (y > railAt(c.rails, lowest, tracks)) lowest = i;
+				const y = r(i);
+				if (y > r(lowest)) lowest = i;
 				pts.push({ id: `in${i + 1}`, x: -42_000, y, nx: -1, ny: 0 });
 			}
-			for (let i = 0; i < tracks; i += 1) pts.push({ id: `out${i + 1}`, x: 42_000, y: railAt(c.rails, i, tracks), nx: 1, ny: 0 });
-			const vert = (id: string, i: number): LocalPort => ({ id, x: 0, y: railAt(c.rails, i, tracks), nx: 0, ny: tracks > 1 && i === lowest ? 1 : -1 });
+			for (let i = 0; i < tracks; i += 1) pts.push({ id: `out${i + 1}`, x: 42_000, y: r(i), nx: 1, ny: 0 });
+			const vert = (id: string, i: number): LocalPort => ({ id, x: 0, y: r(i), nx: 0, ny: tracks > 1 && i === lowest ? 1 : -1 });
 			for (let i = 0; i < c.controls; i += 1) pts.push(vert(`control${i + 1}`, i));
 			for (let i = 0; i < c.targets; i += 1) pts.push(vert(`target${i + 1}`, c.controls + i));
 			return pts;
@@ -180,23 +178,24 @@ const special: KindDef<QuantumSpecialComponent> = {
 			case 'classical-register': return P(p, 'M -40 -2 H 40 M -40 2 H 40');
 		}
 		const tracks = tracksOf(c);
-		const rails = Array.from({ length: tracks }, (_, i) => railAt(c.rails, i, tracks));
-		const top = c.rails === undefined ? -trackSpan(tracks) / 2 : Math.min(...rails);
-		const bot = c.rails === undefined ? trackSpan(tracks) / 2 : Math.max(...rails);
+		let top = c.rails === undefined ? -8_000 : Infinity;
+		let bot = c.rails === undefined ? 8_000 : -Infinity;
 		let lines = '';
-		for (const r of rails) lines += P(p, `M -42 ${n(r)} H 42`);
-		if (c.kind === 'barrier') return lines + `<path ${p} stroke-dasharray="4 3" d="M 0 ${n(top - 8_000)} V ${n(bot + 8_000)}" />`;
-		if (c.kind === 'delay') return lines + R(p, -12, n(top - 7_000), 24, n(bot - top + 14_000), 2);
 		let marks = '';
 		for (let i = 0; i < tracks; i += 1) {
-			const y = rails[i]!;
+			const y = railAt(c.rails, i, tracks);
 			const ys = n(y);
+			if (y < top) top = y;
+			if (y > bot) bot = y;
+			lines += P(p, `M -42 ${ys} H 42`);
 			if (c.kind === 'swap') marks += P(p, `M -6 ${n(y - 6_000)} L 6 ${n(y + 6_000)} M 6 ${n(y - 6_000)} L -6 ${n(y + 6_000)}`);
 			else if (c.kind === 'cz') marks += C(np, 0, ys, 4);
 			else if (i < c.controls) marks += c.controlType === 'negative' ? C(p, 0, ys, 5) : c.controlType === 'classical' ? R(np, -5, n(y - 5_000), 10, 10) : C(np, 0, ys, 4);
 			else if (c.kind === 'controlled' || c.kind === 'cphase') marks += R(p, -10, n(y - 10_000), 20, 20, 2);
 			else marks += C(p, 0, ys, 10) + P(p, `M -7 ${ys} H 7 M 0 ${n(y - 7_000)} V ${n(y + 7_000)}`);
 		}
+		if (c.kind === 'barrier') return lines + `<path ${p} stroke-dasharray="4 3" d="M 0 ${n(top - 8_000)} V ${n(bot + 8_000)}" />`;
+		if (c.kind === 'delay') return lines + R(p, -12, n(top - 7_000), 24, n(bot - top + 14_000), 2);
 		return lines + P(p, `M 0 ${n(top)} V ${n(bot)}`) + marks;
 	},
 	inner: (c, palette) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator), 11, 4, palette) : ''),

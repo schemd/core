@@ -115,20 +115,20 @@ const pins = (name: string): SchematicPinsOption => ({ name, type: 'pins', maxIt
 const text = (name: string, minLength = 0, maxLength?: number): SchematicTextOption => ({ name, type: 'text', minLength, ...(maxLength === undefined ? {} : { maxLength }) });
 
 const schemas: Partial<Record<ComponentKind, Omit<SchematicComponentSchema, 'kind'>>> = {};
-const define = (kinds: readonly string[], family: SchematicComponentFamily, options: readonly SchematicOptionSchema[], extra: Partial<SchematicComponentSchema> = {}) => {
+const define = (kinds: string | readonly string[], family: SchematicComponentFamily, options: readonly SchematicOptionSchema[], extra: Partial<SchematicComponentSchema> = {}) => {
 	const all = family === 'uml' ? options : [...options, labelsOpt, labelPosOpt];
-	for (const kind of kinds) schemas[kind as ComponentKind] = { family, options: all, ...extra };
+	for (const kind of typeof kinds === 'string' ? kinds.split(' ') : kinds) schemas[kind as ComponentKind] = { family, options: all, ...extra };
 };
 
-define(['port'], 'electrical', [busWidth(1, 1), orientation]);
-define(['ground'], 'electrical', [choice('style', GROUND_STYLES, 'signal'), orientation]);
-define(['junction', 'testpoint'], 'electrical', []);
-define(['connector'], 'electrical', [orientation]);
+define('port', 'electrical', [busWidth(1, 1), orientation]);
+define('ground', 'electrical', [choice('style', GROUND_STYLES, 'signal'), orientation]);
+define('junction testpoint', 'electrical', []);
+define('connector', 'electrical', [orientation]);
 const standardOpt: SchematicEnumOption = choice('standard', SCHEMATIC_STANDARDS, 'ieee');
 const inductorStandardOpt: SchematicEnumOption = { ...standardOpt, valuesByType: { coupled: ['ieee'], transformer: ['ieee'] } };
-define(['resistor'], 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
-define(['inductor'], 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
-define(['transformer'], 'electrical', [
+define('resistor', 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
+define('inductor', 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
+define('transformer', 'electrical', [
 	choice('core', TRANSFORMER_CORES, 'iron'),
 	choice('dots', TRANSFORMER_DOTS, 'none'),
 	orientation
@@ -146,19 +146,19 @@ for (const [kind, values] of [
 	['meter', METER_TYPES],
 	['load', LOAD_TYPES]
 ] as const) {
-	define([kind], 'electrical', [variant(values), orientation]);
+	define(kind, 'electrical', [variant(values), orientation]);
 }
-define(['ic'], 'electrical', [pins('left'), pins('right'), pins('top'), pins('bottom'), orientation, fit], {
+define('ic', 'electrical', [...(['left', 'right', 'top', 'bottom'] as const).map(pins), orientation, fit], {
 	requiresOneOf: ['left', 'right', 'top', 'bottom'],
 	conflicts: FIT_CONFLICT
 });
 
 for (const kind of CLASSICAL_GATE_KINDS) {
-	define([kind], 'digital', [count('inputs', kind === 'not' ? 1 : 2), count('outputs', 1), standardOpt, orientation]);
+	define(kind, 'digital', [count('inputs', kind === 'not' ? 1 : 2), count('outputs', 1), standardOpt, orientation]);
 }
-define(['buffer'], 'digital', [variant(BUFFER_TYPES), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
-define(['logic'], 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);
-define(['clock'], 'digital', [count('outputs', 1, 1, 1), orientation]);
+define('buffer', 'digital', [variant(BUFFER_TYPES), count('inputs', 1, 1, 1), count('outputs', 1, 1, 1), orientation]);
+define('logic', 'digital', [variant(LOGIC_STATES, 'low'), count('outputs', 1, 1, 1), orientation]);
+define('clock', 'digital', [count('outputs', 1, 1, 1), orientation]);
 const block = (
 	kind: string,
 	inputs: number | SchematicNumberOption,
@@ -166,7 +166,7 @@ const block = (
 	pre: SchematicOptionSchema[] = [],
 	post: SchematicOptionSchema[] = []
 ) =>
-	define([kind], 'digital', [
+	define(kind, 'digital', [
 		...pre,
 		typeof inputs === 'number' ? count('inputs', inputs) : inputs,
 		typeof outputs === 'number' ? count('outputs', outputs) : outputs,
@@ -182,25 +182,25 @@ block('adder', count('inputs', 2, 1, 32, { full: 3 }), 2, [variant(ADDER_TYPES)]
 block('comparator', 2, 3);
 block('bus', 1, count('outputs', 2, 1, 32, { joiner: 1 }), [variant(BUS_TYPES, 'splitter')], [busWidth(8, 2)]);
 
-const qFit = (kinds: readonly string[], opts: readonly SchematicOptionSchema[]) =>
+const qFit = (kinds: string | readonly string[], opts: readonly SchematicOptionSchema[]) =>
 	define(kinds, 'quantum', [...opts, orientation, fit], { conflicts: FIT_CONFLICT });
-define(['hadamard', 'measure', 'reset', 'prepare', 'classical-bit'], 'quantum', [orientation]);
-define(['qgate', ...NAMED_QUANTUM_GATE_KINDS], 'quantum', [text('parameter'), text('phase'), text('matrix'), orientation]);
-qFit(['cnot'], []);
+define('hadamard measure reset prepare classical-bit', 'quantum', [orientation]);
+define(['qgate', ...NAMED_QUANTUM_GATE_KINDS], 'quantum', [...['parameter', 'phase', 'matrix'].map((k) => text(k)), orientation]);
+qFit('cnot', []);
 const controlOpt: SchematicEnumOption = choice('control', ['positive', 'negative', 'classical'], 'positive');
-define(['control'], 'quantum', [controlOpt, orientation]);
-qFit(['controlled'], [controlOpt, text('operator'), count('controls', 1), count('targets', 1)]);
-qFit(['cz', 'cphase'], [count('controls', 1), count('targets', 1)]);
-qFit(['toffoli'], [count('controls', 2), count('targets', 1)]);
+define('control', 'quantum', [controlOpt, orientation]);
+qFit('controlled', [controlOpt, text('operator'), count('controls', 1), count('targets', 1)]);
+qFit('cz cphase', [count('controls', 1), count('targets', 1)]);
+qFit('toffoli', [count('controls', 2), count('targets', 1)]);
 qFit(['swap'], [count('controls', 0), count('targets', 2)]);
-qFit(['barrier', 'delay'], [count('wires', 2)]);
-define(['classical-register'], 'quantum', [busWidth(8, 2), orientation]);
+qFit('barrier delay', [count('wires', 2)]);
+define('classical-register', 'quantum', [busWidth(8, 2), orientation]);
 
-define(['class', 'interface', 'enumeration', 'datatype', 'object'], 'uml', [rows('attributes'), rows('operations'), text('stereotype', 1, 128), dimension('width')]);
-define(['state'], 'uml', [rows('details'), dimension('width')]);
-define(['history'], 'uml', [variant(['shallow', 'deep'])]);
+define('class interface enumeration datatype object', 'uml', [rows('attributes'), rows('operations'), text('stereotype', 1, 128), dimension('width')]);
+define('state', 'uml', [rows('details'), dimension('width')]);
+define('history', 'uml', [variant(['shallow', 'deep'])]);
 define(
-	'usecase lifeline note package component artifact node device execution system action object-node partition activation fragment interaction region'.split(' '),
+	'usecase lifeline note package component artifact node device execution system action object-node partition activation fragment interaction region',
 	'uml',
 	[dimension('width'), dimension('height')]
 );
@@ -224,21 +224,21 @@ const range = (prefix: string, total: number): string[] => Array.from({ length: 
 const GATES = new Set<string>(CLASSICAL_GATE_KINDS);
 const PIN_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
-const FIXED_PORTS: Readonly<Record<string, readonly string[]>> = {
-	diode: ['anode', 'cathode'],
-	ground: ['in'],
-	power: ['in'],
-	junction: ['node'],
-	testpoint: ['node'],
-	amplifier: ['positive', 'negative', 'out', 'v+', 'v-'],
-	transformer: ['primary-in', 'primary-out', 'secondary-in', 'secondary-out'],
-	logic: ['out'],
-	clock: ['out'],
-	prepare: ['out'],
-	comparator: ['in1', 'in2', 'gt', 'eq', 'lt'],
-	cnot: ['in1', 'in2', 'out1', 'out2', 'control', 'target'],
-	measure: ['in', 'out', 'classical'],
-	control: ['in', 'out', 'control']
+const FIXED_PORTS: Readonly<Record<string, string>> = {
+	diode: 'anode cathode',
+	ground: 'in',
+	power: 'in',
+	junction: 'node',
+	testpoint: 'node',
+	amplifier: 'positive negative out v+ v-',
+	transformer: 'primary-in primary-out secondary-in secondary-out',
+	logic: 'out',
+	clock: 'out',
+	prepare: 'out',
+	comparator: 'in1 in2 gt eq lt',
+	cnot: 'in1 in2 out1 out2 control target',
+	measure: 'in out classical',
+	control: 'in out control'
 };
 
 const err = (msg: string, code?: 'reference' | 'option'): never => {
@@ -331,7 +331,7 @@ export function describeComponentPorts(kind: string, options: Readonly<Record<st
 	}
 	if (schema.family === 'uml') return ['left', 'right', 'top', 'bottom'];
 	const fixed = FIXED_PORTS[kind];
-	if (fixed !== undefined) return fixed;
+	if (fixed !== undefined) return fixed.split(' ');
 	const io = () => [...range('in', vals.inputs!), ...range('out', vals.outputs!)];
 	if (GATES.has(kind)) return io();
 	if (schema.family === 'quantum' && schema.conflicts !== undefined) {

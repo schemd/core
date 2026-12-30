@@ -77,8 +77,7 @@ export function draftPlacements(
 	const settle = (component: SchematicComponent): void => {
 		const rect = componentExtent(component);
 		down.add({ component, rect }, rect);
-		growRect(allBox, rect.minX, rect.minY, rect.maxX, rect.maxY);
-		growRect(rowBox, rect.minX, rect.minY, rect.maxX, rect.maxY);
+		for (const box of [allBox, rowBox]) growRect(box, rect.minX, rect.minY, rect.maxX, rect.maxY);
 	};
 	const queue: SchematicComponent[] = [];
 	for (const component of components) {

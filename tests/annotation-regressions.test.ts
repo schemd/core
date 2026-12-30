@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compileSchematic, parseSchematic, renderSchematic, schematicSourceMap, validateSchematicGeometry } from '../src/index.js';
+import { compileSchematic, diagnoseSchematic, parseSchematic, renderSchematic, schematicSourceMap, validateSchematicGeometry } from '../src/index.js';
 import { parseSchematicSvg } from '../src/decompile.js';
 import { describeSchematic } from '../src/describe.js';
 import { auditSchematic, checkLabelOverlaps } from '../src/diagnostics.js';
@@ -100,8 +100,53 @@ test('a current follows the actual cubic, including reversed references', () => 
 test('bounded placement reports exhausted sides and duplicate branch counts', () => {
 	const parts = Array.from({ length: 9 }, (_, i) => `resistor:R${i} at (${100 + i * 140},100) #blue`).join('\n');
 	const refs = [1, 2, 3, 4, 5, 6, 7, 8].map(i => `voltage across R0.out -> R${i}.in [side=top]`).join('\n');
-	expect(() => parseSchematic(parts + '\n' + refs, options)).toThrow(/Line 17: Annotation overlaps line 1\d\. Change side or position/);
+	expect(() => parseSchematic(parts + '\n' + refs, options)).toThrow('Line 17: Annotation overlaps line 15. Change side or position.');
 	expect(() => parseSchematic(parts + '\nR0.out -> R1.in #blue'.repeat(3) + '\ncurrent along R0.out -> R1.in', options)).toThrow(/3 connections/);
+});
+
+test('annotation overlap diagnostics preserve v1.11.0 bucket conflict selection across offsets', () => {
+	const cellStraddling = (dx: number) =>
+		[
+			`junction:R1 at (${160 + dx},114) #blue [labels=none]`,
+			`junction:R2 at (${210 + dx},114) #blue [labels=none]`,
+			`junction:L0 at (${60 + dx},204) #blue [labels=none]`,
+			`junction:L1 at (${78 + dx},204) #blue [labels=none]`,
+			`junction:L2 at (${90 + dx},204) #blue [labels=none]`,
+			`junction:L3 at (${102 + dx},204) #blue [labels=none]`,
+			`junction:L4 at (${114 + dx},204) #blue [labels=none]`,
+			`junction:L5 at (${126 + dx},204) #blue [labels=none]`,
+			`junction:L6 at (${138 + dx},204) #blue [labels=none]`,
+			`junction:L7 at (${150 + dx},204) #blue [labels=none]`,
+			`junction:L8 at (${220 + dx},204) #blue [labels=none]`,
+			'voltage across R1.node -> R2.node [side=top]',
+			'voltage across L0.node -> L1.node [side=top]',
+			'voltage across L0.node -> L2.node [side=top]',
+			'voltage across L0.node -> L3.node [side=top]',
+			'voltage across L0.node -> L4.node [side=top]',
+			'voltage across L0.node -> L5.node [side=top]',
+			'voltage across L0.node -> L6.node [side=top]',
+			'voltage across L0.node -> L7.node [side=top]',
+			'voltage across L0.node -> L8.node [side=top]'
+		].join('\n');
+
+	for (const [dx, expectedLine] of [
+		[0, 12],
+		[64, 12],
+		[128, 12],
+		[200, 19]
+	] as const) {
+		const src = cellStraddling(dx);
+		expect(() => parseSchematic(src, options)).toThrow(
+			`Line 20: Annotation overlaps line ${expectedLine}. Change side or position.`
+		);
+		expect(diagnoseSchematic(src, options)).toEqual([
+			expect.objectContaining({
+				code: 'geometry',
+				line: 20,
+				message: `Annotation overlaps line ${expectedLine}. Change side or position.`
+			})
+		]);
+	}
 });
 
 const marksOf = (source: string) => validateSchematicGeometry(parseSchematic(source, options), options).marks!;

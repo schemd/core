@@ -9,8 +9,6 @@ import {
 	type SchematicOrientation
 } from '../types.js';
 
-const SCHEMATIC_FITS = ['wires'] as const;
-
 export interface LocalPort {
 	readonly id: string;
 	readonly x: number;
@@ -110,7 +108,7 @@ export const width = (value: string | undefined, fallback: number, line: number)
 
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
 	const value = options.get('fit');
-	return value === undefined ? {} : { fit: enumOption(value, SCHEMATIC_FITS, line, 'fit') };
+	return value === undefined ? {} : { fit: enumOption(value, ['wires'], line, 'fit') };
 }
 
 export function indexed(name: string, inputs: number, outputs: number): { output: boolean; index: number } | undefined {

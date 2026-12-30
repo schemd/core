@@ -1,4 +1,4 @@
-import { epKey, fmt, rotate } from './geom.js';
+import { epKey, rotate } from './geom.js';
 import {
 	componentTextLayout,
 	connectionLabelPoint,
@@ -121,7 +121,7 @@ function stableHash(value: string): string {
 const isOpenMarker = (m: SchematicSignalMarker): boolean => m === 'open-arrow' || m === 'triangle' || m === 'diamond';
 
 function markerAttrs(c: SchematicConnection, idPrefix: string, open: boolean): string {
-	const dash = !open && c.dashed === true ? ' stroke-dasharray="7 5"' : '';
+	const dash = !open && c.dashed ? ' stroke-dasharray="7 5"' : '';
 	const s = isOpenMarker(c.markerStart) === open ? c.markerStart : 'none';
 	const e = isOpenMarker(c.markerEnd) === open ? c.markerEnd : 'none';
 	return `${s === 'none' ? '' : ` marker-start="url(#${idPrefix}-marker-${s})"`}${e === 'none' ? '' : ` marker-end="url(#${idPrefix}-marker-${e})"`}${dash}`;
@@ -188,36 +188,39 @@ function connectionMarkup(
 	return `<g class="schematic-wire${sigCls}"${data} tabindex="0" role="group" aria-label="${escapeXml(rel)} from ${src} to ${dst}">${openCarrier(c, routed, idPrefix, palette)}<path id="${traceId}" ${colorAttributes(c.color, `schematic-trace${sigCls}`, palette)} d="${visiblePath(c, routed)}"${markerAttrs(c, idPrefix, false)} />${glowUse(traceId, glowId)}${dots}${wireLabel(c, routed)}</g>`;
 }
 
+const num = (v: number): string | number => ((v | 0) === v ? v + 0 : svgNumber(v));
+const mfmt = (v: number): number => v / 1000 + 0;
+
 function compactConnectionMarkup(
 	connections: readonly SchematicConnection[],
 	routes: readonly RoutedConnection[],
+	order: readonly number[],
 	idPrefix: string,
 	embedVisuals: boolean,
 	glowId: string,
+	chk: (s: string) => string,
 	palette?: Readonly<Record<string, string>>
 ): string {
 	const batches = new Map<string, { c: SchematicConnection; sig: string; attrs: string; d: string; ends: string; text: string; open: string }>();
-	const dotD = (p: SchematicPoint) => ` M ${svgNumber(p.x - 3)} ${svgNumber(p.y)} a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0`;
-	for (const i of paintOrder(connections)) {
+	const dot = (p: SchematicPoint): string => ` M ${num(p.x - 3)} ${num(p.y)} a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0`;
+	for (const i of order) {
 		const c = connections[i]!;
-		const ma = markerAttrs(c, idPrefix, false);
+		const noMk = c.markerStart === 'none' && c.markerEnd === 'none';
+		const ma = noMk ? (c.dashed ? ' stroke-dasharray="7 5"' : '') : markerAttrs(c, idPrefix, false);
 		const sig = (c.signalKind ?? 'electrical') === 'electrical' ? '' : ` schematic-signal--${c.signalKind}`;
 		const key = ma.includes('marker-') ? `#${i}` : `${c.color.value}|${ma}|${sig}|${c.width ?? 1}`;
 		let b = batches.get(key);
-		if (b === undefined) {
-			b = { c, sig, attrs: ma, d: '', ends: '', text: '', open: '' };
-			batches.set(key, b);
-		}
+		if (b === undefined) batches.set(key, (b = { c, sig, attrs: ma, d: '', ends: '', text: '', open: '' }));
 		const routed = routes[i]!;
-		b.d += ` ${visiblePath(c, routed)}`;
-		b.open += openCarrier(c, routed, idPrefix, palette);
-		b.ends += wireDots(c, routed, dotD);
-		b.text += wireLabel(c, routed);
+		b.d += ` ${noMk ? routed.d : visiblePath(c, routed)}`;
+		if (!noMk) b.open += openCarrier(c, routed, idPrefix, palette);
+		b.ends += noMk && !routed.junction && !routed.joins && c.relation === 'signal' ? dot(routed.points[routed.points.length - 1]!) : wireDots(c, routed, dot);
+		if (c.label !== undefined) b.text += chk(wireLabel(c, routed));
 	}
 	let out = '';
 	let idx = 0;
 	for (const b of batches.values()) {
-		const traceId = `${idPrefix}-wire-batch-${idx++}-vector`;
+		const traceId = embedVisuals ? `${idPrefix}-wire-batch-${idx++}-vector` : '';
 		const trace = `<path${embedVisuals ? ` id="${traceId}"` : ''} ${colorAttributes(b.c.color, `schematic-trace${b.sig}`, palette)} d="${b.d.slice(1)}"${b.attrs} />`;
 		const eps = b.ends === '' ? '' : `<path ${colorAttributes(b.c.color, 'schematic-node-fill', palette)} d="${b.ends.slice(1)}" />`;
 		const rest = `${b.open}${trace}${embedVisuals ? glowUse(traceId, glowId) : ''}${eps}${b.text}`;
@@ -232,17 +235,12 @@ function componentMetadata(c: SchematicComponent): string {
 	if (isQuantumSpecial(c)) {
 		return join(c.operator, c.controlType, c.controls > 0 && `${c.controls} controls`, c.targets > 0 && `${c.targets} targets`, c.width > 1 && `${c.width} bit`);
 	}
-	if ('parameter' in c || 'phase' in c || 'matrix' in c) {
-		return join(c.parameter, c.phase, c.matrix);
-	}
 	if (c.kind === 'ic') return `${c.pins.left.length + c.pins.right.length + c.pins.top.length + c.pins.bottom.length} pins`;
 	if ('variant' in c && !isUmlComponent(c)) return String(c.variant);
 	if (c.kind === 'resistor' || c.kind === 'capacitor' || c.kind === 'inductor') return c.passiveType ?? 'fixed';
 	if (c.kind === 'transformer') return join(c.core, c.dots !== 'none' && `${c.dots} dots`);
-	if (c.kind === 'diode') return c.diodeType;
-	if (c.kind === 'transistor') return c.transistorType;
-	if (c.kind === 'ground') return c.groundStyle;
-	return '';
+	const d = c as { diodeType?: string; transistorType?: string; groundStyle?: string; parameter?: string; phase?: string; matrix?: string };
+	return d.diodeType ?? d.transistorType ?? d.groundStyle ?? join(d.parameter, d.phase, d.matrix);
 }
 
 const CS_STROKE = 'stroke="context-stroke" stroke-width="1.5"';
@@ -273,20 +271,20 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const routedConnections = geometry.routes;
 	const sheet = geometry.sheet;
 	const origin = sheet.x === 0 && sheet.y === 0 ? '' : ` x="${sheet.x}" y="${sheet.y}"`;
-	const sigHash = () =>
-		stableHash(
-			JSON.stringify([
-				canvas === 'auto' ? [sheet.x, sheet.y] : null,
-				sheet.width,
-				sheet.height,
-				norm.title,
-				norm.labels,
-				norm.description ?? null,
-				document
-			])
-		);
 	const cand = norm.idPrefix?.replace(/[^A-Za-z0-9_-]/g, '-') ?? '';
-	const safePrefix = /[A-Za-z0-9]/.test(cand) ? cand : `schematic-${sigHash()}`;
+	const safePrefix = /[A-Za-z0-9]/.test(cand)
+		? cand
+		: `schematic-${stableHash(
+				JSON.stringify([
+					canvas === 'auto' ? [sheet.x, sheet.y] : null,
+					sheet.width,
+					sheet.height,
+					norm.title,
+					norm.labels,
+					norm.description ?? null,
+					document
+				])
+			)}`;
 	const titleId = `${safePrefix}-title`;
 	const descId = `${safePrefix}-description`;
 	const gridId = `${safePrefix}-grid`;
@@ -300,7 +298,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const reusableSymbols = new Map<string, string>();
 	let extra = 0;
 	const chk = (s: string, mult = 1): string => {
-		if (s.length !== 0 && NON_ASCII.test(s)) {
+		if (NON_ASCII.test(s)) {
 			const r = utf8Fix(s);
 			extra += r.extra * mult;
 			return r.text;
@@ -308,8 +306,9 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		return s;
 	};
 	const title = chk(escapeXml(norm.title), norm.standalone ? 1 : 2);
+	const conns = document.connections;
 	const nComp = document.components.length;
-	const nConn = document.connections.length;
+	const nConn = conns.length;
 	const desc =
 		norm.description !== undefined
 			? chk(escapeXml(norm.description))
@@ -320,11 +319,10 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const vecPaint = `class="schematic-token" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${pal !== undefined ? '' : ' style="stroke:var(--schematic-vector,currentColor)"'}`;
 	const ndPaint = `class="schematic-token schematic-node-fill" ${TEXT_PAINT}${pal !== undefined ? '' : ' style="fill:var(--schematic-vector,currentColor)"'}`;
 	const annos = document.annotations;
-	const nAnno = annos?.length ?? 0;
 	let markerDefs = '';
-	if (nConn > 0 || nAnno > 0) {
+	if (nConn > 0 || annos !== undefined) {
 		const usedMarkers = new Set<SchematicSignalMarker>();
-		for (const c of document.connections) {
+		for (const c of conns) {
 			usedMarkers.add(c.markerStart);
 			usedMarkers.add(c.markerEnd);
 		}
@@ -339,16 +337,28 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		? `<style>${STATIC_SVG_STYLES}${portHooks ? HOOK_SVG_STYLES : ''}${INTERACTIVE_SVG_STYLES}</style><pattern id="${gridId}" width="20" height="20" patternUnits="userSpaceOnUse"><path class="schematic-grid-line" d="M20 0H0V20" /></pattern><filter id="${glowId}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>`
 		: '';
 	let compBuf = '';
-	if (wireHooks) {
-		for (const i of paintOrder(document.connections)) compBuf += chk(connectionMarkup(document.connections[i]!, routedConnections[i]!, i, safePrefix, glowId, pal));
-	} else if (nConn > 0) {
-		compBuf += chk(compactConnectionMarkup(document.connections, routedConnections, safePrefix, norm.mode === 'embedded-css', glowId, pal));
+	if (nConn > 0) {
+		const order = (geometry as { order?: readonly number[] }).order ??= paintOrder(conns);
+		if (wireHooks) {
+			for (const i of order) compBuf += chk(connectionMarkup(conns[i]!, routedConnections[i]!, i, safePrefix, glowId, pal));
+		} else {
+			compBuf += compactConnectionMarkup(conns, routedConnections, order, safePrefix, norm.mode === 'embedded-css', glowId, chk, pal);
+		}
 	}
 	let lastCol: SchematicColor | undefined;
 	let lastVecCol = '';
 	let lastLbl: string | undefined;
 	let lastLblOut = '';
 	let lastLblExtra = 0;
+	const renderLbl = (s: string): string => {
+		if (s !== lastLbl) {
+			lastLbl = s;
+			const prev = extra;
+			lastLblOut = chk(renderMathLabelTspans(s));
+			lastLblExtra = extra - prev;
+		} else extra += lastLblExtra;
+		return lastLblOut;
+	};
 	for (let i = 0; i < nComp; i += 1) {
 		const c = document.components[i]!;
 		const def = definition(c);
@@ -381,7 +391,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 			for (const p of def.ports(c)) {
 				const pt = turn === 0 ? p : rotate(p, turn);
 				const pid = escapeXml(p.id);
-				hotspots += `<circle ${pPaint} cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${PORT_HOTSPOT_RADIUS}" fill="transparent" stroke="transparent" stroke-width="8" vector-effect="non-scaling-stroke" pointer-events="all" data-port-id="${pid}" data-parent-node="${id}" tabindex="0" role="button" aria-label="${id} port ${pid}" />`;
+				hotspots += `<circle ${pPaint} cx="${mfmt(pt.x)}" cy="${mfmt(pt.y)}" r="${PORT_HOTSPOT_RADIUS}" fill="transparent" stroke="transparent" stroke-width="8" vector-effect="non-scaling-stroke" pointer-events="all" data-port-id="${pid}" data-parent-node="${id}" tabindex="0" role="button" aria-label="${id} port ${pid}" />`;
 			}
 		}
 		let vector: string;
@@ -396,45 +406,39 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		}
 		const inner = def.inner === undefined ? '' : chk(def.inner(c, pal));
 		let extLabels = '';
-		if (!isUmlComponent(c) && (c.labels ?? norm.labels) !== 'none') {
+		if ((c.labels ?? norm.labels) !== 'none' && !isUmlComponent(c)) {
 			const t = componentTextLayout(c, norm.labels, false, false);
 			if (t.id || t.lb) {
 				const ta = t.a === undefined ? '' : ` text-anchor="${t.a}"`;
-				const x = t.x === 0 ? '0' : svgNumber(t.x);
+				const x = num(t.x);
 				let lbOut = '';
 				if (t.lb) {
-					if (c.label !== lastLbl) {
-						lastLbl = c.label;
-						const prev = extra;
-						lastLblOut = chk(renderMathLabelTspans(c.label));
-						lastLblExtra = extra - prev;
-					} else extra += lastLblExtra;
-					lbOut = `<text class="schematic-label" x="${x}" y="${svgNumber(t.ly)}"${ta}>${lastLblOut}</text>`;
+					lbOut = `<text class="schematic-label" x="${x}" y="${num(t.ly)}"${ta}>${renderLbl(c.label)}</text>`;
 				}
-				const lbls = (t.id ? `<text class="schematic-designator" x="${x}" y="${svgNumber(t.dy)}"${ta}>${id}</text>` : '') + lbOut;
+				const lbls = (t.id ? `<text class="schematic-designator" x="${x}" y="${num(t.dy)}"${ta}>${id}</text>` : '') + lbOut;
 				extLabels = styles ? lbls : `<g ${TEXT_PAINT} text-anchor="middle" font-size="12">${lbls}</g>`;
 			}
 		}
-		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${svgNumber(c.x)} ${svgNumber(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
+		compBuf += `<g class="schematic-component"${dataAttr} transform="translate(${num(c.x)} ${num(c.y)})"${a11y}>${vector}${styles ? glowUse(vecId, glowId) : ''}${inner}${extLabels}${hotspots}</g>`;
 		checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
 	}
-	if (annos !== undefined && nAnno > 0) {
-		for (let i = 0; i < nAnno; i++) {
+	if (annos !== undefined) {
+		for (let i = 0; i < annos.length; i++) {
 			const a = annos[i]!;
 			const g = geometry.marks![i]!;
 			const paint = colorAttributes(a.color, `schematic-annotation--${a.quantity}`, pal);
 			const { p0, p1 } = g;
 			const d =
 				a.style === 'signs'
-					? `M ${fmt(p0.x - 4_000)} ${fmt(p0.y)} H ${fmt(p0.x + 4_000)} M ${fmt(p0.x)} ${fmt(p0.y - 4_000)} V ${fmt(p0.y + 4_000)} M ${fmt(p1.x - 4_000)} ${fmt(p1.y)} H ${fmt(p1.x + 4_000)}"`
-					: `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p1.x)} ${fmt(p1.y)}" marker-end="url(#${safePrefix}-marker-arrow)"`;
+					? `M ${mfmt(p0.x - 4_000)} ${mfmt(p0.y)} H ${mfmt(p0.x + 4_000)} M ${mfmt(p0.x)} ${mfmt(p0.y - 4_000)} V ${mfmt(p0.y + 4_000)} M ${mfmt(p1.x - 4_000)} ${mfmt(p1.y)} H ${mfmt(p1.x + 4_000)}"`
+					: `M ${mfmt(p0.x)} ${mfmt(p0.y)} L ${mfmt(p1.x)} ${mfmt(p1.y)}" marker-end="url(#${safePrefix}-marker-arrow)"`;
 			let meta = '';
 			if (hooks) {
 				const fk = epKey(a.from);
 				const tk = epKey(a.to);
 				meta = ` data-annotation-index="${i}" data-annotation-quantity="${a.quantity}" data-annotation-from="${escapeXml(fk)}" data-annotation-to="${escapeXml(tk)}" data-annotation-label="${chk(escapeXml(a.label))}" data-annotation-side="${a.side}"${a.style === undefined ? '' : ` data-annotation-style="${a.style}"`}${a.pos === undefined ? '' : ` data-annotation-pos="${a.pos}"`} data-source-line="${a.line}" role="group" aria-label="${chk(escapeXml(`${a.quantity}${a.label && ` ${mathLabelText(a.label)}`} ${a.quantity === 'voltage' ? `positive at ${fk}, negative at ${tk}` : `from ${fk} to ${tk}`}`))}"`;
 			}
-			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} />${a.label && `<text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${fmt(g.labelPt.x)}" y="${fmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${chk(renderMathLabelTspans(a.label))}</text>`}</g>`;
+			compBuf += `<g class="schematic-annotation"${meta}><path ${paint} d="${d} />${a.label && `<text class="schematic-connection-label schematic-annotation-label" ${TEXT_PAINT} x="${mfmt(g.labelPt.x)}" y="${mfmt(g.labelPt.y)}" text-anchor="${g.anchor ?? 'middle'}" font-size="11">${renderLbl(a.label)}</text>`}</g>`;
 			checkSvgLimit(compBuf.length + symDefs.length + extra, limitBytes);
 		}
 	}
