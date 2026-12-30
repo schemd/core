@@ -30,17 +30,17 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
     limit enum validators (retaining explicit `'both'` and `'ieee'` defaults),
     netlist terminal deduplication, layout overlap/endpoint maps, and grammar
     declaration types (`-518 B` in `grammar.d.ts`).
-  - Reduce the unpacked npm package from `247,041 B` to `245,233 B` (`-1,808 B`,
-    `2,575 B` under budget).
+  - Reduce the unpacked npm package from `247,041 B` to `245,250 B` (`-1,791 B`,
+    `2,558 B` under budget).
 
 ### Verified
 
 - Source bundles: compiler `133,786 B` minified / `45,643 B` brotli-11 /
-  `52,115 B` gzip; package `143,382 B` minified / `48,940 B` brotli-11 /
-  `55,892 B` gzip; schema `10,068 B` minified / `3,836 B` brotli-11 / `4,350 B`
+  `52,115 B` gzip; package `143,399 B` minified / `48,879 B` brotli-11 /
+  `55,894 B` gzip; schema `10,068 B` minified / `3,836 B` brotli-11 / `4,350 B`
   gzip. Built bundles: compiler `132,626 B` minified / `45,774 B` brotli-11 /
-  `52,046 B` gzip; package `141,988 B` minified / `48,891 B` brotli-11 /
-  `55,733 B` gzip; schema `9,468 B` minified / `3,915 B` brotli-11 / `4,420 B`
+  `52,046 B` gzip; package `142,005 B` minified / `48,907 B` brotli-11 /
+  `55,736 B` gzip; schema `9,468 B` minified / `3,915 B` brotli-11 / `4,420 B`
   gzip. All 19 size metrics are strictly below `1.11.0`.
 - All 1,456 tests pass across 44 suites with 100% statement, branch, function
   and line coverage; 257/257 mutants are killed; 10/10 Playwright visual tests

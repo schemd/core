@@ -166,7 +166,9 @@ export function mathLabelText(value: string): string {
 }
 
 export function mathLabelGlyphLength(value: string): number {
-	return [...mathLabelText(value)].length;
+	let n = 0;
+	for (const _ of mathLabelText(value)) n += 1;
+	return n;
 }
 
 export const MATH_LABEL_FONT_FAMILY = "Arial, Helvetica, 'Liberation Sans', Arimo, sans-serif";
