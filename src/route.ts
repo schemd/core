@@ -558,6 +558,7 @@ export function routeWires(input: RouterInput): RouterResult {
 		const sy = Math.sign(b.y - a.y);
 		const ia = free ? { x: a.x + sx, y: a.y + sy } : a;
 		const ib = free ? { x: b.x - sx, y: b.y - sy } : b;
+		let crosses = 0;
 		for (const p of copper.query(span)) {
 			/* v8 ignore next -- facing only runs when history is empty, where dead copper only exists after a soft pass-1 retry. */
 			if (p.dead) continue;
@@ -570,7 +571,9 @@ export function routeWires(input: RouterInput): RouterResult {
 			const c = segmentContact(a, b, p.a, p.b);
 			if (c === undefined) continue;
 			if (p.stub || c === 'touch') return undefined;
+			crosses += 1;
 		}
+		if (crosses > 0 && crosses <= MAX_AVOIDABLE_CROSSINGS) return undefined;
 		for (const f of fixed.query(span)) {
 			if (f.net !== unit.net && segmentContact(a, b, f.a, f.b) !== undefined) return undefined;
 		}

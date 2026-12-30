@@ -100,8 +100,23 @@ test('a current follows the actual cubic, including reversed references', () => 
 test('bounded placement reports exhausted sides and duplicate branch counts', () => {
 	const parts = Array.from({ length: 9 }, (_, i) => `resistor:R${i} at (${100 + i * 140},100) #blue`).join('\n');
 	const refs = [1, 2, 3, 4, 5, 6, 7, 8].map(i => `voltage across R0.out -> R${i}.in [side=top]`).join('\n');
-	expect(() => parseSchematic(parts + '\n' + refs, options)).toThrow(/Line 17: Annotation overlaps line 1\d\. Change side or position/);
+	expect(() => parseSchematic(parts + '\n' + refs, options)).toThrow('Line 17: Annotation overlaps line 15. Change side or position.');
 	expect(() => parseSchematic(parts + '\nR0.out -> R1.in #blue'.repeat(3) + '\ncurrent along R0.out -> R1.in', options)).toThrow(/3 connections/);
+});
+
+test('annotation overlap diagnostics stay deterministic across spatial bucket boundaries', () => {
+	for (const x0 of [100, 128, 131, 164, 192, 256]) {
+		const parts9 = Array.from({ length: 9 }, (_, i) => `resistor:R${i} at (${x0 + i * 140},100) #blue`).join('\n');
+		const refs8 = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `voltage across R0.out -> R${i}.in [side=top]`).join('\n');
+		expect(() => parseSchematic(parts9 + '\n' + refs8, options)).toThrow(
+			'Line 17: Annotation overlaps line 15. Change side or position.'
+		);
+
+		const parts10 = Array.from({ length: 10 }, (_, i) => `resistor:R${i} at (${x0 + i * 140},100) #blue`).join('\n');
+		expect(() => parseSchematic(parts10 + '\n' + refs8, options)).toThrow(
+			'Line 18: Annotation overlaps line 16. Change side or position.'
+		);
+	}
 });
 
 const marksOf = (source: string) => validateSchematicGeometry(parseSchematic(source, options), options).marks!;

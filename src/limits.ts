@@ -151,23 +151,16 @@ export function normalizeSchematicTitle(value: unknown, subject: string): string
 	return value;
 }
 
+const normalizeEnum = <T extends string>(raw: unknown, values: readonly T[], subject: string, name: string): T =>
+	raw === undefined ? values[0]! : values.includes(raw as T) ? (raw as T) : fail(`${subject} ${name} must be one of: ${values.join(', ')}.`);
+
 /** Validate a fence- or render-level component label visibility mode. @internal */
-export function normalizeSchematicLabels(raw: unknown, subject: string): SchematicLabelMode {
-	if (raw === undefined) return 'both';
-	if (!(SCHEMATIC_LABEL_MODES as readonly unknown[]).includes(raw)) {
-		fail(`${subject} labels must be one of: ${SCHEMATIC_LABEL_MODES.join(', ')}.`);
-	}
-	return raw as SchematicLabelMode;
-}
+export const normalizeSchematicLabels = (raw: unknown, subject: string): SchematicLabelMode =>
+	normalizeEnum(raw, SCHEMATIC_LABEL_MODES, subject, 'labels');
 
 /** Validate a fence- or compile-level drafting standard (`ieee` or `iec`). @internal */
-export function normalizeSchematicStandard(raw: unknown, subject: string): SchematicStandard {
-	if (raw === undefined) return 'ieee';
-	if (!(SCHEMATIC_STANDARDS as readonly unknown[]).includes(raw)) {
-		fail(`${subject} standard must be one of: ${SCHEMATIC_STANDARDS.join(', ')}.`);
-	}
-	return raw as SchematicStandard;
-}
+export const normalizeSchematicStandard = (raw: unknown, subject: string): SchematicStandard =>
+	normalizeEnum(raw, SCHEMATIC_STANDARDS, subject, 'standard');
 
 /** Every budget resolved to a number, ready to compare against. */
 export interface SchematicResolvedLimits {

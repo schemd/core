@@ -1663,4 +1663,79 @@ note:N1 "c" at (220,130) #blue [width=40 height=60]`;
 			})
 		).toThrow(/^Line 10: N1 overlaps R2 /);
 	});
+
+	test('detours a facing wire around intervening crossings instead of overlapping a shared-destination trace', () => {
+		/* Independently colored wires share B.in while A.out faces B.in across
+		   one or two intervening crossings. The facing shortcut must defer to
+		   search so the amber wire detours along x=348 rather than running down
+		   x=340 on top of the rose wire and its bridge(s). */
+		const allTraces = (svg: string) => [...svg.matchAll(/<path[^>]*schematic-trace[^>]* d="([^"]*)"/g)].map((m) => m[1]!);
+		const oneCrossing = `resistor:A at (340,80) #amber [orientation=down]
+resistor:B at (340,380) #blue [orientation=down]
+resistor:C at (220,80) #rose [orientation=down]
+resistor:X1 at (140,220) #cyan
+resistor:X2 at (540,220) #cyan
+X1.out -> X2.in #cyan [ortho]
+C.out -> B.in #rose [ortho]
+A.out -> B.in #amber [ortho marker-end=arrow]`;
+		const oneSvg = compileSchematic(oneCrossing, { title: 'one crossing', mode: 'full' }).svg;
+		expect(allTraces(oneSvg)).toEqual([
+			'M 182 220 H 498',
+			'M 220 122 V 144 H 340 V 215 A 5 5 0 0 0 340 225 V 338',
+			'M 340 122 V 134 H 348 V 215 A 5 5 0 0 0 348 225 V 312 H 340 V 338'
+		]);
+
+		const twoCrossings = `resistor:A at (340,80) #amber [orientation=down]
+resistor:B at (340,440) #blue [orientation=down]
+resistor:C at (220,80) #rose [orientation=down]
+resistor:X1 at (140,220) #cyan
+resistor:X2 at (540,220) #cyan
+resistor:Y1 at (140,280) #emerald
+resistor:Y2 at (540,280) #emerald
+X1.out -> X2.in #cyan [ortho]
+Y1.out -> Y2.in #emerald [ortho]
+C.out -> B.in #rose [ortho]
+A.out -> B.in #amber [ortho marker-end=arrow]`;
+		const twoSvg = compileSchematic(twoCrossings, { title: 'two crossings', mode: 'full' }).svg;
+		expect(allTraces(twoSvg)).toEqual([
+			'M 182 220 H 498',
+			'M 182 280 H 498',
+			'M 220 122 V 144 H 340 V 215 A 5 5 0 0 0 340 225 V 275 A 5 5 0 0 0 340 285 V 398',
+			'M 340 122 V 134 H 348 V 215 A 5 5 0 0 0 348 225 V 275 A 5 5 0 0 0 348 285 V 372 H 340 V 398'
+		]);
+	});
+
+	test('preserves the minimum span on single-wire unfitted delay and barrier quantum symbols', () => {
+		const delaySingle = compileSchematic('delay:A at (150,150) #amber [wires=1]', { title: 'single delay' }).svg;
+		expect(delaySingle).toContain('x="-12" y="-15" width="24" height="30" rx="2"');
+
+		const barrierSingle = compileSchematic('barrier:A at (150,150) #amber [wires=1]', { title: 'single barrier' }).svg;
+		expect(barrierSingle).toContain('stroke-dasharray="4 3" d="M 0 -16 V 16"');
+
+		const delayDouble = compileSchematic('delay:A at (150,150) #amber [wires=2]', { title: 'double delay' }).svg;
+		expect(delayDouble).toContain('x="-12" y="-16" width="24" height="32" rx="2"');
+
+		const barrierDouble = compileSchematic('barrier:A at (150,150) #amber [wires=2]', { title: 'double barrier' }).svg;
+		expect(barrierDouble).toContain('stroke-dasharray="4 3" d="M 0 -17 V 17"');
+
+		const fittedDelay = compileSchematic(
+			`prepare:Q0 at (60,100) #blue
+prepare:Q1 at (60,220) #blue
+delay:D at (220,160) #amber [wires=2 fit=wires]
+Q0.out -> D.in1 #blue [ortho]
+Q1.out -> D.in2 #blue [ortho]`,
+			{ title: 'fitted delay' }
+		).svg;
+		expect(fittedDelay).toContain('x="-12" y="-67" width="24" height="134" rx="2"');
+
+		const fittedBarrier = compileSchematic(
+			`prepare:Q0 at (60,100) #blue
+prepare:Q1 at (60,220) #blue
+barrier:B at (220,160) #amber [wires=2 fit=wires]
+Q0.out -> B.in1 #blue [ortho]
+Q1.out -> B.in2 #blue [ortho]`,
+			{ title: 'fitted barrier' }
+		).svg;
+		expect(fittedBarrier).toContain('stroke-dasharray="4 3" d="M 0 -68 V 68"');
+	});
 });

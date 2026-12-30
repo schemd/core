@@ -178,8 +178,8 @@ const special: KindDef<QuantumSpecialComponent> = {
 			case 'classical-register': return P(p, 'M -40 -2 H 40 M -40 2 H 40');
 		}
 		const tracks = tracksOf(c);
-		let top = Infinity;
-		let bot = -Infinity;
+		let top = c.rails === undefined ? -8_000 : Infinity;
+		let bot = c.rails === undefined ? 8_000 : -Infinity;
 		let lines = '';
 		let marks = '';
 		for (let i = 0; i < tracks; i += 1) {

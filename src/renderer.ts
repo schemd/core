@@ -188,6 +188,9 @@ function connectionMarkup(
 	return `<g class="schematic-wire${sigCls}"${data} tabindex="0" role="group" aria-label="${escapeXml(rel)} from ${src} to ${dst}">${openCarrier(c, routed, idPrefix, palette)}<path id="${traceId}" ${colorAttributes(c.color, `schematic-trace${sigCls}`, palette)} d="${visiblePath(c, routed)}"${markerAttrs(c, idPrefix, false)} />${glowUse(traceId, glowId)}${dots}${wireLabel(c, routed)}</g>`;
 }
 
+const num = (v: number): string | number => ((v | 0) === v ? v + 0 : svgNumber(v));
+const mfmt = (v: number): number => v / 1000 + 0;
+
 function compactConnectionMarkup(
 	connections: readonly SchematicConnection[],
 	routes: readonly RoutedConnection[],
@@ -196,7 +199,6 @@ function compactConnectionMarkup(
 	embedVisuals: boolean,
 	glowId: string,
 	chk: (s: string) => string,
-	num: (v: number) => string | number,
 	palette?: Readonly<Record<string, string>>
 ): string {
 	const batches = new Map<string, { c: SchematicConnection; sig: string; attrs: string; d: string; ends: string; text: string; open: string }>();
@@ -335,14 +337,12 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		? `<style>${STATIC_SVG_STYLES}${portHooks ? HOOK_SVG_STYLES : ''}${INTERACTIVE_SVG_STYLES}</style><pattern id="${gridId}" width="20" height="20" patternUnits="userSpaceOnUse"><path class="schematic-grid-line" d="M20 0H0V20" /></pattern><filter id="${glowId}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>`
 		: '';
 	let compBuf = '';
-	const num = (v: number): string | number => ((v | 0) === v ? v + 0 : svgNumber(v));
-	const mfmt = (v: number): number => v / 1000 + 0;
 	if (nConn > 0) {
 		const order = (geometry as { order?: readonly number[] }).order ??= paintOrder(conns);
 		if (wireHooks) {
 			for (const i of order) compBuf += chk(connectionMarkup(conns[i]!, routedConnections[i]!, i, safePrefix, glowId, pal));
 		} else {
-			compBuf += compactConnectionMarkup(conns, routedConnections, order, safePrefix, norm.mode === 'embedded-css', glowId, chk, num, pal);
+			compBuf += compactConnectionMarkup(conns, routedConnections, order, safePrefix, norm.mode === 'embedded-css', glowId, chk, pal);
 		}
 	}
 	let lastCol: SchematicColor | undefined;
