@@ -21,7 +21,7 @@ import {
 	type IPoint,
 	type IRect
 } from './geom.js';
-import { mathLabelTextWidthAt } from './math-label.js';
+import { mathLabelShift, mathLabelTextWidthAt } from './math-label.js';
 import {
 	fail,
 	fmtCount,
@@ -1077,7 +1077,10 @@ export function resolveAnnotationGeometry(
 		// outside the stroke, clear of its slope.
 		if (!isSigns || boxes.some((b) => overlaps(b, area()))) {
 			const lean = nx ? (8_000 * sx) / sy : (Math.min(lw + 6_000, sx) / 2) * (sy / sx) + (isSigns ? 2_000 : 0);
-			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - lean : 15_000 + lean);
+			// Scripts that point at the stroke must clear its arrowhead. A raised one is
+			// smaller than the text beside it, so it needs less than its whole shift.
+			const out = lean + mathLabelShift(a.label, ny < 0 ? 14_000 : -7_000);
+			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - out : 15_000 + out);
 		}
 		boxes.push(area());
 	}

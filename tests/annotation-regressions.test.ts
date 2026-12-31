@@ -266,3 +266,23 @@ test('a current along a zero-length direct wire is rejected and unlabelled aria-
 	expect(svg).toContain('aria-label="voltage positive at R1.in, negative at R1.out"');
 	expect(svg).toContain('aria-label="current from R1.in to R1.out"');
 });
+
+/* The baseline of a label from the stroke. An arrowhead is 4 units high on each side. */
+test.each([
+	// Scripts that point away from the stroke, and labels without scripts, stay where they were.
+	['I', 'top', -7], ['I', 'bottom', 15], ['I^2', 'top', -7], ['I_1', 'bottom', 15],
+	// The others move out, further when a script has a script of its own.
+	['I_1', 'top', -11.9], ['I_{a_b}', 'top', -15.33], ['I^2', 'bottom', 18.85], ['x^{a^b}', 'bottom', 21.545], ['I_1^2', 'top', -11.9]
+] as const)('the scripts of "%s" clear the arrow on the %s side', (label, side, baseline) => {
+	const source = 'resistor:R1 at (100,200) #amber\nresistor:R2 at (400,200) #amber\nR1.out -> R2.in #slate [line]\n';
+	for (const mark of ['current "L" along', 'voltage "L" across']) {
+		const text = `${source}${mark.replace('L', label)} R1.out -> R2.in [side=${side}]`;
+		const [g] = validateSchematicGeometry(parseSchematic(text, options), options).marks!;
+		expect(g!.labelPt.y - g!.p0.y).toBe(baseline * 1000);
+	}
+	// Beside a vertical stroke the text does not reach the arrow.
+	const turned = 'resistor:R1 at (200,100) #amber [orientation=down]\nresistor:R2 at (200,400) #amber [orientation=down]\nR1.out -> R2.in #slate [line]\n';
+	const [g] = validateSchematicGeometry(parseSchematic(`${turned}current "${label}" along R1.out -> R2.in [side=right]`, options), options).marks!;
+	expect(g!.labelPt.x - g!.p0.x).toBe(8_000);
+	expect(g!.labelPt.y - (g!.p0.y + g!.p1.y) / 2).toBe(4_000);
+});
