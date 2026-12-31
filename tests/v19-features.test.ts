@@ -31,14 +31,14 @@ describe('1.9.0 IEC fixed inductors (#36)', () => {
 		const iec = compileSchematic(src, { title: 'IEC', standard: 'iec', idPrefix: 'l' });
 		const ieee2 = compileSchematic(src, { title: 'IEEE', standard: 'ieee', idPrefix: 'l' });
 
-		expect(ieee1.svg).toContain('C -28 -16 -14 -16 -14 0');
+		expect(ieee1.svg).toContain('c0-16 14-16 14 0');
 		expect(ieee1.svg).toContain('id="l-symbol-inductor"');
 		expect(iec.svg).toContain('M -42 0 H -26 M 26 0 H 42');
 		expect(iec.svg).toContain('<rect ');
 		expect(iec.svg).toContain('x="-26" y="-8" width="52" height="16"');
 		expect(iec.svg).toContain('schematic-node-fill');
 		expect(iec.svg).toContain('id="l-symbol-inductor-iec"');
-		expect(iec.svg).not.toContain('C -28 -16 -14 -16 -14 0');
+		expect(iec.svg).not.toContain('c0-16 14-16 14 0');
 		expect(ieee2.svg).toBe(ieee1.svg);
 
 		for (const orientation of ['right', 'down', 'left', 'up'] as const) {

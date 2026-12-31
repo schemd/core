@@ -6,6 +6,19 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ### Fixed
 
+- **Transistor arrows now show the polarity of all eight types.** The NPN
+  arrow stays inside the circle and the PNP arrow points towards the base.
+  IGBTs have an insulated gate and an emitter arrow. JFETs carry the arrow
+  on the gate. MOSFETs show a segmented channel and a body tied to the source.
+- **Electrical symbols are easier to distinguish.** Thermistors have a bent
+  bar and potentiometers have a wiper arrow. Light arrows point away from
+  LEDs and towards photodiodes and light-dependent resistors. AC current
+  sources show both the reference direction and the wave. The open switch
+  and relay leads now meet their output pins.
+  - These corrections also cover variable and polarized capacitors, variable
+    resistors, rheostats and the gate marks on SCRs and TRIACs. The SVG paths
+    change. Pin names and positions, wire routes and netlists stay the same.
+
 - **A label with a subscript no longer touches the arrow of its reference.** The
   label of a `voltage` or `current` above its arrow moves up when it has a
   subscript, and one below its arrow moves down when it has a superscript.

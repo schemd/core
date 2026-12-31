@@ -72,7 +72,7 @@ describe('phase-two primitive expansion', () => {
 	test('draws source polarity marks towards their own terminals in every orientation and output mode', () => {
 		const axes = { right: [1, 0], down: [0, 1], left: [-1, 0], up: [0, -1] } as const;
 		const toward = (mark: { x: number; y: number }, terminal: { x: number; y: number }) => mark.x * terminal.x + mark.y * terminal.y;
-		for (const type of ['voltage-dc', 'vcvs', 'ccvs', 'current-dc', 'vccs', 'cccs']) {
+		for (const type of ['voltage-dc', 'vcvs', 'ccvs', 'current-dc', 'current-ac', 'vccs', 'cccs']) {
 			const dependent = type.length === 4;
 			const orientations = Object.keys(axes) as (keyof typeof axes)[];
 			/* One document holds every orientation, so all four share one cached symbol. */
@@ -115,7 +115,7 @@ describe('phase-two primitive expansion', () => {
 						expect(symbol).not.toMatch(/ L -?\d+ -?\d+ -?\d+ -?\d+"/);
 					} else {
 						/* SPICE: positive current flows from `positive`, through the source, to `negative`. */
-						const [, tipX, tipY] = /L (-?\d+) (-?\d+) -?\d+ -?\d+"/.exec(symbol)!.map(Number);
+						const [, tipX, tipY] = /d="M(-?\d+) (-?\d+)l-?\d+-\d+v\d+Z"/.exec(symbol)!.map(Number);
 						const turn = (Number(/symbol-source-[^"]+"(?: transform="rotate\((-?\d+)\)")?/.exec(group)![1] ?? 0) * Math.PI) / 180;
 						const tip = { x: tipX! * Math.cos(turn) - tipY! * Math.sin(turn), y: tipX! * Math.sin(turn) + tipY! * Math.cos(turn) };
 						expect(toward(tip, terminal.negative)).toBeGreaterThan(0);

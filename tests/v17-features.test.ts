@@ -464,7 +464,7 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 					labels: 'none',
 					standard
 				}).svg
-			).toContain('M 0 28');
+			).toContain(standard === 'iec' ? 'M 0 28 V 10' : 'M 10 28 V 12');
 			// Rotated orientations (down/up) swap extents to [28, 42]: fails at x=80 in 100x200, fits at x=72.
 			for (const orientation of ['down', 'up'] as const) {
 				expect(() =>
@@ -482,7 +482,7 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 							labels: 'none',
 							standard
 						}).svg
-					).toContain('M 0 28');
+					).toContain(standard === 'iec' ? 'M 0 28 V 10' : 'M 10 28 V 12');
 				}
 			}
 

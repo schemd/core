@@ -7,6 +7,118 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "the NPN arrow points out along the emitter",
+		file: "src/symbols/electrical.ts",
+		from: "M4 18l-10-4 6-6Z",
+		to: "M-4 10l10 4-6 6Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the PNP arrow points back to the base",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 10l10 4-6 6Z",
+		to: "M4 18l-10-4 6-6Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the arrow stays on the emitter inside the enclosure",
+		file: "src/symbols/electrical.ts",
+		from: "M4 18l-10-4",
+		to: "M18 32l-10-4",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "only the IGBT has an insulated gate beside the emitter legs",
+		file: "src/symbols/electrical.ts",
+		from: "t.endsWith('igbt')",
+		to: "false",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a JFET arrow points into an N channel",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 0l-10-5v10Z",
+		to: "M-16 0l10-5v10Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the NMOS body arrow points into the channel",
+		file: "src/symbols/electrical.ts",
+		from: "M-2 0l10-5v10Z",
+		to: "M10 0l-10-5v10Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "enhancement MOSFETs retain three channel segments",
+		file: "src/symbols/electrical.ts",
+		from: "M-4-18V-8M-4-4V4M-4 8V18",
+		to: "M-4-18V18",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the MOSFET body meets its source",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 0H12V13",
+		to: "M-4 0H12V-13",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the upper FET lead ends at its port",
+		file: "src/symbols/electrical.ts",
+		from: "M-4-13H12V-22H42",
+		to: "M-4-13H12V-22H40",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "embedded CSS cannot outline a filled arrow",
+		file: "src/symbols/electrical.ts",
+		from: " stroke-opacity=\"0\"",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a photodiode receives light",
+		file: "src/symbols/electrical.ts",
+		from: "rays(p, np, type === 'led')",
+		to: "rays(p, np, true)",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a thermistor has a foot at the end of its diagonal",
+		file: "src/symbols/electrical.ts",
+		from: "M-26 19H-16L16-19",
+		to: "M-16 19L16-19",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the wiper ends on the IEC body",
+		file: "src/symbols/electrical.ts",
+		from: "'M0 10' : 'M10 12'",
+		to: "'M0 12' : 'M10 12'",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "an open switch reaches the output pin",
+		file: "src/symbols/electrical.ts",
+		from: "spst: 'M-42 0H-24L20-12M24 0H42'",
+		to: "spst: 'M-42 0H-24L20-12M24-12H42'",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a TRIAC has opposing junctions",
+		file: "src/symbols/electrical.ts",
+		from: "M42 0H14V18L-14 9 14 0V-18",
+		to: "M42 0H14V18",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "an AC current source retains its wave",
+		file: "src/symbols/electrical.ts",
+		from: "M-9-11q5-8 9 0t9 0",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
 		name: "the pin check cannot reuse a marker query buffer",
 		file: "src/layout.ts",
 		from: "for (const e of occupied.query(reach, true))",
@@ -548,8 +660,8 @@ const mutants = [
 	{
 		name: "a current source's arrow points at its negative terminal",
 		file: "src/symbols/electrical.ts",
-		from: "M 12 0 H -12 M -5 -6 L -12 0 -5 6",
-		to: "M -12 0 H 12 M 5 -6 L 12 0 5 6",
+		from: "M-12 0l10-5v10Z",
+		to: "M12 0l-10-5v10Z",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{
@@ -1654,22 +1766,22 @@ const mutants = [
 	{
 		name: "spst-closed renders a distinct closed-switch glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');",
-		to: "",
+		from: "M-42 0H-24L24-4M24-8V4M24 0H42",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
 		name: "pushbutton renders a distinct plunger glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');",
-		to: "",
+		from: "M-42 0H-20M20 0H42M-20-9H20M0-9V-19M-9-19H9",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
 		name: "pushbutton-nc renders a distinct normally-closed plunger glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');",
-		to: "",
+		from: "M-42 0H-20V6H20V0H42M0 6V-14M-9-14H9",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
