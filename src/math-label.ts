@@ -165,6 +165,10 @@ export function mathLabelText(value: string): string {
 	return parseMathLabel(value).map((s) => s.value).join('');
 }
 
+/** The deepest subscript in units of `em`, or the highest superscript when `em` is negative. */
+export const mathLabelShift = (value: string, em: number): number =>
+	Math.max(0, ...parseMathLabel(value).map((s) => em * (s.baselineShiftEm ?? defaultShift(s.kind))));
+
 export function mathLabelGlyphLength(value: string): number {
 	let n = 0;
 	for (const _ of mathLabelText(value)) n += 1;

@@ -2,6 +2,22 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [Unreleased]
+
+### Fixed
+
+- **A label with a subscript no longer touches the arrow of its reference.** The
+  label of a `voltage` or `current` above its arrow moves up when it has a
+  subscript, and one below its arrow moves down when it has a superscript.
+  Before, the `1` of `I_1` lay on the arrowhead of a current above a wire.
+  - Labels without such a script keep their position, and so do all labels beside
+    a vertical arrow. The netlist and the wires of every document are the same.
+  - A stored drawing with such a label can look different. With `bounds="auto"`
+    the sheet can grow by a few units. On a sheet with fixed `bounds` that was
+    already full, the label can now cross the edge, which is an error. Choose
+    another `side` or a larger sheet.
+  - On a crowded sheet a reference with `side=auto` can take another place.
+
 ## [1.11.1] - 2026-12-29
 
 ### Performance

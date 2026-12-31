@@ -21,7 +21,7 @@ import {
 	type IPoint,
 	type IRect
 } from './geom.js';
-import { mathLabelTextWidthAt } from './math-label.js';
+import { mathLabelShift, mathLabelTextWidthAt } from './math-label.js';
 import {
 	fail,
 	fmtCount,
@@ -1069,15 +1069,26 @@ export function resolveAnnotationGeometry(
 	let labelPt = label(-4_000, 4_000);
 	if (a.label) {
 		const lw = toMilli(mathLabelTextWidthAt(a.label, 11));
+		let script = 0;
+		// The box reaches back over scripts that point at the stroke.
 		const area = (): IRect => {
 			const left = labelPt.x - (nx ? (nx < 0 ? lw : 0) : lw / 2);
-			return { minX: left - 3_000, minY: labelPt.y - 11_000, maxX: left + lw + 3_000, maxY: labelPt.y + 4_000 };
+			return {
+				minX: left - 3_000,
+				minY: labelPt.y - 11_000 - (ny > 0 ? script : 0),
+				maxX: left + lw + 3_000,
+				maxY: labelPt.y + 4_000 + (ny < 0 ? script : 0)
+			};
 		};
 		// Signs keep the label between them while it fits. Everything else sits
 		// outside the stroke, clear of its slope.
 		if (!isSigns || boxes.some((b) => overlaps(b, area()))) {
 			const lean = nx ? (8_000 * sx) / sy : (Math.min(lw + 6_000, sx) / 2) * (sy / sx) + (isSigns ? 2_000 : 0);
-			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - lean : 15_000 + lean);
+			// Scripts that point at the stroke must clear its arrowhead. A raised one is
+			// smaller than the text beside it, so it needs less than its whole shift.
+			script = mathLabelShift(a.label, ny < 0 ? 14_000 : -7_000);
+			const out = lean + script;
+			labelPt = label(8_000 + lean, ny < 0 ? -7_000 - out : 15_000 + out);
 		}
 		boxes.push(area());
 	}

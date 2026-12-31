@@ -1804,6 +1804,34 @@ const mutants = [
 		from: "if (!Number.isFinite(ux)) fail('Annotation terminals coincide. Move the parts apart.', a.line, undefined, 'geometry');",
 		to: "",
 		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "scripts that point at an annotation's stroke move the label out",
+		file: "src/layout.ts",
+		from: "const out = lean + script;",
+		to: "const out = lean;",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "only scripts on the side of the stroke move an annotation's label",
+		file: "src/layout.ts",
+		from: "mathLabelShift(a.label, ny < 0 ? 14_000 : -7_000)",
+		to: "mathLabelShift(a.label, 14_000)",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "the box of an annotation's label covers a subscript above the stroke",
+		file: "src/layout.ts",
+		from: "maxY: labelPt.y + 4_000 + (ny < 0 ? script : 0)",
+		to: "maxY: labelPt.y + 4_000",
+		tests: ["tests/annotation-regressions.test.ts"]
+	},
+	{
+		name: "the box of an annotation's label covers a superscript below the stroke",
+		file: "src/layout.ts",
+		from: "minY: labelPt.y - 11_000 - (ny > 0 ? script : 0)",
+		to: "minY: labelPt.y - 11_000",
+		tests: ["tests/annotation-regressions.test.ts"]
 	}
 ];
 
