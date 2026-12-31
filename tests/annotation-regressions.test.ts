@@ -286,3 +286,14 @@ test.each([
 	expect(g!.labelPt.x - g!.p0.x).toBe(8_000);
 	expect(g!.labelPt.y - (g!.p0.y + g!.p1.y) / 2).toBe(4_000);
 });
+
+test.each([
+	['I_1', 'top', 181], ['I_{a_b}', 'top', 178], ['I^2', 'bottom', 219], ['x^{a^b}', 'bottom', 222]
+] as const)('a wire between the text of "%s" and its arrow on the %s side is noticed', (label, side, y) => {
+	const source = `resistor:R1 at (100,200) #amber\nresistor:R2 at (600,200) #amber\njunction:J1 at (250,${y}) #slate\njunction:J2 at (450,${y}) #slate\n`
+		+ `R1.out -> R2.in #slate [line]\nJ1.node -> J2.node #slate [line]\ncurrent "${label}" along R1.out -> R2.in`;
+	expect(collisions(`${source} [side=${side}]`).map((o) => [o.kind, o.target.owner])).toEqual([['label-wire', 'J1.node->J2.node']]);
+	// An automatic side takes the free one.
+	expect(marksOf(source)[0]!.side).toBe(side === 'top' ? 'bottom' : 'top');
+	expect(collisions(source)).toEqual([]);
+});
