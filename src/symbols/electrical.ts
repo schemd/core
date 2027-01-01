@@ -181,7 +181,8 @@ const transistor: KindDef<TransistorComponent> = {
 		return c;
 	},
 	extents: () => [42_000, 38_000],
-	ports: (c) => (c.transistorType === 'npn' || c.transistorType === 'pnp' ? BJT_PORTS : FET_PORTS),
+	// Only npn and pnp have three letters.
+	ports: (c) => (c.transistorType[3] ? FET_PORTS : BJT_PORTS),
 	resolve: (c, name) => transistor.ports(c)[TRANSISTOR_NAMES[name]!],
 	draw(c, p, np) {
 		const t = c.transistorType, reverse = t[0] === 'p';
@@ -307,13 +308,8 @@ const electrical: KindDef<ElectricalComponent> = {
 	ports: electricalPorts,
 	resolve(c, name) {
 		const pts = electricalPorts(c);
-		const exact = byName(pts, name);
-		if (exact) return exact;
-		if (name === 'in') return pts[0];
-		if (name === 'out') {
-			return pts === NODE_PORTS ? { ...NODE, nx: 1 } : c.kind === 'source' ? pts[1] : c.kind === 'switch' ? OUT : undefined;
-		}
-		return undefined;
+		return byName(pts, name) ?? (name === 'in' ? pts[0] : name !== 'out' ? undefined
+			: pts === NODE_PORTS ? { ...NODE, nx: 1 } : c.kind === 'source' ? pts[1] : c.kind === 'switch' ? OUT : undefined);
 	},
 	draw(c, p, np) {
 		const v = c.variant ?? '';

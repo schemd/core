@@ -2,7 +2,7 @@
  * Recover a document from the SVG this compiler produced.
  *
  * `full` mode already stamps every node group with its id, kind, label, source
- * line and orientation, positions it with a `translate`, and paints it with a
+ * line, orientation and reflection, positions it with a `translate`, and paints it with a
  * colour token; every wire group carries its endpoints, net, signal kind and bus
  * width. That is most of a declaration, sitting unread. This module reads it
  * back and writes canonical DSL.
@@ -47,6 +47,8 @@ export interface RecoveredComponent {
 	readonly y: number;
 	readonly line: number;
 	readonly orientation?: string;
+	/** Present, and true, only when the part was declared `mirror=true`. */
+	readonly mirror?: boolean;
 	/** `wires` when the part was declared `fit=wires`; its recovered position is the fitted one. */
 	readonly fit?: string;
 	readonly color: SchematicColor;
@@ -309,6 +311,7 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 			y: Number(match[3]),
 			line: Number(line),
 			...(orient === undefined ? {} : { orientation: orient }),
+			...(attribute(attributes, 'data-mirror') === undefined ? {} : { mirror: true }),
 			...(fit === undefined ? {} : { fit }),
 			/* The vector inside this component's own group carries the paint. */
 			color: recoverColor(groupBody(svg, openEnd + 1))
@@ -401,14 +404,12 @@ export function parseSchematicSvg(svg: string): SchematicRecovery {
 	}
 	const lines: string[] = [];
 	for (const component of components) {
-		const orientation =
-			component.orientation !== undefined
-				? ` [orientation=${component.orientation}]`
-				: component.fit !== undefined
-					? ` [fit=${component.fit}]`
-					: '';
+		const options: string[] = [];
+		if (component.orientation !== undefined) options.push(`orientation=${component.orientation}`);
+		if (component.mirror) options.push('mirror=true');
+		if (component.fit !== undefined) options.push(`fit=${component.fit}`);
 		lines.push(
-			`${component.kind}:${component.id}${component.label === '' ? '' : ` "${component.label}"`} at (${component.x}, ${component.y}) ${colorSyntax(component.color)}${orientation}`
+			`${component.kind}:${component.id}${component.label === '' ? '' : ` "${component.label}"`} at (${component.x}, ${component.y}) ${colorSyntax(component.color)}${options.length > 0 ? ` [${options.join(' ')}]` : ''}`
 		);
 	}
 	if (connections.length > 0) lines.push('');

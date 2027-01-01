@@ -42,6 +42,90 @@ const mutants = [
 		tests: ["tests/electrical-art.test.ts"]
 	},
 	{
+		name: 'a mirrored part reflects its pins',
+		file: 'src/symbols/index.ts',
+		from: '.mirror ? -y : y }',
+		to: '.mirror ? y : y }',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'a wire leaves a mirrored part on the side of its pin',
+		file: 'src/symbols/index.ts',
+		from: 'normal: place(component, local.nx, local.ny)',
+		to: 'normal: rotate({ x: local.nx, y: local.ny }, turnOf(component))',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'the symbol is reflected before it is turned',
+		file: 'src/renderer.ts',
+		from: 'rotate(${turn * 90}) scale(1 -1)',
+		to: 'scale(1 -1) rotate(${turn * 90})',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'the symbol is reflected across its own axis',
+		file: 'src/renderer.ts',
+		from: 'scale(1 -1)',
+		to: 'scale(-1 1)',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'the hotspots stand on the reflected pins',
+		file: 'src/renderer.ts',
+		from: 'const pt = place(c, p.x, p.y);',
+		to: 'const pt = place({ ...c, mirror: false } as SchematicComponent, p.x, p.y);',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'mirror=false leaves no trace in the document',
+		file: 'src/parser.ts',
+		from: 'if (mirror === \'true\')',
+		to: 'if (mirror)',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'only transistors and amplifiers can be mirrored',
+		file: 'src/parser.ts',
+		from: 'kind === \'transistor\' || kind === \'amplifier\' ? pop(\'mirror\'',
+		to: '!uml ? pop(\'mirror\'',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'the schema offers the reflection of an amplifier',
+		file: 'src/schema.ts',
+		from: '...(kind === \'amplifier\' ? [mirror] : [])',
+		to: '',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'formatting keeps the reflection',
+		file: 'src/format.ts',
+		from: 'if (\'mirror\' in component && component.mirror) push(\'mirror\', \'true\');',
+		to: '',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'a compiled drawing says which parts are mirrored',
+		file: 'src/renderer.ts',
+		from: '${mirror ? \' data-mirror="true"\' : \'\'}',
+		to: '',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'a recovered part keeps its reflection beside its orientation',
+		file: 'src/decompile.ts',
+		from: 'if (component.mirror) options.push(\'mirror=true\');',
+		to: '',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
+		name: 'the geometry digest states a reflection',
+		file: 'src/snapshot.ts',
+		from: 'if (\'mirror\' in component && component.mirror) fields.push(\'mirror=true\');',
+		to: '',
+		tests: ["tests/mirror.test.ts"]
+	},
+	{
 		name: "the NPN arrow points out along the emitter",
 		file: "src/symbols/electrical.ts",
 		from: "M4 18l-10-4 6-6Z",

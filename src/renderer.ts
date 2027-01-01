@@ -1,4 +1,4 @@
-import { epKey, rotate } from './geom.js';
+import { epKey } from './geom.js';
 import {
 	componentTextLayout,
 	connectionLabelPoint,
@@ -15,9 +15,11 @@ import { fail, fmtCount, MAX_SCHEMATIC_SVG_OUTPUT_BYTES } from './limits.js';
 import { normalizeRenderOptions } from './render-options.js';
 import { assertParsedSchematicDocument } from './parser.js';
 import { parsedSchematicGeometry } from './route-cache.js';
-import { colorAttributes, TEXT_PAINT } from './symbols/common.js';
-import { definition, turnOf } from './symbols/index.js';
+import { colorAttributes, includesValue, TEXT_PAINT } from './symbols/common.js';
+import { definition, place, turnOf } from './symbols/index.js';
 import {
+	PASSIVE_KINDS,
+	type PassiveComponent,
 	type RenderSchematicOptions,
 	type SchematicColor,
 	type SchematicComponent,
@@ -235,9 +237,9 @@ function componentMetadata(c: SchematicComponent): string {
 	if (isQuantumSpecial(c)) {
 		return join(c.operator, c.controlType, c.controls > 0 && `${c.controls} controls`, c.targets > 0 && `${c.targets} targets`, c.width > 1 && `${c.width} bit`);
 	}
-	if (c.kind === 'ic') return `${c.pins.left.length + c.pins.right.length + c.pins.top.length + c.pins.bottom.length} pins`;
+	if (c.kind === 'ic') return `${definition(c).ports(c).length} pins`;
 	if ('variant' in c && !isUmlComponent(c)) return String(c.variant);
-	if (c.kind === 'resistor' || c.kind === 'capacitor' || c.kind === 'inductor') return c.passiveType ?? 'fixed';
+	if (includesValue(PASSIVE_KINDS, c.kind)) return (c as PassiveComponent).passiveType ?? 'fixed';
 	if (c.kind === 'transformer') return join(c.core, c.dots !== 'none' && `${c.dots} dots`);
 	const d = c as { diodeType?: string; transistorType?: string; groundStyle?: string; parameter?: string; phase?: string; matrix?: string };
 	return d.diodeType ?? d.transistorType ?? d.groundStyle ?? join(d.parameter, d.phase, d.matrix);
@@ -295,7 +297,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 	const portHooks = hooks && (norm.semanticHookMask & PORT_HOOK) !== 0;
 	const wireHooks = hooks && (norm.semanticHookMask & WIRE_HOOK) !== 0;
 
-	const reusableSymbols = new Map<string, string>();
+	const reusableSymbols = new Set<string>();
 	let extra = 0;
 	const chk = (s: string, mult = 1): string => {
 		if (NON_ASCII.test(s)) {
@@ -363,22 +365,20 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		const c = document.components[i]!;
 		const def = definition(c);
 		const key = def.symbol?.(c);
-		let symbolId: string | undefined;
-		if (key !== undefined) {
-			symbolId = reusableSymbols.get(key);
-			if (symbolId === undefined) {
-				symbolId = `${safePrefix}-symbol-${key}`;
-				reusableSymbols.set(key, symbolId);
-				symDefs += `<g id="${symbolId}">${chk(def.draw(c, vecPaint, ndPaint))}</g>`;
-			}
+		const symbolId = key && `${safePrefix}-symbol-${key}`;
+		if (symbolId && !reusableSymbols.has(symbolId)) {
+			reusableSymbols.add(symbolId);
+			symDefs += `<g id="${symbolId}">${chk(def.draw(c, vecPaint, ndPaint))}</g>`;
 		}
 		const id = c.id;
 		const turn = turnOf(c);
-		const vecTrans = turn === 0 ? '' : ` transform="rotate(${turn * 90})"`;
+		const { mirror, orientation, fit } = c as { mirror?: boolean; orientation?: string; fit?: string };
+		/* The last function acts first: the part is reflected, and then turned. */
+		const vecTrans = mirror ? ` transform="rotate(${turn * 90}) scale(1 -1)"` : turn ? ` transform="rotate(${turn * 90})"` : '';
 		const vecId = styles ? `${safePrefix}-node-${i}-vector` : '';
 		const vecIdAttr = styles ? ` id="${vecId}"` : '';
 		const dataAttr = nodeHooks
-			? ` data-node-id="${id}" data-node-kind="${c.kind}" data-node-label="${chk(escapeXml(c.label))}" data-component="${id}" data-kind="${c.kind}" data-source-line="${c.line}"${'orientation' in c && c.orientation !== undefined ? ` data-orientation="${c.orientation}"` : ''}${'fit' in c && c.fit !== undefined ? ` data-fit="${c.fit}"` : ''}`
+			? ` data-node-id="${id}" data-node-kind="${c.kind}" data-node-label="${chk(escapeXml(c.label))}" data-component="${id}" data-kind="${c.kind}" data-source-line="${c.line}"${orientation ? ` data-orientation="${orientation}"` : ''}${mirror ? ' data-mirror="true"' : ''}${fit ? ` data-fit="${fit}"` : ''}`
 			: '';
 		let a11y = '';
 		if (hooks) {
@@ -389,7 +389,7 @@ export function renderSchematicSized(document: SchematicDocument, options: Rende
 		if (portHooks) {
 			const pPaint = colorAttributes(c.color, 'schematic-port-hotspot', pal);
 			for (const p of def.ports(c)) {
-				const pt = turn === 0 ? p : rotate(p, turn);
+				const pt = place(c, p.x, p.y);
 				const pid = escapeXml(p.id);
 				hotspots += `<circle ${pPaint} cx="${mfmt(pt.x)}" cy="${mfmt(pt.y)}" r="${PORT_HOTSPOT_RADIUS}" fill="transparent" stroke="transparent" stroke-width="8" vector-effect="non-scaling-stroke" pointer-events="all" data-port-id="${pid}" data-parent-node="${id}" tabindex="0" role="button" aria-label="${id} port ${pid}" />`;
 			}

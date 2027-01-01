@@ -174,6 +174,7 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 	if ('orientation' in component && component.orientation !== undefined) {
 		push('orientation', component.orientation);
 	}
+	if ('mirror' in component && component.mirror) push('mirror', 'true');
 	push('labels', component.labels);
 	push('label-pos', component.labelPos);
 

@@ -67,6 +67,7 @@ function componentLine(component: SchematicComponent): string {
 	if ('orientation' in component && component.orientation !== undefined) {
 		fields.push(`orient=${component.orientation}`);
 	}
+	if ('mirror' in component && component.mirror) fields.push('mirror=true');
 	fields.push(`color=${colorText(component.color)}`);
 	return fields.join(' ');
 }
