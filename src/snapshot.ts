@@ -17,10 +17,9 @@
  *
  * @packageDocumentation
  */
-import { epKey, indexById } from './geom.js';
+import { epKey } from './geom.js';
 import {
 	componentRectangle,
-	routeConnections,
 	validateSchematicGeometry,
 	type RoutedConnection
 } from './layout.js';
@@ -96,8 +95,8 @@ function traceLine(document: SchematicDocument, route: RoutedConnection, index: 
 /**
  * Produce the geometry digest for one document.
  *
- * Routes come from the parser's cache when the document was parsed against these
- * bounds, and are computed the same way the renderer computes them otherwise —
+ * Routes come from the parser's cache when the document was parsed with these
+ * bounds and labels, and are computed the same way the renderer computes them otherwise —
  * so a snapshot describes the drawing that would be emitted, never a second
  * opinion about it.
  *
@@ -109,19 +108,8 @@ export function snapshotSchematic(document: SchematicDocument, fence: SchematicF
 	const canvas = normalizeSchematicCanvas(fence.bounds, 'Snapshot');
 	const limits = resolveSchematicLimits(fence.limits);
 	const geometry =
-		parsedSchematicGeometry(document, canvas) ??
-		validateSchematicGeometry(
-			document,
-			{ ...fence, bounds: canvas },
-			canvas === 'auto'
-				? undefined
-				: routeConnections(
-						document.connections,
-						indexById(document.components),
-						canvas,
-						limits.wireCrossings
-					)
-		);
+		parsedSchematicGeometry(document, canvas, fence.labels) ??
+		validateSchematicGeometry(document, { ...fence, bounds: canvas, limits });
 	const routes = geometry.routes;
 	const bounds = geometry.sheet;
 

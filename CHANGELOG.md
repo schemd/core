@@ -6,6 +6,8 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ### Fixed
 
+- `snapshotSchematic` now follows the rendered wire when labels are hidden
+  or the label mode changes. This also applies to uncached documents.
 - **UML deployment boxes now have three connected faces.** A `node`,
   `device` or `execution` stays inside its original bounds. A `package` has
   its tab at the top left. Component and artifact icons sit above the title

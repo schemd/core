@@ -108,6 +108,24 @@ describe('the digest', () => {
 });
 
 describe('agreement with the drawing', () => {
+	test.each(['none', 'value', 'id', 'both'] as const)('follows the SVG detour with labels=%s', (labels) => {
+		const source = `classical-register:X at (350,350) #blue
+port:P0 at (88,350) #blue [width=8]
+X.in -> P0.in #blue [ortho width=8]`;
+		for (const bounds of ['auto', { width: 700, height: 700 }] as const) {
+			const options = { ...fence, bounds, labels };
+			const { document, svg } = compileSchematic(source, options);
+			// Showing the port ID changes which side of the port the wire passes.
+			const y = labels === 'id' || labels === 'both' ? 380 : 320;
+			expect(svg).toContain(`M 310 350 H 142 V ${y} H 34 V 350 H 46`);
+			const expected = snapshotSchematic(document, options);
+			expect(expected).toContain(`(142.000,${y}.000),(34.000,${y}.000)`);
+			expect(snapshotSchematic({ ...document }, options)).toBe(expected);
+			const other = parseSchematic(source, { ...options, labels: y === 320 ? 'both' : 'none' });
+			expect(snapshotSchematic(other, options)).toBe(expected);
+		}
+	});
+
 	test('every component rectangle matches where the SVG put it', () => {
 		const compilation = compileSchematic(RC_FILTER, { ...fence, mode: 'full' });
 		const snapshot = snapshotSchematic(compilation.document, fence);

@@ -364,6 +364,13 @@ const mutants = [
 		tests: ["tests/placement.test.ts"]
 	},
 	{
+		name: "a digest only reuses routes for the requested label mode",
+		file: "src/snapshot.ts",
+		from: "parsedSchematicGeometry(document, canvas, fence.labels)",
+		to: "parsedSchematicGeometry(document, canvas)",
+		tests: ["tests/snapshot.test.ts"]
+	},
+	{
 		name: "a digest states the precision the SVG writer uses",
 		file: "src/snapshot.ts",
 		from: "\treturn value.toFixed(3);",
