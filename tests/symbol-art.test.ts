@@ -102,7 +102,7 @@ test('common operator names keep their natural width on every target', () => {
 		const target = enumerateComponentPorts(document.components[0]!).find(p => p.id === 'target1')!.point;
 		expect(svg).toContain(`x="${target.x-200}" y="${target.y-200+3.5}" text-anchor="middle"`);
 		const iec = render('nor', `standard=iec orientation=${orientation}`).svg;
-		expect(iec).toMatch(/<\/g><text [^>]*schematic-gate-symbol[^>]*>≥1<\/text>/);
+		expect(iec).toMatch(/<\/g><g [^>]*><text class="schematic-gate-symbol"[^>]*>≥1<\/text><\/g>/);
 	}
 	expect(render('controlled', 'operator="WWWWWWWWWW"').svg).toContain('textLength="44"');
 });
@@ -115,4 +115,30 @@ test('a 25-output inverter retains v1 rounding at a half-thousandth', () => {
 	const { svg } = render('not', 'outputs=25');
 	expect(svg).toContain('cx="-21.385" cy="-184.615"');
 	expect(svg).toContain('M -17.385 -184.615 H 48');
+});
+
+test('an operator drawn as one glyph stays upright however it is written', () => {
+	for (const orientation of ['down', 'up']) {
+		for (const name of ['X', 'θ', '\\theta', '\\Omega', '𝑈']) {
+			expect(render('controlled', `operator="${name}" orientation=${orientation}`).svg, name).not.toContain('transform="rotate(90)"><text');
+		}
+		for (const name of ['U^2', '\\pi/2', 'Ry']) {
+			expect(render('controlled', `operator="${name}" orientation=${orientation}`).svg, name).toContain('transform="rotate(90)"><text');
+		}
+	}
+});
+
+test('fitting one wire keeps the size of a delay and a barrier', () => {
+	for (const [kind, mark] of [['delay', 'y="-15" width="24" height="30"'], ['barrier', 'M 0 -16 V 16']] as const) {
+		for (const fit of ['', ' fit=wires']) {
+			const { svg, document } = compileSchematic(`testpoint:A at (60,200) #blue\n${kind}:D at (200,200) #blue [wires=1${fit}]\nA.node -> D.in1 #blue [ortho]`, { title: kind });
+			expect((document.components[1] as { rails?: number[] }).rails).toEqual(fit ? [0] : undefined);
+			expect(svg).toContain(mark);
+		}
+	}
+});
+
+test('the tabs of a component icon hide the edge behind them', () => {
+	// The corner starts 20 units from the right and 4 below the top.
+	expect(render('component', 'width=120 height=80').svg).toContain('d="M40 -36h14v16h-14v-3h3v-4h-6v4h3m0-4v-2h3v-4h-6v4h3m0-4v-3"');
 });

@@ -7,6 +7,27 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "one rendered glyph stays upright on a vertical wire",
+		file: "src/symbols/quantum.ts",
+		from: '/../u.test(mathLabelText(op))',
+		to: 'op.length > 1',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "a fitted rail on its own keeps the height of its mark",
+		file: "src/symbols/quantum.ts",
+		from: 'if (tracks === 1) {',
+		to: 'if (tracks === 1 && !rails) {',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "gate text takes its colour from a group",
+		file: "src/symbols/common.ts",
+		from: '\tpaintGroup(color, palette, T(\'schematic-gate-symbol\', 0, y, size, body, \' text-anchor="middle"\'));',
+		to: '\t`<text ${colorAttributes(color, \'schematic-gate-symbol\', palette)} ${TEXT_PAINT} x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
 		name: "the transistor enclosure is part of the shared symbol key",
 		file: "src/symbols/electrical.ts",
 		from: "${c.enclosure === 'none' ? '-none' : ''}",
@@ -1990,8 +2011,8 @@ const mutants = [
 	{
 		name: "gateLabel sets fill=currentColor so standalone internal markings remain visible without stylesheets",
 		file: "src/symbols/common.ts",
-		from: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
-		to: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} stroke=\"none\" x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		from: "`<text class=\"${cls}\" ${TEXT_PAINT} x=",
+		to: "`<text class=\"${cls}\" x=",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{

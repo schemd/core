@@ -36,6 +36,11 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 - **Digital gate markings stay legible.** IEC gate text stays upright when
   the gate turns. Both tri-state buffers have a connected enable lead and
   both Schmitt buffers show the two switching thresholds.
+- **Text inside gates, blocks and meters is no longer outlined.** With the
+  embedded styles, labels such as `MUX` were drawn with the stroke of the
+  symbol around each letter. They now look the same in every output mode.
+- A `delay` or `barrier` on one wire keeps its height with `fit=wires`. It
+  used to shrink by half.
 - **Transistor arrows now show the polarity of all eight types.** The NPN
   arrow stays inside the circle and the PNP arrow points towards the base.
   IGBTs have an insulated gate and an emitter arrow. JFETs carry the arrow

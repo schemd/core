@@ -122,7 +122,7 @@ function boxedShape(c: UmlClassComponent | UmlStateComponent | UmlSizedComponent
 		case 'artifact':
 			// Keep the title clear of the icon even in a minimum-size box.
 			return box('', 1) + P(p, `M${u(r - 20)} ${u(t + 4)}` + (c.kind === 'component'
-				? 'h14v16h-14zm-3 3h6v4h-6zm0 6h6v4h-6z'
+				? 'h14v16h-14v-3h3v-4h-6v4h3m0-4v-2h3v-4h-6v4h3m0-4v-3'
 				: 'h9l5 5v11h-14zm9 0v5h5')) + labelText(c, '9');
 		default:
 			return box(c.kind === 'region' ? ' stroke-dasharray="6 4"' : '', c.kind === 'action' ? 10 : 1) +

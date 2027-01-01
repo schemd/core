@@ -65,3 +65,18 @@ test('controlled operators fit both targets in every orientation', async ({ page
 		expect(target.width).toBeLessThanOrEqual(44);
 	}
 });
+
+test('the embedded styles never outline the text inside a symbol', async ({ page }) => {
+	const parts = [...variants('electrical'), ...variants('digital'), ...variants('quantum'), 'and standard=iec', 'or standard=iec', 'xor standard=iec', 'not standard=iec'];
+	const source = parts.map((part, i) => {
+		const [kind, ...options] = part.split(' ');
+		return `${kind}:X${i} at (${80+(i%12)*140},${80+Math.floor(i/12)*130}) #blue${options.length ? ` [${options.join(' ')}]` : ''}`;
+	}).join('\n');
+	for (const mode of ['embedded-css', 'full'] as const) {
+		const { svg } = compileSchematic(source, { title: 'Symbol text', labels: 'none', mode, bounds: { width: 1760, height: 2400 } });
+		await page.setContent(svg);
+		const strokes = await page.locator('text.schematic-gate-symbol').evaluateAll(nodes => nodes.map(el => [el.textContent, getComputedStyle(el).stroke]));
+		expect(strokes.length).toBeGreaterThan(40);
+		expect(strokes.filter(([, stroke]) => stroke !== 'none')).toEqual([]);
+	}
+});

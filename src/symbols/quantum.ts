@@ -1,8 +1,8 @@
 import { fail } from '../limits.js';
-import { mathLabelTextWidthAt, renderMathLabelTspans } from '../math-label.js';
+import { mathLabelText, mathLabelTextWidthAt, renderMathLabelTspans } from '../math-label.js';
 import { QUANTUM_GATE_KINDS, QUANTUM_SPECIAL_KINDS, type QuantumGateComponent, type QuantumSpecialComponent } from '../types.js';
 import { rotate, toMilli } from '../geom.js';
-import { byName, C, colorAttributes, count, enumOption, fit, fitText, turnOf, indexed, local, mapKinds, n, only, P, port, R, T, u, type KindDef, type LocalPort } from './common.js';
+import { byName, C, colorAttributes, count, enumOption, fit, fitText, turnOf, indexed, local, mapKinds, n, only, P, paintGroup, port, R, T, u, type KindDef, type LocalPort } from './common.js';
 
 export const trackCoordinate = (index: number, tracks: number): number => (2 * index - tracks + 1) * 9_000;
 const railAt = (rails: readonly number[] | undefined, index: number, tracks: number): number => (rails === undefined ? trackCoordinate(index, tracks) : toMilli(rails[index]!));
@@ -139,7 +139,7 @@ function drawRails(c: QuantumGateComponent | QuantumSpecialComponent, p: string,
 		else if (kind === 'cz' || i < controls) marks += C(np, 0, ys, 5);
 		else if (kind === 'toffoli' || kind === 'cnot') marks += C(p, 0, ys, 7) + P(p, `M0 ${n(y - 7_000)}v14`);
 	}
-	if (tracks === 1 && !rails) { top = -8_000; bot = 8_000; }
+	if (tracks === 1) { top -= 8_000; bot += 8_000; }
 	const path = P(p, lines);
 	if (kind === 'barrier') return path + P(p + ' stroke-dasharray="4 3"', `M 0 ${n(top - 8_000)} V ${n(bot + 8_000)}`);
 	if (delay) return path + R(p, -12, n(top - 7_000), 24, n(bot - top + 14_000), 2);
@@ -212,7 +212,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		if (!op) return '';
 		const text = renderMathLabelTspans(op), fit = fitText(op, 44, 10);
 		// Long names follow the box on vertical wires. Keep single letters upright.
-		const turn = turnOf(c), vertical = op.length > 1 && turn % 2;
+		const turn = turnOf(c), vertical = turn % 2 && /../u.test(mathLabelText(op));
 		const textTurn = vertical ? (turn === 1 ? 0 : 2) : turn;
 		const tracks = tracksOf(c);
 		let out = '';
@@ -220,7 +220,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 			const { x, y } = rotate({ x: 0, y: railAt(c.rails, c.controls + i, tracks) }, textTurn);
 			out += T('schematic-gate-symbol', n(x), n(y + 3500), 10, text, ' text-anchor="middle"', fit);
 		}
-		return `<g ${colorAttributes(c.color, '', palette)}${vertical ? ' transform="rotate(90)"' : ''}>${out}</g>`;
+		return paintGroup(c.color, palette, out, vertical ? ' transform="rotate(90)"' : '');
 	},
 	symbol: (c) => `quantum-${c.kind}-${c.controlType ?? ''}-${c.controls}-${c.targets}-${c.wires}${c.rails === undefined ? '' : `-${c.rails.join('_')}`}`
 };

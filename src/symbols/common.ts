@@ -152,8 +152,12 @@ export function indexed(name: string, inputs: number, outputs: number): { output
 
 export const byName = (ports: readonly LocalPort[], name: string): LocalPort | undefined => ports.find((e) => e.id === name);
 
+// Styles for a token set its stroke, so text inside takes only the colour.
+export const paintGroup = (color: SchematicColor, palette: Readonly<Record<string, string>> | undefined, body: string, post = ''): string =>
+	`<g ${colorAttributes(color, '', palette)}${post}>${body}</g>`;
+
 export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4, palette?: Readonly<Record<string, string>>): string =>
-	`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
+	paintGroup(color, palette, T('schematic-gate-symbol', 0, y, size, body, ' text-anchor="middle"'));
 
 export const mapKinds = (keys: readonly string[], def: KindDef<never>): Record<string, KindDef<never>> =>
 	Object.fromEntries(keys.map((k) => [k, def]));
