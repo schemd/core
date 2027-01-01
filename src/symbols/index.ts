@@ -1,6 +1,6 @@
-import { rotate, toMilli, type IPoint, type Turn } from '../geom.js';
+import { rotate, toMilli, type IPoint } from '../geom.js';
 import type { SchematicComponent } from '../types.js';
-import type { KindDef, LocalPort } from './common.js';
+import { turnOf, type KindDef, type LocalPort } from './common.js';
 import { ELECTRICAL_KINDS } from './electrical.js';
 import { LOGIC_KINDS } from './logic.js';
 import { QUANTUM_KINDS } from './quantum.js';
@@ -15,11 +15,7 @@ export const KINDS: Readonly<Record<string, KindDef>> = {
 
 export const definition = (component: SchematicComponent): KindDef => KINDS[component.kind]!;
 
-export const TURNS: Readonly<Record<string, Turn>> = { right: 0, down: 1, left: 2, up: 3 };
-export const turnOf = (component: SchematicComponent): Turn => {
-	const o = (component as { readonly orientation?: string }).orientation;
-	return o === undefined ? 0 : TURNS[o]!;
-};
+export { TURNS, turnOf } from './common.js';
 
 export interface PlacedPort {
 	readonly id: string;

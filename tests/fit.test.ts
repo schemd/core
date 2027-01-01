@@ -219,7 +219,7 @@ C.out -> G.in3 #blue [ortho]`,
 		expect(toffoli).toContain('cy="20" r="4"');
 		expect(svg('controlled', ' controls=2 control=negative')).toContain('cy="20" r="5"');
 		expect(svg('controlled', ' controls=2 control=classical')).toContain('y="15" width="10"');
-		expect(svg('swap', ' targets=3')).toContain('M -6 94 L 6 106');
+		expect(svg('swap', ' targets=3')).toContain('M-6 94l12 12m0-12l-12 12');
 	});
 
 	test('a gate with nothing wired to its rails keeps its usual shape', () => {

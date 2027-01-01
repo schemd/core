@@ -247,8 +247,8 @@ bus:BX "BX" at (900,100) #cyan [type=joiner width=8 outputs=3]`;
 			parseSchematic('swap:S "S" at (100,100) #purple', fence),
 			{ ...fence, mode: 'full' }
 		);
-		expect(swapSvg).toContain('d="M -6 -15 L 6 -3 M 6 -15 L -6 -3"');
-		expect(swapSvg).toContain('d="M -6 3 L 6 15 M 6 3 L -6 15"');
+		expect(swapSvg).toContain('d="M-6 -15l12 12m0-12l-12 12"');
+		expect(swapSvg).toContain('d="M-6 3l12 12m0-12l-12 12"');
 		const latch = parseSchematic('flipflop:F "F" at (100,100) #cyan [type=sr-latch]', fence).components[0]!;
 		expect(enumerateComponentPorts(latch).map(({ id }) => id)).toContain('enable');
 

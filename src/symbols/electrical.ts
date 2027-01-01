@@ -1,5 +1,5 @@
 import { fail } from '../limits.js';
-import { toMilli } from '../geom.js';
+import { rotate } from '../geom.js';
 import { escapeXml } from '../xml.js';
 import { renderMathLabelTspans } from '../math-label.js';
 import {
@@ -34,7 +34,7 @@ import {
 	byName,
 	C,
 	colorAttributes,
-	distributed,
+	blockExtents, blockPin, blockPorts, NORMALS, SIDES, type Side,
 	enumOption,
 	fit,
 	fitText,
@@ -47,6 +47,7 @@ import {
 	port,
 	R,
 	T,
+	turnOf,
 	width,
 	type KindDef,
 	type LocalPort
@@ -254,7 +255,6 @@ const ELEC_EXTENTS: Readonly<Record<string, readonly [number, number]>> = {
 	amplifier: [48_000, 36_000]
 };
 const VOLTAGE_SIGNS = ['voltage-dc', 'vcvs', 'ccvs'];
-const PLUS_AT: Readonly<Record<string, readonly [number, number]>> = { right: [11, 0], down: [0, 11], left: [-11, 0], up: [0, -11] };
 const SWITCH_PATHS: Readonly<Record<string, string>> = {
 	spst: 'M-42 0H-24L20-12M24 0H42',
 	'spst-closed': 'M-42 0H-24L24-4M24-8V4M24 0H42',
@@ -342,7 +342,7 @@ const electrical: KindDef<ElectricalComponent> = {
 	inner(c, palette) {
 		if (c.kind === 'source') {
 			if (!VOLTAGE_SIGNS.includes(c.variant!)) return '';
-			const [x, y] = PLUS_AT[c.orientation ?? 'right']!;
+			const { x, y } = rotate({ x: 11, y: 0 }, turnOf(c));
 			return P(colorAttributes(c.color, '', palette), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
 		}
 		const label = c.variant === 'voltmeter' ? 'V' : c.variant === 'ammeter' ? 'A' : c.variant === 'motor' ? 'M' : '';
@@ -351,23 +351,8 @@ const electrical: KindDef<ElectricalComponent> = {
 	symbol: (c) => `${c.kind}-${c.variant ?? ''}`
 };
 
-const SIDES = ['left', 'right', 'top', 'bottom'] as const;
-type Side = (typeof SIDES)[number];
-const NORMALS: Readonly<Record<Side, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
-
-export function icPin(c: IcComponent, side: Side, index: number): LocalPort {
-	const pins = c.pins[side];
-	const w = c.bodyWidth * 1000;
-	const h = c.bodyHeight * 1000;
-	const [nx, ny] = NORMALS[side];
-	const lr = nx !== 0;
-	const fitted = lr ? c.rows?.[side as 'left' | 'right'][index] : undefined;
-	return lr
-		? { id: pins[index]!, x: nx * (w / 2 + 16_000), y: fitted === undefined ? distributed(index, pins.length, h) : toMilli(fitted), nx, ny }
-		: { id: pins[index]!, x: distributed(index, pins.length, w), y: ny * (h / 2 + 16_000), nx, ny };
-}
-
-const icPorts = (c: IcComponent): LocalPort[] => SIDES.flatMap((side) => c.pins[side].map((_, i) => icPin(c, side, i)));
+export const icPin = (c: IcComponent, side: Side, index: number) => blockPin(c, side, index, c.pins[side]);
+const icPorts = (c: IcComponent) => blockPorts(c, c.pins, SIDES);
 
 const ic: KindDef<IcComponent> = {
 	parse(common, options, line) {
@@ -396,7 +381,7 @@ const ic: KindDef<IcComponent> = {
 			...fit(options, line)
 		} as IcComponent;
 	},
-	extents: (c) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000],
+	extents: blockExtents,
 	ports: icPorts,
 	resolve(c, name) {
 		const pts = icPorts(c);
@@ -425,7 +410,7 @@ const ic: KindDef<IcComponent> = {
 			const body = n((sign * span) / 2);
 			const [hd, tl] = neg ? [stub, body] : [body, stub];
 			const lp = n(sign * (span / 2 - 5_000));
-			const fitted = Math.max(8, (lr ? c.bodyWidth : c.bodyHeight) / 2 - 10);
+			const fitted = span / 2000 - 10;
 			for (let i = 0; i < list.length; i += 1) {
 				const pin = list[i]!;
 				const fit = fitText(pin, fitted, 10);

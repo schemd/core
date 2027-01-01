@@ -1,13 +1,20 @@
 import { fail } from '../limits.js';
-import { fmt, roundDiv, toMilli } from '../geom.js';
+import { fmt, roundDiv, toMilli, type Turn } from '../geom.js';
 import { mathLabelTextWidthAt } from '../math-label.js';
 import { escapeXml } from '../xml.js';
 import {
+	type DigitalComponent, type IcComponent, type IntegratedCircuitPins,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicFit,
 	type SchematicOrientation
 } from '../types.js';
+
+export const TURNS: Readonly<Record<string, Turn>> = { right: 0, down: 1, left: 2, up: 3 };
+export const turnOf = (component: SchematicComponent): Turn => {
+	const o = (component as { readonly orientation?: string }).orientation;
+	return o === undefined ? 0 : TURNS[o]!;
+};
 
 export interface LocalPort {
 	readonly id: string;
@@ -43,8 +50,35 @@ export const n = fmt;
 export const u = (value: number): string => fmt(toMilli(value));
 export const distributed = (index: number, count: number, span: number): number =>
 	roundDiv((index + 1) * span * 2 - span * (count + 1), 2 * (count + 1));
-export const port = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => ({ id, x: x * 1000, y: y * 1000, nx, ny });
+export const local = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => ({ id, x, y, nx, ny });
+export const port = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => local(id, x * 1000, y * 1000, nx, ny);
 export const named = (source: LocalPort, id: string): LocalPort => ({ ...source, id });
+
+export const SIDES = ['left', 'right', 'top', 'bottom'] as const;
+export type Side = (typeof SIDES)[number];
+export const NORMALS: Readonly<Record<Side, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+export function blockPin(c: IcComponent | DigitalComponent, side: Side, index: number, pins: readonly string[]): LocalPort {
+	const w = c.bodyWidth * 1000;
+	const h = c.bodyHeight * 1000;
+	const [nx, ny] = NORMALS[side];
+	const lr = nx !== 0;
+	const fitted = lr ? c.rows?.[side as 'left' | 'right'][index] : undefined;
+	return lr
+		? local(pins[index]!, nx * (w / 2 + 16_000), fitted === undefined ? distributed(index, pins.length, h) : toMilli(fitted), nx, ny)
+		: local(pins[index]!, distributed(index, pins.length, w), ny * (h / 2 + 16_000), nx, ny);
+}
+
+export const blockExtents = (c: DigitalComponent | IcComponent) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000] as const;
+
+export function blockPorts(c: IcComponent | DigitalComponent, pins: IntegratedCircuitPins, sides: readonly Side[]) {
+	const ports: LocalPort[] = [];
+	for (const side of sides) {
+		const list = pins[side];
+		for (let i = 0; i < list.length; i++) ports.push(blockPin(c, side, i, list));
+	}
+	return ports;
+}
 
 export const P = (p: string, d: string): string => `<path ${p} d="${d}" />`;
 export const C = (p: string, x: string | number, y: string | number, r: string | number): string => `<circle ${p} cx="${x}" cy="${y}" r="${r}" />`;

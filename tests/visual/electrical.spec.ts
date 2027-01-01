@@ -1,24 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { compileSchematic, enumerateComponentPorts, resolvePortGeometry, TRANSISTOR_TYPES } from '../../src/index.js';
-import { SCHEMATIC_COMPONENT_SCHEMAS } from '../../src/schema.js';
+import { variants } from './variants.js';
 
 const transistors = TRANSISTOR_TYPES.map(type => 'transistor type=' + type);
-const parts = [...transistors];
-for (const { family, kind, options } of Object.values(SCHEMATIC_COMPONENT_SCHEMAS)) {
-	if (family !== 'electrical' || kind === 'transistor') continue;
-	if (kind === 'ic') {
-		parts.push('ic left="a" right="y"');
-		continue;
-	}
-	// Expand every artwork option, including the standards allowed by each type.
-	let variants: Record<string, string>[] = [{}];
-	for (const option of options) {
-		if (option.type !== 'enum' || !['type', 'standard', 'style', 'core', 'dots'].includes(option.name)) continue;
-		variants = variants.flatMap(v => (option.valuesByType?.[v.type ?? ''] ?? option.values)
-			.map(value => ({ ...v, [option.name]: value })));
-	}
-	for (const variant of variants) parts.push(kind + Object.entries(variant).map(([k, v]) => ` ${k}=${v}`).join(''));
-}
+const parts = [...transistors, ...variants('electrical').filter(part => !part.startsWith('transistor '))];
 
 for (const zoom of [1, 4]) {
 	test(`electrical symbols at ${zoom}x`, async ({ page }) => {

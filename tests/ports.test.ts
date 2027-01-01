@@ -77,7 +77,7 @@ describe('port resolution parity with 0.8', () => {
 		const [component] = parseSchematic(source, fence).components;
 		const enable = enumerateComponentPorts(component!).find((port) => port.id === 'enable')!;
 		expect([enable.point.x - component!.x, enable.point.y - component!.y]).toEqual([0, 42]);
-		expect(compileSchematic(source, { ...fence, mode: 'full' }).svg).toContain('d="M 0 42 V 12"');
+		expect(compileSchematic(source, { ...fence, mode: 'full' }).svg).toContain('d="M 0 42 V 10.154"');
 	});
 
 	test('the parser rejects a name the registry rejects, and says how', () => {

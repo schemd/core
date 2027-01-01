@@ -1,5 +1,4 @@
 import { fail } from '../limits.js';
-import { toMilli } from '../geom.js';
 import {
 	ADDER_TYPES,
 	BUFFER_TYPES,
@@ -12,43 +11,30 @@ import {
 	type ClassicalGateComponent,
 	type DigitalComponent
 } from '../types.js';
-import { byName, C, count, distributed, enumOption, fit, gateLabel, indexed, mapKinds, n, only, P, R, T, u, width, type KindDef, type LocalPort } from './common.js';
+import { blockPorts, blockExtents, byName, C, count, distributed, enumOption, fit, gateLabel, indexed, local, mapKinds, n, only, P, R, u, width, type KindDef, type LocalPort } from './common.js';
 
-export const gateHeight = (c: ClassicalGateComponent): number => Math.max(48, Math.max(c.inputs, c.outputs) * 16);
+export const gateHeight = (c: ClassicalGateComponent): number => Math.max(3, c.inputs, c.outputs) * 16;
 
-const gatePort = (c: ClassicalGateComponent, output: boolean, index: number): LocalPort => ({
-	id: `${output ? 'out' : 'in'}${index + 1}`,
-	x: output ? 48_000 : -48_000,
-	y: distributed(index, output ? c.outputs : c.inputs, gateHeight(c) * 1000),
-	nx: output ? 1 : -1,
-	ny: 0
-});
+const gatePort = (c: ClassicalGateComponent, output: boolean, index: number): LocalPort => local(
+	`${output ? 'out' : 'in'}${index + 1}`,
+	output ? 48_000 : -48_000,
+	distributed(index, output ? c.outputs : c.inputs, gateHeight(c) * 1000),
+	output ? 1 : -1,
+	0
+);
 
-const isOr = (k: string) => k.endsWith('or');
 const IEC_SYMBOLS: Readonly<Record<ClassicalGateComponent['kind'], string>> = {
 	and: '&amp;', nand: '&amp;', or: '≥1', nor: '≥1', xor: '=1', xnor: '=1', not: '1'
 };
 
-function boundary(c: ClassicalGateComponent, output: boolean, y: number): number {
+// t is the absolute distance from the centre as a fraction of the half-height.
+function boundary(c: ClassicalGateComponent, output: boolean, t: number): number {
 	if (c.standard === 'iec') return output ? 32 : -32;
-	const half = gateHeight(c) / 2;
-	if (!output) {
-		if (isOr(c.kind)) {
-			const p = (1 - y / half) / 2;
-			return (c.kind === 'xor' || c.kind === 'xnor' ? -38 : -32) + 40 * p * (1 - p);
-		}
-		return c.kind === 'not' ? -30 : -32;
-	}
-	if (c.kind === 'and' || c.kind === 'nand') {
-		const norm = y / half;
-		return 32 * Math.sqrt(Math.max(0, 1 - norm * norm));
-	}
-	if (isOr(c.kind)) {
-		const p = Math.sqrt(Math.max(0, 1 - Math.abs(y) / half));
-		const q = 1 - p;
-		return -32 * q * q + 6 * q * p + 32 * p * p;
-	}
-	return 30 - 60 * (Math.abs(y) / half);
+	if (c.kind === 'not') return output ? 30 - 60 * t : -30;
+	if (!c.kind.endsWith('or')) return output ? 32 * Math.sqrt(1 - t * t) : -32;
+	if (!output) return (c.kind[0] === 'x' ? -28 : -22) - 10 * t * t;
+	const p = Math.sqrt(1 - t);
+	return -32 + p * (70 - 6 * p);
 }
 
 const gate: KindDef<ClassicalGateComponent> = {
@@ -82,29 +68,29 @@ const gate: KindDef<ClassicalGateComponent> = {
 		const inv = c.kind[0] === 'n' || c.kind === 'xnor';
 		let out =
 			c.standard === 'iec'
-				? R(p, -32, top, 64, h, 2) + T('schematic-gate-symbol', 0, 4, 14, IEC_SYMBOLS[c.kind], ' text-anchor="middle"')
+				? R(p, -32, top, 64, h, 2)
 				: c.kind === 'not'
 					? P(p, `M -30 ${top} L 30 0 L -30 ${bot} Z`)
-					: c.kind === 'and' || c.kind === 'nand'
+					: c.kind.endsWith('and')
 						? P(p, `M -32 ${top} H 0 A 32 ${bot} 0 0 1 0 ${bot} H -32 Z`)
 						: P(p, `M -32 ${top} Q 3 ${top} 32 0 Q 3 ${bot} -32 ${bot} Q -12 0 -32 ${top} Z`) +
-							(c.kind === 'xor' || c.kind === 'xnor' ? P(p, `M -38 ${top} Q -18 0 -38 ${bot}`) : '');
-		if (inv) {
-			for (let i = 0; i < c.outputs; i += 1) {
-				const y = distributed(i, c.outputs, hm);
-				out += C(p, u(boundary(c, true, y / 1000) + 4), n(y), 4);
-			}
-		}
-		for (let i = 0; i < c.inputs; i += 1) {
-			const y = distributed(i, c.inputs, hm);
-			out += P(p, `M -48 ${n(y)} H ${u(boundary(c, false, y / 1000))}`);
-		}
-		for (let i = 0; i < c.outputs; i += 1) {
+							(c.kind[0] === 'x' ? P(p, `M -38 ${top} Q -18 0 -38 ${bot}`) : '');
+		let bubbles = '', outputs = '';
+		for (let i = 0; i < c.outputs; i++) {
 			const y = distributed(i, c.outputs, hm);
-			out += P(p, `M ${u(boundary(c, true, y / 1000) + (inv ? 8 : 0))} ${n(y)} H 48`);
+			const x = boundary(c, true, Math.abs(y) * 2 / hm);
+			if (inv) bubbles += C(p, u(x + 4), n(y), 4);
+			outputs += P(p, `M ${u(x + (inv ? 8 : 0))} ${n(y)} H 48`);
 		}
-		return out;
-	}
+		out += bubbles;
+		for (let i = 0; i < c.inputs; i++) {
+			const y = distributed(i, c.inputs, hm);
+			out += P(p, `M -48 ${n(y)} H ${u(boundary(c, false, Math.abs(y) * 2 / hm))}`);
+		}
+		return out + outputs;
+	},
+	// IEC text belongs to the instance, outside the rotated contour.
+	inner: (c, palette) => c.standard === 'iec' ? gateLabel(c.color, IEC_SYMBOLS[c.kind], 14, 4, palette) : ''
 };
 
 const DIGITAL_DEFAULTS: Readonly<Record<DigitalComponent['kind'], readonly [number, number]>> = {
@@ -150,35 +136,29 @@ function digitalSides(c: DigitalComponent) {
 			return mk(
 				range('in', c.inputs),
 				range('out', c.outputs),
-				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant?.startsWith('tristate') ? ['enable'] : [],
+				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant!.startsWith('tristate') ? ['enable'] : [],
 				c.kind === 'counter' ? ['clear'] : []
 			);
 	}
 }
 
-function digitalPorts(c: DigitalComponent): LocalPort[] {
-	const { left, right, bottom, top } = digitalSides(c);
-	const w = c.bodyWidth * 1000;
-	const h = c.bodyHeight * 1000;
-	const across = (names: readonly string[], x: number, nx: number, fitted?: readonly number[]) =>
-		names.map((id, i) => ({ id, x, y: fitted === undefined ? distributed(i, names.length, h) : toMilli(fitted[i]!), nx, ny: 0 }));
-	const along = (names: readonly string[], y: number, ny: number) =>
-		names.map((id, i) => ({ id, x: distributed(i, names.length, w), y, nx: 0, ny }));
-	return [...across(left, -(w / 2 + 16_000), -1, c.rows?.left), ...across(right, w / 2 + 16_000, 1, c.rows?.right), ...along(bottom, h / 2 + 16_000, 1), ...along(top, -(h / 2 + 16_000), -1)];
-}
+// v1 enumerates the bottom row before the top on digital blocks.
+const digitalOrder = ['left', 'right', 'bottom', 'top'] as const;
+const digitalPorts = (c: DigitalComponent) => blockPorts(c, digitalSides(c), digitalOrder);
 
 const digital: KindDef<DigitalComponent> = {
 	parse(common, options, line, rotation) {
 		const k = common.kind as DigitalComponent['kind'];
 		only(options, 'type inputs outputs width fit', line);
-		const fixed = k === 'buffer' || k === 'logic' || k === 'clock';
+		const source = k === 'logic' || k === 'clock';
+		const fixed = k === 'buffer' || source;
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
 		}
 		const [di, do_] = DIGITAL_DEFAULTS[k];
-		let inputs = count(options.get('inputs'), di === 0 ? 1 : di, 'inputs', line);
+		let inputs = count(options.get('inputs'), di || 1, 'inputs', line);
 		let outputs = count(options.get('outputs'), do_, 'outputs', line);
-		if ((k === 'logic' || k === 'clock') && options.has('inputs')) fail(`${k} does not accept inputs.`, line);
+		if (source && options.has('inputs')) fail(`${k} does not accept inputs.`, line);
 		const bits = width(options.get('width'), k === 'bus' || k === 'register' ? 8 : 1, line);
 		if (options.has('width') && k !== 'bus' && k !== 'register') fail(`Option width is not supported for ${k}.`, line);
 		if (k === 'bus' && bits < 2) fail('Bus width must be at least 2.', line);
@@ -191,12 +171,12 @@ const digital: KindDef<DigitalComponent> = {
 			if (!options.has('outputs')) outputs = 2;
 		}
 		if (k === 'bus' && v === 'joiner' && !options.has('outputs')) outputs = 1;
-		if ((k === 'buffer' && (inputs !== 1 || outputs !== 1)) || ((k === 'logic' || k === 'clock') && outputs !== 1)) {
+		if (fixed && (inputs !== 1 || outputs !== 1)) {
 			fail(`${k} has fixed terminal counts.`, line);
 		}
 		const comp = {
 			...common,
-			inputs: k === 'logic' || k === 'clock' ? 0 : inputs,
+			inputs: source ? 0 : inputs,
 			outputs,
 			width: bits,
 			bodyWidth: fixed ? 56 : 84,
@@ -206,7 +186,7 @@ const digital: KindDef<DigitalComponent> = {
 		if (v !== undefined) comp.variant = v as NonNullable<DigitalComponent['variant']>;
 		return comp;
 	},
-	extents: (c) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000],
+	extents: blockExtents,
 	ports: digitalPorts,
 	resolve(c, name) {
 		const pts = digitalPorts(c);
@@ -219,11 +199,11 @@ const digital: KindDef<DigitalComponent> = {
 	},
 	draw(c, p) {
 		if (c.kind === 'buffer') {
-			const bubble = c.variant === 'tristate-inverter' || c.variant === 'schmitt-inverter';
+			const bubble = c.variant!.endsWith('inverter');
 			return (
-				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${c.variant?.startsWith('schmitt') ? ' M -17 -8 H -6 V 8 H 5' : ''}`) +
+				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${c.variant!.startsWith('schmitt') ? ' M-20 7H-6V-7H2M-14 7V-7H-6' : ''}`) +
 				(bubble ? C(p, 28, 0, 4) : '') +
-				(c.variant?.startsWith('tristate') ? P(p, 'M 0 42 V 12') : '')
+				(c.variant!.startsWith('tristate') ? P(p, 'M 0 42 V 10.154') : '')
 			);
 		}
 		const w = c.bodyWidth * 1000;

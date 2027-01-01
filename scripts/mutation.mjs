@@ -140,6 +140,62 @@ const mutants = [
 		tests: ["tests/electrical-art.test.ts"]
 	},
 	{
+		name: "the top face stays inside the deployment box",
+		file: "src/symbols/uml.ts",
+		from: "l12-10H${ur}V",
+		to: "l12-10H${u(r+12)}V",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "the package tab is on the left",
+		file: "src/symbols/uml.ts",
+		from: "H0v12H${ur}",
+		to: "H0v12H${ul}",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "the preparation lead starts at the tip",
+		file: "src/symbols/quantum.ts",
+		from: "M40 0H10L-10",
+		to: "M40 0H0L-10",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "a negative control stays open",
+		file: "src/symbols/quantum.ts",
+		from: "M-42 0H-5M5 0H42",
+		to: "M-42 0H42",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "target boxes interrupt the horizontal rails",
+		file: "src/symbols/quantum.ts",
+		from: "i < controls ? 5 : 7",
+		to: "i < controls ? 5 : 0",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "fitted targets connect in spatial order",
+		file: "src/symbols/quantum.ts",
+		from: "rails[a]! - rails[b]!",
+		to: "a - b",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "rotating a gate moves the operator with its target",
+		file: "src/symbols/quantum.ts",
+		from: "c.controls + i, tracksOf(c)",
+		to: "i, tracksOf(c)",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "IEC marks stay visible",
+		file: "src/symbols/logic.ts",
+		from: "gateLabel(c.color, IEC_SYMBOLS[c.kind], 14, 4, palette)",
+		to: "''",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
 		name: "a TRIAC has opposing junctions",
 		file: "src/symbols/electrical.ts",
 		from: "M42 0H14V18L-14 9 14 0V-18",
@@ -680,7 +736,7 @@ const mutants = [
 	},
 	{
 		name: "orientation turns clockwise",
-		file: "src/symbols/index.ts",
+		file: "src/symbols/common.ts",
 		from: "{ right: 0, down: 1, left: 2, up: 3 }",
 		to: "{ right: 0, down: 3, left: 2, up: 1 }",
 		tests: ["tests/ports.test.ts","tests/primitives.test.ts"]
@@ -702,8 +758,8 @@ const mutants = [
 	{
 		name: "a voltage source's plus sign sits beside its positive terminal",
 		file: "src/symbols/electrical.ts",
-		from: "{ right: [11, 0], down: [0, 11], left: [-11, 0], up: [0, -11] }",
-		to: "{ right: [11, 0], down: [0, -11], left: [-11, 0], up: [0, 11] }",
+		from: "rotate({ x: 11, y: 0 }, turnOf(c))",
+		to: "rotate({ x: -11, y: 0 }, turnOf(c))",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{
@@ -856,7 +912,7 @@ const mutants = [
 	{
 		name: "a tristate buffer draws its enable lead to the pin",
 		file: "src/symbols/logic.ts",
-		from: "P(p, 'M 0 42 V 12')",
+		from: "P(p, 'M 0 42 V 10.154')",
 		to: "P(p, 'M 0 24 V 12')",
 		tests: ["tests/ports.test.ts"]
 	},

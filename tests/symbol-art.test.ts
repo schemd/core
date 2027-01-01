@@ -1,0 +1,79 @@
+import { expect, test } from 'vitest';
+import { compileSchematic, enumerateComponentPorts, SCHEMATIC_ORIENTATIONS } from '../src/index.js';
+import { SCHEMATIC_COMPONENT_SCHEMAS } from '../src/schema.js';
+import { variants } from './visual/variants.js';
+
+const render = (kind: string, options = '') => compileSchematic(
+	`${kind}:X "Service" at (200,200) #blue${options ? ' [' + options + ']' : ''}`,
+	{ title: 'Artwork', labels: 'none', palette: 'dark' }
+);
+
+test('every finite artwork option renders in every supported orientation', () => {
+	for (const family of ['electrical', 'digital', 'quantum', 'uml']) {
+		for (const part of variants(family)) {
+			const [kind, ...options] = part.split(' ');
+			const base = render(kind!, options.join(' '));
+			expect(base.svg, part).not.toMatch(/NaN|undefined|Infinity/);
+			if (!SCHEMATIC_COMPONENT_SCHEMAS[base.document.components[0]!.kind].options.some(o => o.name === 'orientation')) continue;
+			let pins = enumerateComponentPorts(base.document.components[0]!);
+			for (const orientation of SCHEMATIC_ORIENTATIONS) {
+				const result = render(kind!, [...options, 'orientation=' + orientation].join(' '));
+				expect(enumerateComponentPorts(result.document.components[0]!), part).toEqual(pins);
+				pins = pins.map(({ id, point, normal }) => ({
+					id, point: { x: 400 - point.y, y: point.x },
+					normal: { x: -normal.y || 0, y: normal.x }
+				}));
+			}
+		}
+	}
+});
+
+test('the three visible faces of a deployment box share their corners inside the pin rectangle', () => {
+	for (const kind of ['node', 'device', 'execution']) {
+		for (const [w, h] of [[96, 64], [173, 111]]) {
+			const { svg } = render(kind, `width=${w} height=${h}`);
+			const x = w! / 2, y = h! / 2;
+			const d = /<path [^>]* d="([^"]+)"/.exec(svg)![1]!;
+			expect(d).toBe(`M${-x} ${10-y}l12-10H${x}V${y-10}l-12 10H${-x}Z M${-x} ${10-y}H${x-12}V${y}M${x-12} ${10-y}l12-10`);
+			expect(svg).not.toContain('<rect class="schematic-token');
+		}
+	}
+	expect(render('package', 'width=184 height=108').svg).toContain('M-92 -54H0v12H92V54H-92ZM-92 -42H0');
+});
+
+test('no rail crosses an open control, delay, preparation triangle or boxed target', () => {
+	expect(render('prepare').svg).toContain('M40 0H10L-10-10V10L10 0');
+	expect(render('control', 'control=negative').svg).toContain('M-42 0H-5M5 0H42');
+	expect(render('control', 'control=classical').svg).toContain('width="10" height="10"');
+	expect(render('delay', 'wires=1').svg).toContain('M -42 0 H -12 M 12 0 H 42');
+	for (const kind of ['cphase', 'controlled']) {
+		const { svg } = render(kind, kind === 'controlled' ? 'control=negative operator=Z' : '');
+		expect(svg).toContain('M -42 -9 H -5 M 5 -9 H 42M -42 9 H -7 M 7 9 H 42M0 -4V2');
+		expect(svg).toContain(kind === 'cphase' ? '>P</text>' : '>Z</text>');
+	}
+});
+
+test('the text follows each target even when the control is between fitted targets', () => {
+	const { svg } = compileSchematic(`prepare:A at (80, 200) #blue
+prepare:B at (80, 300) #blue
+prepare:C at (80, 100) #blue
+controlled:G at (300, 200) #purple [fit=wires targets=2 operator="Ry"]
+A.out -> G.in1 #blue [ortho]
+B.out -> G.in2 #blue [ortho]
+C.out -> G.in3 #blue [ortho]`, { title: 'Reordered rails' });
+	expect(svg).toContain('M0 -93V-5');
+	expect(svg).toContain('M0 5V93');
+	expect(svg).toContain('x="0" y="-96.5"');
+	expect(svg).toContain('x="0" y="103.5"');
+	expect(svg.match(/>Ry<\/text>/g)).toHaveLength(2);
+});
+
+test('IEC marks and controlled operators stay upright, centred and fitted', () => {
+	for (const orientation of SCHEMATIC_ORIENTATIONS) {
+		const { svg, document } = render('controlled', `operator="Long" orientation=${orientation}`);
+		const target = enumerateComponentPorts(document.components[0]!).find(p => p.id === 'target1')!.point;
+		expect(svg).toContain(`x="${target.x-200}" y="${target.y-200+3.5}" text-anchor="middle" font-size="10" textLength="11"`);
+		const iec = render('nor', `standard=iec orientation=${orientation}`).svg;
+		expect(iec).toMatch(/<\/g><text [^>]*schematic-gate-symbol[^>]*>≥1<\/text>/);
+	}
+});

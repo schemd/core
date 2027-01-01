@@ -1,11 +1,10 @@
 import { fail } from '../limits.js';
 import { mathLabelTextWidthAt, renderMathLabelTspans } from '../math-label.js';
 import { NAMED_QUANTUM_GATE_KINDS, QUANTUM_SPECIAL_KINDS, type QuantumGateComponent, type QuantumSpecialComponent } from '../types.js';
-import { toMilli } from '../geom.js';
-import { byName, C, colorAttributes, count, enumOption, fit, fitText, gateLabel, includesValue, indexed, mapKinds, n, only, P, port, R, T, u, width, type KindDef, type LocalPort } from './common.js';
+import { rotate, toMilli } from '../geom.js';
+import { byName, C, colorAttributes, count, enumOption, fit, fitText, turnOf, includesValue, indexed, local, mapKinds, n, only, P, port, R, T, u, width, type KindDef, type LocalPort } from './common.js';
 
-export const trackSpan = (tracks: number): number => Math.max(16_000, (tracks - 1) * 18_000);
-export const trackCoordinate = (index: number, tracks: number): number => (tracks <= 1 ? 0 : -trackSpan(tracks) / 2 + (index * trackSpan(tracks)) / (tracks - 1));
+export const trackCoordinate = (index: number, tracks: number): number => (2 * index - tracks + 1) * 9_000;
 const railAt = (rails: readonly number[] | undefined, index: number, tracks: number): number => (rails === undefined ? trackCoordinate(index, tracks) : toMilli(rails[index]!));
 
 const detailsOf = (c: QuantumGateComponent): string[] => [c.parameter, c.phase, c.matrix].filter((v): v is string => v !== undefined && v !== '');
@@ -25,7 +24,7 @@ const GATE_SYMBOLS: Readonly<Partial<Record<QuantumGateComponent['kind'], string
 
 function gatePorts(c: QuantumGateComponent): LocalPort[] {
 	const stub = Math.round(gateDimensions(c).stubExtent * 1000);
-	return [{ id: 'in', x: -stub, y: 0, nx: -1, ny: 0 }, { id: 'out', x: stub, y: 0, nx: 1, ny: 0 }];
+	return [local('in', -stub, 0, -1, 0), local('out', stub, 0, 1, 0)];
 }
 
 const operator: KindDef<QuantumGateComponent> = {
@@ -64,17 +63,24 @@ const operator: KindDef<QuantumGateComponent> = {
 
 const cnotRails = (c: QuantumGateComponent): readonly [number, number] => [railAt(c.rails, 0, 2), railAt(c.rails, 1, 2)];
 
-function cnotPorts(c: QuantumGateComponent): LocalPort[] {
-	const [ctrl, tgt] = cnotRails(c);
-	return [
-		{ id: 'in1', x: -42_000, y: ctrl, nx: -1, ny: 0 },
-		{ id: 'in2', x: -42_000, y: tgt, nx: -1, ny: 0 },
-		{ id: 'out1', x: 42_000, y: ctrl, nx: 1, ny: 0 },
-		{ id: 'out2', x: 42_000, y: tgt, nx: 1, ny: 0 },
-		{ id: 'control', x: 0, y: ctrl, nx: 0, ny: ctrl > tgt ? 1 : -1 },
-		{ id: 'target', x: 0, y: tgt, nx: 0, ny: ctrl > tgt ? -1 : 1 }
-	];
+// Preserve declaration order even when fit=wires reverses the rails.
+function railPorts(c: QuantumGateComponent | QuantumSpecialComponent, tracks: number, controls: number, targets: number) {
+	const pts: LocalPort[] = [];
+	let lowest = 0;
+	for (let i = 0; i < tracks; i++) {
+		const y = railAt(c.rails, i, tracks);
+		pts[i] = local('in' + (i + 1), -42_000, y, -1, 0);
+		pts[tracks + i] = local('out' + (i + 1), 42_000, y, 1, 0);
+		if (y > pts[lowest]!.y) lowest = i;
+	}
+	for (let i = 0; i < controls + targets; i++) {
+		const id = (i < controls ? 'control' : 'target') + (c.kind === 'cnot' ? '' : i + 1 - (i < controls ? 0 : controls));
+		pts.push(local(id, 0, pts[i]!.y, 0, tracks > 1 && i === lowest ? 1 : -1));
+	}
+	return pts;
 }
+
+const cnotPorts = (c: QuantumGateComponent) => railPorts(c, 2, 1, 1);
 
 const cnot: KindDef<QuantumGateComponent> = {
 	parse: operator.parse,
@@ -83,7 +89,7 @@ const cnot: KindDef<QuantumGateComponent> = {
 	resolve: (c, name) => byName(cnotPorts(c), name === 'in' ? 'in1' : name === 'out' ? 'out1' : name),
 	draw(c, p, np) {
 		const [ctrl, tgt] = cnotRails(c);
-		const [cs, ts] = [n(ctrl), n(tgt)];
+		const cs = n(ctrl), ts = n(tgt);
 		return P(p, `M -42 ${cs} H 42 M -42 ${ts} H 42 M 0 ${cs} V ${ts} M -7 ${ts} H 7 M 0 ${n(tgt - 7_000)} V ${n(tgt + 7_000)}`) + C(np, 0, cs, 4) + C(p, 0, ts, 10);
 	},
 	symbol: (c) => (c.rails === undefined ? 'cnot' : `cnot-${c.rails.join('_')}`)
@@ -94,32 +100,17 @@ const COUNTED = new Set([...CONTROLLED, 'swap']);
 const MULTI = new Set([...COUNTED, 'barrier', 'delay']);
 const tracksOf = (c: QuantumSpecialComponent): number => Math.max(c.wires, c.controls + c.targets);
 
-function specialPorts(c: QuantumSpecialComponent): LocalPort[] {
-	switch (c.kind) {
-		case 'prepare': return [port('out', 40, 0, 1, 0)];
-		case 'measure': return [port('in', -40, 0, -1, 0), port('out', 40, 0, 1, 0), port('classical', 0, 34, 0, 1)];
-		case 'control': return [port('in', -42, 0, -1, 0), port('out', 42, 0, 1, 0), port('control', 0, 0, 0, -1)];
-		case 'reset':
-		case 'classical-bit':
-		case 'classical-register': return [port('in', -40, 0, -1, 0), port('out', 40, 0, 1, 0)];
-		default: {
-			const tracks = tracksOf(c);
-			const r = (i: number) => railAt(c.rails, i, tracks);
-			const pts: LocalPort[] = [];
-			let lowest = 0;
-			for (let i = 0; i < tracks; i += 1) {
-				const y = r(i);
-				if (y > r(lowest)) lowest = i;
-				pts.push({ id: `in${i + 1}`, x: -42_000, y, nx: -1, ny: 0 });
-			}
-			for (let i = 0; i < tracks; i += 1) pts.push({ id: `out${i + 1}`, x: 42_000, y: r(i), nx: 1, ny: 0 });
-			const vert = (id: string, i: number): LocalPort => ({ id, x: 0, y: r(i), nx: 0, ny: tracks > 1 && i === lowest ? 1 : -1 });
-			for (let i = 0; i < c.controls; i += 1) pts.push(vert(`control${i + 1}`, i));
-			for (let i = 0; i < c.targets; i += 1) pts.push(vert(`target${i + 1}`, c.controls + i));
-			return pts;
-		}
-	}
-}
+const single = [port('in', -40, 0, -1, 0), port('out', 40, 0, 1, 0)];
+const fixed: Readonly<Record<string, LocalPort[]>> = {
+	prepare: [single[1]!],
+	measure: [...single, port('classical', 0, 34, 0, 1)],
+	control: [port('in', -42, 0, -1, 0), port('out', 42, 0, 1, 0), port('control', 0, 0, 0, -1)]
+};
+const specialPorts = (c: QuantumSpecialComponent) =>
+	MULTI.has(c.kind) ? railPorts(c, tracksOf(c), c.controls, c.targets) : fixed[c.kind] ?? single;
+
+const controlMark = (c: QuantumSpecialComponent, p: string, np: string, y: number) =>
+	c.controlType === 'classical' ? R(np, -5, n(y - 5_000), 10, 10) : C(c.controlType === 'negative' ? p : np, 0, n(y), 5);
 
 const special: KindDef<QuantumSpecialComponent> = {
 	parse(common, options, line, rotation) {
@@ -129,23 +120,25 @@ const special: KindDef<QuantumSpecialComponent> = {
 		const disallow = (k: string, ok: boolean) => {
 			if (options.has(k) && !ok) fail(`Option ${k} is not supported for ${kind}.`, line);
 		};
-		disallow('control', kind === 'control' || kind === 'controlled');
+		const hasControl = kind === 'control' || kind === 'controlled';
+		disallow('control', hasControl);
 		disallow('operator', kind === 'controlled');
 		if ((options.has('controls') || options.has('targets')) && !COUNTED.has(kind)) fail(`Control/target counts are not supported for ${kind}.`, line);
-		disallow('wires', kind === 'barrier' || kind === 'delay');
+		const timing = kind === 'barrier' || kind === 'delay';
+		disallow('wires', timing);
 		disallow('width', kind === 'classical-register');
-		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
-		const ctrl = CONTROLLED.has(kind);
+
+		const ctrl = CONTROLLED.has(kind) ? 1 : 0;
 		const comp = {
 			...common,
-			controls: count(options.get('controls'), kind === 'toffoli' ? 2 : ctrl ? 1 : 0, 'controls', line),
-			targets: count(options.get('targets'), kind === 'swap' ? 2 : ctrl ? 1 : 0, 'targets', line),
-			wires: count(options.get('wires'), kind === 'barrier' || kind === 'delay' ? 2 : 1, 'wires', line),
+			controls: count(options.get('controls'), kind === 'toffoli' ? 2 : ctrl, 'controls', line),
+			targets: count(options.get('targets'), kind === 'swap' ? 2 : ctrl, 'targets', line),
+			wires: count(options.get('wires'), timing ? 2 : 1, 'wires', line),
 			width: width(options.get('width'), kind === 'classical-register' ? 8 : 1, line),
 			...rotation, ...fit(options, line)
 		} as QuantumSpecialComponent;
 		if (kind === 'classical-register' && comp.width < 2) fail('Classical register width must be at least 2.', line);
-		if (kind === 'control' || kind === 'controlled') comp.controlType = controlType;
+		if (hasControl) comp.controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
 		const op = options.get('operator');
 		if (op !== undefined) comp.operator = op;
 		return comp;
@@ -171,34 +164,52 @@ const special: KindDef<QuantumSpecialComponent> = {
 	draw(c, p, np) {
 		switch (c.kind) {
 			case 'measure': return P(p, 'M -40 0 H -22 M 22 0 H 40 M 0 22 V 34') + R(p, -22, -22, 44, 44, 3) + P(p, 'M -12 8 A 15 15 0 0 1 12 8 M 0 8 L 11 -9');
-			case 'prepare': return P(p, 'M 0 0 H 40 M -10 -10 L 10 0 -10 10 Z');
+			case 'prepare': return P(p, 'M40 0H10L-10-10V10L10 0');
 			case 'reset': return P(p, 'M -40 0 H -18 M 18 0 H 40') + R(p, -18, -18, 36, 36, 3) + P(p, 'M 9 -8 A 12 12 0 1 0 10 7 M 9 -8 H 1 M 9 -8 V 0');
-			case 'control': return P(p, 'M -42 0 H 42') + C(c.controlType === 'negative' ? p : np, 0, 0, 5);
+			case 'control': return P(p, 'M-42 0H-5M5 0H42') + controlMark(c, p, np, 0);
 			case 'classical-bit':
 			case 'classical-register': return P(p, 'M -40 -2 H 40 M -40 2 H 40');
 		}
 		const tracks = tracksOf(c);
-		let top = c.rails === undefined ? -8_000 : Infinity;
-		let bot = c.rails === undefined ? 8_000 : -Infinity;
-		let lines = '';
-		let marks = '';
-		for (let i = 0; i < tracks; i += 1) {
-			const y = railAt(c.rails, i, tracks);
+		const { kind, controls, rails } = c;
+		const boxed = kind === 'controlled' || kind === 'cphase';
+		const delay = kind === 'delay';
+		let lines = '', marks = '';
+		let top = 0, bot = 0;
+		// Fitted rails can be out of order. Join adjacent marks by position
+		// while keeping the control and target identities in source order.
+		const order = rails?.map((_, i) => i).sort((a, b) => rails[a]! - rails[b]!);
+		for (let j = 0; j < tracks; j++) {
+			const i = order?.[j] ?? j;
+			const y = railAt(rails, i, tracks);
 			const ys = n(y);
-			if (y < top) top = y;
-			if (y > bot) bot = y;
-			lines += P(p, `M -42 ${ys} H 42`);
-			if (c.kind === 'swap') marks += P(p, `M -6 ${n(y - 6_000)} L 6 ${n(y + 6_000)} M 6 ${n(y - 6_000)} L -6 ${n(y + 6_000)}`);
-			else if (c.kind === 'cz') marks += C(np, 0, ys, 4);
-			else if (i < c.controls) marks += c.controlType === 'negative' ? C(p, 0, ys, 5) : c.controlType === 'classical' ? R(np, -5, n(y - 5_000), 10, 10) : C(np, 0, ys, 4);
-			else if (c.kind === 'controlled' || c.kind === 'cphase') marks += R(p, -10, n(y - 10_000), 20, 20, 2);
-			else marks += C(p, 0, ys, 10) + P(p, `M -7 ${ys} H 7 M 0 ${n(y - 7_000)} V ${n(y + 7_000)}`);
+			const gap = boxed ? (i < controls ? 5 : 7) : delay ? 12 : 0;
+			lines += `M -42 ${ys} H ${gap ? `-${gap} M ${gap} ${ys} H ` : ''}42`;
+			if (boxed && j) lines += `M0 ${n(bot)}V${n(y - gap * 1000)}`;
+			if (!j) top = y;
+			bot = boxed ? y + gap * 1000 : y;
+			if (kind === 'swap') marks += P(p, `M-6 ${n(y - 6_000)}l12 12m0-12l-12 12`);
+			else if (boxed) marks += i < controls ? controlMark(c, p, np, y) : R(p, -7, n(y - 7_000), 14, 14, 2);
+			else if (kind === 'cz' || i < controls) marks += C(np, 0, ys, 4);
+			else if (kind === 'toffoli') marks += C(p, 0, ys, 7) + P(p, `M0 ${n(y - 7_000)}v14`);
 		}
-		if (c.kind === 'barrier') return lines + `<path ${p} stroke-dasharray="4 3" d="M 0 ${n(top - 8_000)} V ${n(bot + 8_000)}" />`;
-		if (c.kind === 'delay') return lines + R(p, -12, n(top - 7_000), 24, n(bot - top + 14_000), 2);
-		return lines + P(p, `M 0 ${n(top)} V ${n(bot)}`) + marks;
+		if (tracks === 1 && !rails) { top = -8_000; bot = 8_000; }
+		const path = P(p, lines);
+		if (kind === 'barrier') return path + P(p + ' stroke-dasharray="4 3"', `M 0 ${n(top - 8_000)} V ${n(bot + 8_000)}`);
+		if (delay) return path + R(p, -12, n(top - 7_000), 24, n(bot - top + 14_000), 2);
+		return path + (boxed ? '' : P(p, `M 0 ${n(top)} V ${n(bot)}`)) + marks;
 	},
-	inner: (c, palette) => (c.kind === 'controlled' && c.operator !== undefined ? gateLabel(c.color, renderMathLabelTspans(c.operator), 11, 4, palette) : ''),
+	inner(c, palette) {
+		const op = c.kind === 'cphase' ? 'P' : c.operator;
+		if (!op) return '';
+		const text = renderMathLabelTspans(op), fit = fitText(op, 11, 10);
+		let out = '';
+		for (let i = 0; i < c.targets; i++) {
+			const { x, y } = rotate({ x: 0, y: railAt(c.rails, c.controls + i, tracksOf(c)) }, turnOf(c));
+			out += T('schematic-gate-symbol', n(x), n(y + 3500), 10, text, ' text-anchor="middle"', fit);
+		}
+		return `<g ${colorAttributes(c.color, '', palette)}>${out}</g>`;
+	},
 	symbol: (c) => `quantum-${c.kind}-${c.controlType ?? ''}-${c.controls}-${c.targets}-${c.wires}${c.rails === undefined ? '' : `-${c.rails.join('_')}`}`
 };
 
