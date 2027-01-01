@@ -188,7 +188,7 @@ const uml: KindDef<UmlComponent> = {
 		}
 		if (kind === 'history') {
 			only(options, 'type', line);
-			return { ...common, variant: enumOption(options.get('type'), ['shallow', 'deep'] as const, line) } as UmlPseudostateComponent;
+			return { ...common, variant: enumOption(options, ['shallow', 'deep'] as const, line) } as UmlPseudostateComponent;
 		}
 		if (SIZED_KINDS.has(kind)) {
 			only(options, 'width height', line);

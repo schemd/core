@@ -7,6 +7,20 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "the transistor enclosure is part of the shared symbol key",
+		file: "src/symbols/electrical.ts",
+		from: "${c.enclosure === 'none' ? '-none' : ''}",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "formatting keeps a transistor without its enclosure",
+		file: "src/format.ts",
+		from: "push('enclosure', component.enclosure);",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
 		name: "the NPN arrow points out along the emitter",
 		file: "src/symbols/electrical.ts",
 		from: "M4 18l-10-4 6-6Z",

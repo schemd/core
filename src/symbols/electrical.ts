@@ -19,6 +19,7 @@ import {
 	SWITCH_TYPES,
 	TRANSFORMER_CORES,
 	TRANSFORMER_DOTS,
+	TRANSISTOR_ENCLOSURES,
 	TRANSISTOR_TYPES,
 	type DiodeComponent,
 	type ElectricalComponent,
@@ -93,17 +94,15 @@ const passive: KindDef<PassiveComponent> = {
 	parse(common, options, line) {
 		const k = common.kind as PassiveComponent['kind'];
 		only(options, k === 'capacitor' ? 'type' : 'type standard', line);
-		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
-		const rawStd = options.get('standard');
-		const standard = rawStd === undefined ? undefined : enumOption(rawStd, SCHEMATIC_STANDARDS, line, 'standard');
+		const passiveType = enumOption(options, PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
+		const standard = options.has('standard') ? enumOption(options, SCHEMATIC_STANDARDS, line, 'standard') : undefined;
 		if (k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {
 			fail(`Option standard=iec is not supported for inductor type ${passiveType}; allowed values: ieee.`, line);
 		}
-		return {
-			...common,
-			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
-			...(standard === undefined ? {} : { standard })
-		} as PassiveComponent;
+		const c = common as PassiveComponent;
+		if (passiveType !== 'fixed') c.passiveType = passiveType!;
+		if (standard) c.standard = standard;
+		return c;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
@@ -151,7 +150,7 @@ const DIODE_END: Readonly<Record<string, string>> = {
 const diode: KindDef<DiodeComponent> = {
 	parse(common, options, line) {
 		only(options, 'type', line);
-		return { ...common, diodeType: enumOption(options.get('type'), DIODE_TYPES, line) } as DiodeComponent;
+		return { ...common, diodeType: enumOption(options, DIODE_TYPES, line) } as DiodeComponent;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],
 	...twoTerminal([port('anode', -42, 0, -1, 0), port('cathode', 42, 0, 1, 0)], { anode: 0, a: 0, cathode: 1, k: 1, c: 1 }),
@@ -175,15 +174,18 @@ const TRANSISTOR_NAMES: Readonly<Record<string, 0 | 1 | 2>> = {
 
 const transistor: KindDef<TransistorComponent> = {
 	parse(common, options, line) {
-		only(options, 'type', line);
-		return { ...common, transistorType: enumOption(options.get('type'), TRANSISTOR_TYPES, line) } as TransistorComponent;
+		only(options, 'type enclosure', line);
+		const c = common as TransistorComponent;
+		c.transistorType = enumOption(options, TRANSISTOR_TYPES, line);
+		if (enumOption(options, TRANSISTOR_ENCLOSURES, line, 'enclosure') === 'none') c.enclosure = 'none';
+		return c;
 	},
 	extents: () => [42_000, 38_000],
 	ports: (c) => (c.transistorType === 'npn' || c.transistorType === 'pnp' ? BJT_PORTS : FET_PORTS),
 	resolve: (c, name) => transistor.ports(c)[TRANSISTOR_NAMES[name]!],
 	draw(c, p, np) {
 		const t = c.transistorType, reverse = t[0] === 'p';
-		const ring = C(p, 0, 0, 30);
+		const ring = c.enclosure === 'none' ? '' : C(p, 0, 0, 30);
 		const jfet = t.endsWith('jfet');
 		if (jfet || t.endsWith('mos')) {
 			// A JFET has a gate arrow. A MOSFET has an insulated gate and a
@@ -199,7 +201,7 @@ const transistor: KindDef<TransistorComponent> = {
 			(t.endsWith('igbt') ? 'H-16M-16-18V18' : 'H-8')) +
 			heads(np, reverse ? 'M-4 10l10 4-6 6Z' : 'M4 18l-10-4 6-6Z');
 	},
-	symbol: (c) => `transistor-${c.transistorType}`
+	symbol: (c) => `transistor-${c.transistorType}${c.enclosure === 'none' ? '-none' : ''}`
 };
 
 const boundary: KindDef<PortComponent> = {
@@ -224,7 +226,7 @@ const GROUND_PATHS: Readonly<Record<GroundComponent['groundStyle'], string>> = {
 const ground: KindDef<GroundComponent> = {
 	parse(common, options, line) {
 		only(options, 'style', line);
-		return { ...common, groundStyle: enumOption(options.get('style'), GROUND_STYLES, line, 'style', 'signal') } as GroundComponent;
+		return { ...common, groundStyle: enumOption(options, GROUND_STYLES, line, 'style', 'signal') } as GroundComponent;
 	},
 	extents: () => [22_000, 42_000],
 	ports: () => GROUND_PORTS,
@@ -298,12 +300,8 @@ function electricalPorts(c: ElectricalComponent): readonly LocalPort[] {
 const electrical: KindDef<ElectricalComponent> = {
 	parse(common, options, line) {
 		const types = ELEC_TYPES[common.kind];
-		if (!types) {
-			only(options, '', line);
-			return common as ElectricalComponent;
-		}
-		only(options, 'type', line);
-		return { ...common, variant: enumOption(options.get('type'), types, line) as ElectricalComponent['variant'] } as ElectricalComponent;
+		only(options, types ? 'type' : '', line);
+		return (types ? { ...common, variant: enumOption(options, types, line) } : common) as ElectricalComponent;
 	},
 	extents: (c) => (c.kind === 'switch' ? [42_000, c.variant === 'relay' ? 34_000 : 20_000] : ELEC_EXTENTS[c.kind] ?? [42_000, 24_000]),
 	ports: electricalPorts,
@@ -360,7 +358,7 @@ const ic: KindDef<IcComponent> = {
 		const reg = new Set<string>();
 		const side = (name: Side): readonly string[] => {
 			const src = options.get(name);
-			if (src === undefined || src.trim() === '') return [];
+			if (!src?.trim()) return [];
 			const list = src.split(',').map((p) => p.trim());
 			if (list.length > 64) fail(`${name} supports at most 64 IC pins.`, line);
 			for (const pin of list) {
@@ -385,19 +383,15 @@ const ic: KindDef<IcComponent> = {
 	ports: icPorts,
 	resolve(c, name) {
 		const pts = icPorts(c);
-		if (name === 'in' || name === 'out') {
-			const canon = byName(pts, `${name}1`);
-			if (canon !== undefined) return named(canon, name);
-			for (const side of name === 'in' ? (['left', 'top'] as const) : (['right', 'bottom'] as const)) {
-				if (c.pins[side].length > 0) return named(icPin(c, side, 0), name);
-			}
-			return undefined;
-		}
-		return byName(pts, name);
+		if (name !== 'in' && name !== 'out') return byName(pts, name);
+		// The first negative normal is left then top, positive is right then bottom.
+		const sign = name === 'in' ? -1 : 1;
+		const pin = byName(pts, name + '1') ?? pts.find(p => p.nx + p.ny === sign);
+		return pin && named(pin, name);
 	},
 	draw(c, p) {
-		const w = c.bodyWidth * 1000;
-		const h = c.bodyHeight * 1000;
+		const w = c.bodyWidth * 500;
+		const h = c.bodyHeight * 500;
 		let pins = '';
 		for (const side of SIDES) {
 			const list = c.pins[side];
@@ -406,11 +400,11 @@ const ic: KindDef<IcComponent> = {
 			const sign = nx + ny;
 			const neg = sign < 0;
 			const span = lr ? w : h;
-			const stub = n(sign * (span / 2 + 16_000));
-			const body = n((sign * span) / 2);
+			const stub = n(sign * (span + 16_000));
+			const body = n(sign * span);
 			const [hd, tl] = neg ? [stub, body] : [body, stub];
-			const lp = n(sign * (span / 2 - 5_000));
-			const fitted = span / 2000 - 10;
+			const lp = n(sign * (span - 5_000));
+			const fitted = span / 1000 - 10;
 			for (let i = 0; i < list.length; i += 1) {
 				const pin = list[i]!;
 				const fit = fitText(pin, fitted, 10);
@@ -424,7 +418,7 @@ const ic: KindDef<IcComponent> = {
 				}
 			}
 		}
-		return R(p, n(-w / 2), n(-h / 2), n(w), n(h), 3) + pins;
+		return R(p, n(-w), n(-h), c.bodyWidth, c.bodyHeight, 3) + pins;
 	},
 	inner: (c) => T('schematic-gate-symbol', 0, 4, 12, renderMathLabelTspans(c.label), ' text-anchor="middle"', fitText(c.label, c.bodyWidth - 12, 12))
 };
@@ -441,8 +435,8 @@ const transformer: KindDef<TransformerComponent> = {
 		only(options, 'core dots', line);
 		return {
 			...common,
-			core: enumOption(options.get('core'), TRANSFORMER_CORES, line, 'core'),
-			dots: enumOption(options.get('dots'), TRANSFORMER_DOTS, line, 'dots')
+			core: enumOption(options, TRANSFORMER_CORES, line, 'core'),
+			dots: enumOption(options, TRANSFORMER_DOTS, line, 'dots')
 		} as TransformerComponent;
 	},
 	extents: () => [42_000, 30_000],

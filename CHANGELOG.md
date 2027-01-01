@@ -4,6 +4,16 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ## [Unreleased]
 
+### Added
+
+- **Transistors can be drawn without their circle.** Set `enclosure=none` on
+  any of the eight types. `enclosure=circle` is the default, so existing
+  drawings keep the circle. Pins, aliases, wire routes and netlists are the
+  same with both values, and one sheet can use both.
+  - `TRANSISTOR_ENCLOSURES` and the `TransistorEnclosure` type are exported.
+    A parsed transistor has `enclosure: 'none'` only when the circle is off.
+  - The portable contract lists the new option.
+
 ### Fixed
 
 - `snapshotSchematic` now follows the rendered wire when labels are hidden
@@ -21,6 +31,8 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   clear. A `cphase` target shows `P`. Each `controlled` target shows its
   operator in a wider box. Long names turn with vertical wires.
   Standalone classical controls use the same square as a controlled gate.
+  CNOT and Toffoli targets share one size, so the circle of a CNOT target
+  is smaller than before. Control dots also have one size on every gate.
 - **Digital gate markings stay legible.** IEC gate text stays upright when
   the gate turns. Both tri-state buffers have a connected enable lead and
   both Schmitt buffers show the two switching thresholds.

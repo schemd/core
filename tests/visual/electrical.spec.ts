@@ -3,7 +3,8 @@ import { compileSchematic, enumerateComponentPorts, resolvePortGeometry, TRANSIS
 import { variants } from './variants.js';
 
 const transistors = TRANSISTOR_TYPES.map(type => 'transistor type=' + type);
-const parts = [...transistors, ...variants('electrical').filter(part => !part.startsWith('transistor '))];
+const bare = transistors.map(t => t + ' enclosure=none');
+const parts = [...transistors, ...bare, ...variants('electrical').filter(part => !part.startsWith('transistor '))];
 
 for (const zoom of [1, 4]) {
 	test(`electrical symbols at ${zoom}x`, async ({ page }) => {

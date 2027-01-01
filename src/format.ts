@@ -111,6 +111,7 @@ export function formatComponentDeclaration(component: SchematicComponent, option
 		push('type', component.diodeType);
 	} else if (k === 'transistor') {
 		push('type', component.transistorType);
+		push('enclosure', component.enclosure);
 	} else if (k === 'port') {
 		push('width', component.width);
 	} else if (k === 'ground') {

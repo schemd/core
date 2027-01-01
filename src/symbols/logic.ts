@@ -155,21 +155,17 @@ const digital: KindDef<DigitalComponent> = {
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
 		}
-		let inputs = count(options, 'inputs', di || 1, line);
-		let outputs = count(options, 'outputs', do_, line);
+		// Apply variant defaults without moving type errors ahead of count errors.
+		const type = options.get('type');
+		const inputs = count(options, 'inputs', type === 'full' ? 3 : type === 'demux' ? 1 : di || 1, line);
+		const outputs = count(options, 'outputs', type === 'demux' ? 2 : type === 'joiner' ? 1 : do_, line);
 		if (source && options.has('inputs')) fail(`${k} does not accept inputs.`, line);
 		const hasWidth = k === 'bus' || k === 'register';
 		const bits = count(options, 'width', hasWidth ? 8 : 1, line);
 		if (options.has('width') && !hasWidth) fail(`Option width is not supported for ${k}.`, line);
 		if (k === 'bus' && bits < 2) fail('Bus width must be at least 2.', line);
-		const v = types && enumOption(options.get('type'), types, line, 'type', fallback);
-		if (v === undefined && options.has('type')) fail(`Option type is not supported for ${k}.`, line);
-		if (v === 'full' && !options.has('inputs')) inputs = 3;
-		if (v === 'demux') {
-			if (!options.has('inputs')) inputs = 1;
-			if (!options.has('outputs')) outputs = 2;
-		}
-		if (v === 'joiner' && !options.has('outputs')) outputs = 1;
+		const v = types && enumOption(options, types, line, 'type', fallback);
+		if (v === undefined && type !== undefined) fail(`Option type is not supported for ${k}.`, line);
 		if (fixed && (inputs !== 1 || outputs !== 1)) {
 			fail(`${k} has fixed terminal counts.`, line);
 		}

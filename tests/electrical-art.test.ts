@@ -1,3 +1,4 @@
+import { formatComponentDeclaration } from '../src/format.js';
 import { describe, expect, test } from 'vitest';
 import { buildNetlist, compileSchematic, enumerateComponentPorts, TRANSISTOR_TYPES } from '../src/index.js';
 
@@ -26,6 +27,32 @@ function arrows(body: string) {
 describe.each(TRANSISTOR_TYPES)('%s artwork', type => {
 	const bjt = type === 'npn' || type === 'pnp';
 	const mos = type.endsWith('mos'), jfet = type.endsWith('jfet');
+	test('only the circle changes and both styles can share a sheet', () => {
+		const draw = (option: string) => compileSchematic(`transistor:Q at (200,200) #blue [type=${type}${option}]`, { title: type });
+		const normal = draw('');
+		const explicit = draw(' enclosure=circle');
+		const bare = draw(' enclosure=none');
+		expect(explicit.svg).toBe(normal.svg);
+		expect(explicit.document).toEqual(normal.document);
+		expect(formatComponentDeclaration(explicit.document.components[0]!)).not.toContain('enclosure=');
+		const formatted = formatComponentDeclaration(bare.document.components[0]!);
+		expect(formatted).toContain('enclosure=none');
+		expect(compileSchematic(formatted, { title: type }).svg).toBe(bare.svg);
+		const key = `-symbol-transistor-${type}`;
+		const vector = (svg: string, suffix = '') => svg.split(key + suffix + '">')[1]!.split('</g>')[0]!;
+		const ring = /<circle [^>]* r="30" \/>/;
+		expect(vector(normal.svg)).toMatch(ring);
+		const mixed = compileSchematic([
+			`transistor:A at (120,120) #blue [type=${type} enclosure=none]`,
+			`transistor:B at (320,120) #amber [type=${type}]`,
+			`transistor:C at (520,120) #blue [type=${type} enclosure=none]`
+		].join('\n'), { title: type }).svg;
+		expect(vector(mixed)).toBe(vector(normal.svg));
+		expect(vector(mixed, '-none')).toBe(vector(normal.svg).replace(ring, ''));
+		expect(mixed.split(key + '-none" />')).toHaveLength(3);
+		expect(mixed.split(key + '-none">')).toHaveLength(2);
+	});
+
 	test('keeps the arrow centred on the correct conductor and clear of the enclosure', () => {
 		const body = art('transistor', type);
 		expect(body.match(/<circle /g)).toHaveLength(1);
@@ -66,7 +93,11 @@ describe.each(TRANSISTOR_TYPES)('%s artwork', type => {
 			const source = [`transistor:Q at (200,200) #blue [type=${type} orientation=${orientation}]`,
 				...ports.map(({ point: p, normal: n }, i) => `testpoint:X${i} at (${p.x + n.x * 80},${p.y + n.y * 80}) #blue`),
 				...['b', 'c', 'e'].map((alias, i) => `Q.${alias} -> X${i}.node #blue [line]`)].join('\n');
-			const { document, svg } = compileSchematic(source, { title: type, mode: 'full' });
+			const { document, svg, routing } = compileSchematic(source, { title: type, mode: 'full' });
+			const bare = compileSchematic(source.replace('orientation=', 'enclosure=none orientation='), { title: type, mode: 'full' });
+			expect(enumerateComponentPorts(bare.document.components[0]!)).toEqual(ports);
+			expect(bare.routing).toEqual(routing);
+			expect(buildNetlist(bare.document).nets).toEqual(buildNetlist(document).nets);
 			expect(enumerateComponentPorts(document.components[0]!)).toEqual(ports);
 			const turn = { right: 0, down: 90, left: 180, up: 270 }[orientation];
 			expect(svg).toContain(`-symbol-transistor-${type}"${turn ? ` transform="rotate(${turn})"` : ''} />`);
@@ -74,6 +105,11 @@ describe.each(TRANSISTOR_TYPES)('%s artwork', type => {
 			expect(nets.sort()).toEqual(names.map((name, i) => `Q.${name} X${i}.node`).sort());
 		}
 	});
+});
+
+test('rejects unknown enclosure values and enclosures on other kinds', () => {
+	expect(() => compileSchematic('transistor:Q at (150,150) #blue [enclosure=square]', { title: 'Invalid' })).toThrow(/enclosure must be one of: circle, none/);
+	expect(() => compileSchematic('diode:D at (150,150) #blue [enclosure=none]', { title: 'Invalid' })).toThrow(/enclosure is not supported/);
 });
 
 test('optical arrows emit from an LED and enter a photodiode or LDR', () => {

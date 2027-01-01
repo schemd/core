@@ -59,14 +59,12 @@ export type Side = (typeof SIDES)[number];
 export const NORMALS: Readonly<Record<Side, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
 
 export function blockPin(c: IcComponent | DigitalComponent, side: Side, index: number, pins: readonly string[]): LocalPort {
-	const w = c.bodyWidth * 1000;
-	const h = c.bodyHeight * 1000;
 	const [nx, ny] = NORMALS[side];
-	const lr = nx !== 0;
-	const fitted = lr ? c.rows?.[side as 'left' | 'right'][index] : undefined;
-	return lr
-		? local(pins[index]!, nx * (w / 2 + 16_000), fitted === undefined ? distributed(index, pins.length, h) : toMilli(fitted), nx, ny)
-		: local(pins[index]!, distributed(index, pins.length, w), ny * (h / 2 + 16_000), nx, ny);
+	const fitted = nx ? c.rows?.[side as 'left' | 'right'][index] : undefined;
+	const offset = fitted === undefined
+		? distributed(index, pins.length, (nx ? c.bodyHeight : c.bodyWidth) * 1000)
+		: toMilli(fitted);
+	return local(pins[index]!, nx ? nx * (c.bodyWidth * 500 + 16_000) : offset, ny ? ny * (c.bodyHeight * 500 + 16_000) : offset, nx, ny);
 }
 
 export const blockExtents = (c: DigitalComponent | IcComponent) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000] as const;
@@ -124,7 +122,8 @@ export function only(options: ReadonlyMap<string, string>, allowed: string, line
 	}
 }
 
-export function enumOption<const T extends readonly string[]>(value: string | undefined, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
+export function enumOption<const T extends readonly string[]>(options: ReadonlyMap<string, string>, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
+	const value = options.get(name);
 	if (value === undefined) return fallback;
 	if (!includesValue(values, value)) fail(`Option ${name} must be one of: ${values.join(', ')}.`, line);
 	return value;
@@ -140,8 +139,7 @@ export function count(options: ReadonlyMap<string, string>, name: string, fallba
 }
 
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
-	const value = options.get('fit');
-	return value === undefined ? {} : { fit: enumOption(value, ['wires'], line, 'fit') };
+	return options.has('fit') ? { fit: enumOption(options, ['wires'], line, 'fit') } : {};
 }
 
 export function indexed(name: string, inputs: number, outputs: number): { output: boolean; index: number } | undefined {

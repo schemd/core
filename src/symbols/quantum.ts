@@ -165,7 +165,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 		disallow('width', register);
 
 		// Validate the control before the counts, preserving v1 diagnostic order.
-		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
+		const controlType = enumOption(options, ['positive', 'negative', 'classical'] as const, line, 'control');
 		const ctrl = counted && kind !== 'swap' ? 1 : 0;
 		const comp = {
 			...common,
