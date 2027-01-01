@@ -41,6 +41,9 @@ export const TRANSISTOR_ENCLOSURES = /* @__PURE__ */ w('circle none');
 /** The optional outline around a transistor. */
 export type TransistorEnclosure = (typeof TRANSISTOR_ENCLOSURES)[number];
 
+/** Values of the `mirror` option, default first. */
+export const SCHEMATIC_MIRRORS = /* @__PURE__ */ w('false true');
+
 /** Valid electrical ground symbol styles. */
 export const GROUND_STYLES = /* @__PURE__ */ w('chassis earth signal');
 /** A ground symbol style selected by the `style` attribute. */
@@ -350,6 +353,8 @@ export interface TransistorComponent extends DirectionalComponentBase {
 	transistorType: TransistorType;
 	/** Omitted for the default circular enclosure. */
 	enclosure?: TransistorEnclosure;
+	/** Whether the part is reflected across its own axis before `orientation` turns it; omitted when it is not. */
+	mirror?: boolean;
 }
 
 /** Parsed system-boundary input/output terminal. */
@@ -384,6 +389,8 @@ export interface ElectricalComponent extends DirectionalComponentBase {
 	kind: ElectricalComponentKind;
 	/** Family-specific validated variant; absent only for junction/testpoint/connector. */
 	variant?: ElectricalVariant;
+	/** Amplifiers only: whether the part is reflected, as on a transistor. */
+	mirror?: boolean;
 }
 
 /** Parsed IEEE- or IEC-style classical logic gate. */

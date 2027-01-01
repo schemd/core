@@ -23,13 +23,13 @@ export interface PlacedPort {
 	readonly normal: IPoint;
 }
 
+/** A point or a normal of the symbol as the part is drawn: reflected across its own axis when it is mirrored, and then turned. */
+export const place = (component: SchematicComponent, x: number, y: number): IPoint =>
+	rotate({ x, y: (component as { readonly mirror?: boolean }).mirror ? -y : y }, turnOf(component));
+
 export function placedPort(component: SchematicComponent, local: LocalPort): PlacedPort {
-	const turn = turnOf(component);
-	const cx = toMilli(component.x);
-	const cy = toMilli(component.y);
-	if (turn === 0) return { id: local.id, point: { x: cx + local.x, y: cy + local.y }, normal: { x: local.nx, y: local.ny } };
-	const offset = rotate({ x: local.x, y: local.y }, turn);
-	return { id: local.id, point: { x: cx + offset.x, y: cy + offset.y }, normal: rotate({ x: local.nx, y: local.ny }, turn) };
+	const at = place(component, local.x, local.y);
+	return { id: local.id, point: { x: toMilli(component.x) + at.x, y: toMilli(component.y) + at.y }, normal: place(component, local.nx, local.ny) };
 }
 
 export const placedPorts = (component: SchematicComponent): readonly PlacedPort[] =>

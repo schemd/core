@@ -2,6 +2,28 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
+## [Unreleased]
+
+### Added
+
+- **Transistors and amplifiers can be mirrored.** Set `mirror=true` to reflect
+  the part across its own axis before `orientation` turns it. A PNP can now
+  have its emitter above the collector with its base still on the left, and an
+  amplifier its inverting input above the other one. No `orientation` could
+  do that, so the wire of a supply had to go around the part (#55).
+  - The symbol, the terminals, the side from which their wires leave and the
+    interactive hotspots move together. Names, aliases and nets stay the same
+    and the texts stay upright.
+  - The supplies of an amplifier move too. Facing right, `v+` is at the bottom
+    of a mirrored one.
+  - `mirror=false` is the default and the same as no option, so existing
+    drawings keep every byte. Other parts refuse the option.
+  - A parsed part has `mirror: true` only when it is mirrored. In `full` mode
+    its group has `data-mirror="true"`, `parseSchematicSvg` reads it back and
+    `snapshotSchematic` states it. The list of values is exported as
+    `SCHEMATIC_MIRRORS`.
+  - The portable contract lists the option and has a mirrored circuit.
+
 ## [1.12.0] - 2026-12-31
 
 ### Added

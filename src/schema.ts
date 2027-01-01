@@ -24,6 +24,7 @@ import {
 	RESONATOR_TYPES,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
+	SCHEMATIC_MIRRORS,
 	SCHEMATIC_ORIENTATIONS,
 	SCHEMATIC_STANDARDS,
 	SOURCE_TYPES,
@@ -96,6 +97,7 @@ export interface SchematicComponentSchema {
 const choice = (name: string, values: readonly string[], fallback: string): SchematicEnumOption =>
 	({ name, type: 'enum', values, default: fallback });
 const orientation: SchematicEnumOption = choice('orientation', SCHEMATIC_ORIENTATIONS, 'right');
+const mirror: SchematicEnumOption = choice('mirror', SCHEMATIC_MIRRORS, 'false');
 const labelsOpt: SchematicEnumOption = choice('labels', SCHEMATIC_LABEL_MODES, 'both');
 const labelPosOpt: SchematicEnumOption = choice('label-pos', SCHEMATIC_LABEL_POSITIONS, 'auto');
 const fit: SchematicEnumOption = { name: 'fit', type: 'enum', values: ['wires'] };
@@ -129,7 +131,7 @@ const standardOpt: SchematicEnumOption = choice('standard', SCHEMATIC_STANDARDS,
 const inductorStandardOpt: SchematicEnumOption = { ...standardOpt, valuesByType: { coupled: ['ieee'], transformer: ['ieee'] } };
 define('resistor', 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
 define('inductor', 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
-define('transistor', 'electrical', [variant(TRANSISTOR_TYPES), choice('enclosure', TRANSISTOR_ENCLOSURES, 'circle'), orientation]);
+define('transistor', 'electrical', [variant(TRANSISTOR_TYPES), choice('enclosure', TRANSISTOR_ENCLOSURES, 'circle'), orientation, mirror]);
 define('transformer', 'electrical', [
 	choice('core', TRANSFORMER_CORES, 'iron'),
 	choice('dots', TRANSFORMER_DOTS, 'none'),
@@ -147,7 +149,7 @@ for (const [kind, values] of [
 	['meter', METER_TYPES],
 	['load', LOAD_TYPES]
 ] as const) {
-	define(kind, 'electrical', [variant(values), orientation]);
+	define(kind, 'electrical', [variant(values), orientation, ...(kind === 'amplifier' ? [mirror] : [])]);
 }
 define('ic', 'electrical', [...(['left', 'right', 'top', 'bottom'] as const).map(pins), orientation, fit], {
 	requiresOneOf: ['left', 'right', 'top', 'bottom'],

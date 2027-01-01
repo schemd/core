@@ -37,6 +37,7 @@ import {
 	CLASSICAL_GATE_KINDS,
 	SCHEMATIC_LABEL_MODES,
 	SCHEMATIC_LABEL_POSITIONS,
+	SCHEMATIC_MIRRORS,
 	SCHEMATIC_ORIENTATIONS,
 	SchematicSyntaxError,
 	type AnnotationQuantity,
@@ -661,6 +662,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const labels = !uml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = !uml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;
 				const orient = !uml && kind !== 'junction' && kind !== 'testpoint' ? pop('orientation', SCHEMATIC_ORIENTATIONS) : undefined;
+				const mirror = kind === 'transistor' || kind === 'amplifier' ? pop('mirror', SCHEMATIC_MIRRORS) : undefined;
 				const parsedAttrs =
 					useIec && !attrs.has('standard') && (kind !== 'inductor' || (attrs.get('type') ?? 'fixed') === 'fixed')
 						? new Map([...attrs, ['standard', 'iec']])
@@ -674,6 +676,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					}
 					(component as { orientation?: SchematicOrientation }).orientation = rotation.orientation;
 				}
+				if (mirror === 'true') (component as { mirror?: boolean }).mirror = true;
 				if (labels !== undefined) component.labels = labels;
 				if (labelPos !== undefined) component.labelPos = labelPos;
 				if (ck !== '' && !('fit' in component)) {

@@ -208,5 +208,31 @@
     "fence": { "title": "Reject cross-component current annotation without direct wire", "bounds": "auto" },
     "source": "resistor:R1 at (120,200) #amber\nresistor:R2 at (320,200) #blue\ncurrent \"I\" along R1.out -> R2.in",
     "expect": { "error": { "code": "reference", "line": 3 } }
+  },
+  {
+    "id": "mirrored-parts-keep-their-pins",
+    "fence": { "title": "PNP switch and inverting input above", "bounds": "auto" },
+    "source": "power:VCC at (380,60) #rose [type=vcc orientation=up]\ntransistor:Q1 at (300,180) #blue [type=pnp mirror=true]\namplifier:U1 at (580,215) #cyan [mirror=true]\ntransistor:Q2 at (300,420) #blue [type=pnp mirror=false]\nVCC.in -> Q1.emitter #rose [ortho]\nQ1.c -> U1.in #blue [ortho]",
+    "expect": {
+      "nodes": {
+        "VCC": { "kind": "power", "type": "vcc", "ports": ["in"] },
+        "Q1": { "kind": "transistor", "type": "pnp", "ports": ["base", "collector", "emitter"] },
+        "U1": { "kind": "amplifier", "type": "opamp", "ports": ["positive", "negative", "out", "v+", "v-"] },
+        "Q2": { "kind": "transistor", "type": "pnp", "ports": ["base", "collector", "emitter"] }
+      },
+      "nets": [["Q1.base"], ["Q1.collector", "U1.positive"], ["Q1.emitter", "VCC.in"], ["Q2.base"], ["Q2.collector"], ["Q2.emitter"], ["U1.negative"], ["U1.out"], ["U1.v+"], ["U1.v-"]]
+    }
+  },
+  {
+    "id": "mirror-value-rejected",
+    "fence": { "title": "Mirror takes false or true", "bounds": "auto" },
+    "source": "transistor:Q1 at (160,160) #blue [type=pnp mirror=1]",
+    "expect": { "error": { "code": "option", "line": 1 } }
+  },
+  {
+    "id": "mirror-unsupported-part",
+    "fence": { "title": "A gate cannot be mirrored", "bounds": "auto" },
+    "source": "and:G1 at (160,160) #blue [mirror=true]",
+    "expect": { "error": { "code": "option", "line": 1 } }
   }
 ]

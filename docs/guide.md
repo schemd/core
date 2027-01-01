@@ -89,6 +89,28 @@ transistor:M1 "core" at (360, 120) #blue [type=nmos enclosure=none]
 
 The pins stay in place, so you can change the option without moving a wire.
 
+### Mirrored transistors and amplifiers
+
+`orientation` turns a part, and a turn cannot bring the emitter of a PNP above its
+collector while the base stays on the left. Set `mirror=true` to reflect a
+`transistor` or an `amplifier` across its own axis. `mirror=false` is the default:
+
+```text
+power:VCC at (380, 60) #rose [type=vcc orientation=up]
+transistor:Q1 "BC557" at (300, 180) #blue [type=pnp mirror=true]
+resistor:RC "1 k" at (380, 300) #amber [orientation=down]
+VCC.in -> Q1.emitter #rose [ortho]
+Q1.collector -> RC.in #blue [ortho]
+```
+
+- The reflection comes before `orientation`. A mirrored PNP that faces down has
+  its emitter to the right of its collector.
+- The symbol and its terminals move together. Terminal names, aliases and nets stay
+  the same, and the texts stay upright.
+- On an amplifier the two inputs and their signs change places, and so do the
+  supplies: facing right, `negative` is above `positive` and `v+` is at the bottom.
+- The compiler never mirrors a part on its own, not even a P-channel one.
+
 ### Controlled gates with several targets
 
 `controlled` repeats the named operator on each target under the same controls.
