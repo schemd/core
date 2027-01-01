@@ -63,7 +63,7 @@ function sides(c: UmlComponent): LocalPort[] {
 	];
 }
 
-const labelText = (c: UmlComponent, y = '4', sz = 12, post = '') => T('schematic-uml-text', 0, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
+const labelText = (c: UmlComponent, y = '4', sz = 12, post = '', x = 0) => T('schematic-uml-text', x, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
 const rowLines = (list: readonly string[], x: number, y0: number) =>
 	list.map((v, i) => T('schematic-uml-text schematic-uml-row', u(x), u(y0 + i * ROW), 12, renderMathLabelTspans(v))).join('');
 
@@ -112,7 +112,7 @@ function boxedShape(c: UmlClassComponent | UmlStateComponent | UmlSizedComponent
 		case 'execution': {
 			// Inset the front face so the back corner stays within the v1 box.
 			const x = u(r - 12), y = u(t + 10);
-			return P(p, `M${ul} ${y}l12-10H${ur}V${u(b - 10)}l-12 10H${ul}Z M${ul} ${y}H${x}V${ub}M${x} ${y}l12-10`) + labelText(c);
+			return P(p, `M${ul} ${y}l12-10H${ur}V${u(b - 10)}l-12 10H${ul}Z M${ul} ${y}H${x}V${ub}M${x} ${y}l12-10`) + labelText(c, '9', 12, '', -6);
 		}
 		case 'activation': return box();
 		case 'fragment':

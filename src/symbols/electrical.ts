@@ -48,7 +48,7 @@ import {
 	R,
 	T,
 	turnOf,
-	width,
+	count,
 	type KindDef,
 	type LocalPort
 } from './common.js';
@@ -205,7 +205,7 @@ const transistor: KindDef<TransistorComponent> = {
 const boundary: KindDef<PortComponent> = {
 	parse(common, options, line) {
 		only(options, 'width', line);
-		const bits = width(options.get('width'), 1, line);
+		const bits = count(options, 'width', 1, line);
 		return { ...common, ...(bits === 1 ? {} : { width: bits }) } as PortComponent;
 	},
 	extents: () => [42_000, 18_000],

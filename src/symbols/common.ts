@@ -130,15 +130,14 @@ export function enumOption<const T extends readonly string[]>(value: string | un
 	return value;
 }
 
-function intRange(value: string | undefined, fallback: number, max: number, name: string, line: number): number {
+export function count(options: ReadonlyMap<string, string>, name: string, fallback: number, line: number): number {
+	const value = options.get(name);
+	const max = name === 'width' ? 256 : 32;
 	if (value === undefined) return fallback;
 	const v = Number(value);
 	if (!/^\d+$/.test(value) || v < 1 || v > max) fail(`${name} must be an integer from 1 through ${max}.`, line);
 	return v;
 }
-
-export const count = (value: string | undefined, fallback: number, name: string, line: number): number => intRange(value, fallback, 32, name, line);
-export const width = (value: string | undefined, fallback: number, line: number): number => intRange(value, fallback, 256, 'width', line);
 
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
 	const value = options.get('fit');
@@ -146,11 +145,9 @@ export function fit(options: ReadonlyMap<string, string>, line: number): { fit?:
 }
 
 export function indexed(name: string, inputs: number, outputs: number): { output: boolean; index: number } | undefined {
-	if (name === 'in') return inputs > 0 ? { output: false, index: 0 } : undefined;
-	if (name === 'out') return { output: true, index: 0 };
-	const m = /^(in|out)([1-9]\d*)$/.exec(name);
+	const m = /^(in|out)([1-9]\d*)?$/.exec(name);
 	if (m === null) return undefined;
-	const index = Number(m[2]) - 1;
+	const index = Number(m[2] ?? 1) - 1;
 	const output = m[1] === 'out';
 	return index < (output ? outputs : inputs) ? { output, index } : undefined;
 }

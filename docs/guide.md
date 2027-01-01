@@ -76,6 +76,15 @@ Three opt-in subpaths support machine consumers, editors, and AI repair loops wi
 
 And the output is readable back. `snapshotSchematic` writes a text digest of the geometry, so a routing change reviews as a handful of moved coordinates rather than an image diff; `parseSchematicSvg` reads a `full`-mode SVG back into declarations, naming what the markup does not carry rather than guessing at it.
 
+### Controlled gates with several targets
+
+`controlled` repeats the named operator on each target under the same controls.
+For example, `[operator="X" targets=2]` draws an X on each of two wires.
+The operator is a label. Writing `operator="SWAP"` on two targets labels
+two separate boxes. Use the `swap` component to draw one exchange between
+two wires. Keep names short because each box fits 44 units of text.
+On vertical wires, longer names turn with the box and single letters stay upright.
+
 ## Before you rely on it
 
 Please read the [limitations](https://schemd.johnowolabiidogun.dev/docs/latest/overview#limitations) before treating a clean compile as an engineering result. The short version:

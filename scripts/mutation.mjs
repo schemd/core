@@ -170,7 +170,7 @@ const mutants = [
 	{
 		name: "target boxes interrupt the horizontal rails",
 		file: "src/symbols/quantum.ts",
-		from: "i < controls ? 5 : 7",
+		from: "i < controls ? 5 : half",
 		to: "i < controls ? 5 : 0",
 		tests: ["tests/symbol-art.test.ts"]
 	},
@@ -184,8 +184,8 @@ const mutants = [
 	{
 		name: "rotating a gate moves the operator with its target",
 		file: "src/symbols/quantum.ts",
-		from: "c.controls + i, tracksOf(c)",
-		to: "i, tracksOf(c)",
+		from: "c.controls + i, tracks",
+		to: "i, tracks",
 		tests: ["tests/symbol-art.test.ts"]
 	},
 	{
@@ -912,9 +912,16 @@ const mutants = [
 	{
 		name: "a register numbers its extra inputs from two",
 		file: "src/symbols/logic.ts",
-		from: "return mk(['in', ...range('in', c.inputs).slice(1)],",
-		to: "return mk(['in', ...range('in', c.inputs)],",
+		from: "return mk(range('in', c.inputs, true),",
+		to: "return mk(range('in', c.inputs),",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "hand-built buffers can omit the variant",
+		file: "src/symbols/logic.ts",
+		from: "c.variant?.startsWith('tristate')",
+		to: "c.variant!.startsWith('tristate')",
+		tests: ["tests/symbol-art.test.ts"]
 	},
 	{
 		name: "a tristate buffer draws its enable lead to the pin",
@@ -926,7 +933,7 @@ const mutants = [
 	{
 		name: "a splitter's tap is its first output",
 		file: "src/symbols/logic.ts",
-		from: "if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);",
+		from: "if (c.kind === 'bus' && name === 'tap') return pts[left.length];",
 		to: "if (c.kind === 'bus' && name === 'tap') return undefined;",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/parser.test.ts"]
 	},

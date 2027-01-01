@@ -7,7 +7,11 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 ### Fixed
 
 - `snapshotSchematic` now follows the rendered wire when labels are hidden
-  or the label mode changes. This also applies to uncached documents.
+  or the label mode changes. If you commit snapshots with fixed bounds and
+  `labels=none`, `value` or `id`, regenerate them and review the wire vertices.
+  This corrects the snapshot without moving the wires in the SVG.
+- Port and rectangle helpers again accept a hand-built `buffer` without a
+  `variant`. It has the same terminals as a plain buffer.
 - **UML deployment boxes now have three connected faces.** A `node`,
   `device` or `execution` stays inside its original bounds. A `package` has
   its tab at the top left. Component and artifact icons sit above the title
@@ -15,7 +19,7 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 - **Quantum wires stop at hollow symbols.** The wire starts at the tip of
   `prepare` and leaves negative controls, delay boxes and controlled targets
   clear. A `cphase` target shows `P`. Each `controlled` target shows its
-  operator, even when the fitted rails change order or the gate turns.
+  operator in a wider box. Long names turn with vertical wires.
   Standalone classical controls use the same square as a controlled gate.
 - **Digital gate markings stay legible.** IEC gate text stays upright when
   the gate turns. Both tri-state buffers have a connected enable lead and

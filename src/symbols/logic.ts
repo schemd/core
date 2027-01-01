@@ -11,7 +11,7 @@ import {
 	type ClassicalGateComponent,
 	type DigitalComponent
 } from '../types.js';
-import { blockPorts, blockExtents, byName, C, count, distributed, enumOption, fit, gateLabel, indexed, local, mapKinds, n, only, P, R, u, width, type KindDef, type LocalPort } from './common.js';
+import { blockPorts, blockExtents, byName, C, count, distributed, enumOption, fit, gateLabel, indexed, local, mapKinds, n, only, P, R, u, type KindDef, type LocalPort } from './common.js';
 
 export const gateHeight = (c: ClassicalGateComponent): number => Math.max(3, c.inputs, c.outputs) * 16;
 
@@ -44,8 +44,8 @@ const gate: KindDef<ClassicalGateComponent> = {
 		if (standard !== 'ieee' && standard !== 'iec') fail('standard must be ieee or iec.', line);
 		return {
 			...common,
-			inputs: count(options.get('inputs'), common.kind === 'not' ? 1 : 2, 'inputs', line),
-			outputs: count(options.get('outputs'), 1, 'outputs', line),
+			inputs: count(options, 'inputs', common.kind === 'not' ? 1 : 2, line),
+			outputs: count(options, 'outputs', 1, line),
 			standard
 		} as ClassicalGateComponent;
 	},
@@ -106,7 +106,7 @@ const DIGITAL_LABELS: Readonly<Partial<Record<DigitalComponent['kind'], string>>
 };
 const LOGIC_TEXT: Readonly<Record<string, string>> = { high: '1', low: '0', 'high-z': 'Z', unknown: 'X' };
 
-const range = (prefix: string, total: number) => Array.from({ length: total }, (_, i) => `${prefix}${i + 1}`);
+const range = (prefix: string, total: number, bareFirst = false) => Array.from({ length: total }, (_, i) => bareFirst && !i ? prefix : prefix + (i + 1));
 
 function digitalSides(c: DigitalComponent) {
 	const mk = (left: string[], right: string[], bottom: string[] = [], top: string[] = []) => ({ left, right, bottom, top });
@@ -123,7 +123,7 @@ function digitalSides(c: DigitalComponent) {
 			);
 		}
 		case 'register':
-			return mk(['in', ...range('in', c.inputs).slice(1)], ['out', ...range('out', c.outputs).slice(1)], ['clock', 'enable'], ['clear']);
+			return mk(range('in', c.inputs, true), range('out', c.outputs, true), ['clock', 'enable'], ['clear']);
 		case 'comparator': return mk(['in1', 'in2'], ['gt', 'eq', 'lt']);
 		case 'bus':
 			return c.variant === 'tap'
@@ -135,7 +135,7 @@ function digitalSides(c: DigitalComponent) {
 			return mk(
 				range('in', c.inputs),
 				range('out', c.outputs),
-				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant!.startsWith('tristate') ? ['enable'] : [],
+				c.kind === 'counter' ? ['clock', 'enable'] : c.kind === 'mux' ? ['select', 'enable'] : c.kind === 'buffer' && c.variant?.startsWith('tristate') ? ['enable'] : [],
 				c.kind === 'counter' ? ['clear'] : []
 			);
 	}
@@ -150,25 +150,26 @@ const digital: KindDef<DigitalComponent> = {
 		const k = common.kind as DigitalComponent['kind'];
 		only(options, 'type inputs outputs width fit', line);
 		const [di, do_, types, fallback] = DIGITAL_DEFAULTS[k];
-		const source = di === 0;
+		const source = !di;
 		const fixed = k === 'buffer' || source;
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
 		}
-		let inputs = count(options.get('inputs'), di || 1, 'inputs', line);
-		let outputs = count(options.get('outputs'), do_, 'outputs', line);
+		let inputs = count(options, 'inputs', di || 1, line);
+		let outputs = count(options, 'outputs', do_, line);
 		if (source && options.has('inputs')) fail(`${k} does not accept inputs.`, line);
-		const bits = width(options.get('width'), k === 'bus' || k === 'register' ? 8 : 1, line);
-		if (options.has('width') && k !== 'bus' && k !== 'register') fail(`Option width is not supported for ${k}.`, line);
+		const hasWidth = k === 'bus' || k === 'register';
+		const bits = count(options, 'width', hasWidth ? 8 : 1, line);
+		if (options.has('width') && !hasWidth) fail(`Option width is not supported for ${k}.`, line);
 		if (k === 'bus' && bits < 2) fail('Bus width must be at least 2.', line);
 		const v = types && enumOption(options.get('type'), types, line, 'type', fallback);
 		if (v === undefined && options.has('type')) fail(`Option type is not supported for ${k}.`, line);
-		if (k === 'adder' && v === 'full' && !options.has('inputs')) inputs = 3;
-		if (k === 'mux' && v === 'demux') {
+		if (v === 'full' && !options.has('inputs')) inputs = 3;
+		if (v === 'demux') {
 			if (!options.has('inputs')) inputs = 1;
 			if (!options.has('outputs')) outputs = 2;
 		}
-		if (k === 'bus' && v === 'joiner' && !options.has('outputs')) outputs = 1;
+		if (v === 'joiner' && !options.has('outputs')) outputs = 1;
 		if (fixed && (inputs !== 1 || outputs !== 1)) {
 			fail(`${k} has fixed terminal counts.`, line);
 		}
@@ -187,30 +188,32 @@ const digital: KindDef<DigitalComponent> = {
 	extents: blockExtents,
 	ports: digitalPorts,
 	resolve(c, name) {
-		const pts = digitalPorts(c);
+		const sides = digitalSides(c);
+		const pts = blockPorts(c, sides, digitalOrder);
 		const exact = byName(pts, name);
 		if (exact !== undefined) return exact;
-		const { left, right } = digitalSides(c);
-		if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);
+		const { left, right } = sides;
+		if (c.kind === 'bus' && name === 'tap') return pts[left.length];
 		const t = indexed(name, left.length, right.length);
-		return t === undefined ? undefined : byName(pts, (t.output ? right : left)[t.index]!);
+		return t === undefined ? undefined : pts[(t.output ? left.length : 0) + t.index];
 	},
 	draw(c, p) {
 		if (c.kind === 'buffer') {
-			const bubble = c.variant!.endsWith('inverter');
+			const v = c.variant!;
+			const bubble = v.endsWith('inverter');
 			return (
-				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${c.variant!.startsWith('schmitt') ? ' M-20 7H-6V-7H2M-14 7V-7H-6' : ''}`) +
+				P(p, `M -44 0 H -28 M -28 -22 L 24 0 -28 22 Z M ${bubble ? 32 : 24} 0 H 44${v.startsWith('schmitt') ? ' M-20 7H-6V-7H2M-14 7V-7H-6' : ''}`) +
 				(bubble ? C(p, 28, 0, 4) : '') +
-				(c.variant!.startsWith('tristate') ? P(p, 'M 0 42 V 10.154') : '')
+				(v.startsWith('tristate') ? P(p, 'M 0 42 V 10.154') : '')
 			);
 		}
-		const w = c.bodyWidth * 1000;
-		const h = c.bodyHeight * 1000;
+		const w = c.bodyWidth * 500;
+		const h = c.bodyHeight * 500;
 		let stubs = '';
 		for (const pt of digitalPorts(c)) {
-			stubs += P(p, `M ${n(pt.x)} ${n(pt.y)} ${pt.ny === 0 ? `H ${n(pt.nx * (w / 2))}` : `V ${n(pt.ny * (h / 2))}`}`);
+			stubs += P(p, `M ${n(pt.x)} ${n(pt.y)} ${pt.ny === 0 ? `H ${n(pt.nx * w)}` : `V ${n(pt.ny * h)}`}`);
 		}
-		return R(p, n(-w / 2), n(-h / 2), c.bodyWidth, c.bodyHeight, 3) + stubs;
+		return R(p, n(-w), n(-h), c.bodyWidth, c.bodyHeight, 3) + stubs;
 	},
 	inner(c, palette) {
 		if (c.kind === 'buffer') return '';

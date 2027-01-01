@@ -58,7 +58,7 @@ describe('renderSchematic', () => {
 		expect(html.match(/class="schematic-glow-layer"/g)).toHaveLength(12);
 		expect(html.match(/data-port-id=/g)).toHaveLength(18);
 		expect(html).toContain(
-			'd="M -42 -9 H 42 M -42 9 H 42 M 0 -9 V 9 M -7 9 H 7 M 0 2 V 16"'
+			'd="M -42 -9 H 42M -42 9 H 42"'
 		);
 		expect(html).toContain(
 			'data-node-id="R1" data-node-kind="resistor" data-node-label="10k &amp; stable"'

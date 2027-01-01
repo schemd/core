@@ -36,3 +36,32 @@ test('deployment faces stay within the terminal rectangle and labels clear the t
 		else expect(y + height).toBeLessThan(textTop);
 	}
 });
+
+test('controlled operators fit both targets in every orientation', async ({ page }) => {
+	const operators = ['Ry', 'SWAP', 'QFT', 'R_z(\\pi/2)'];
+	const source = ['right', 'down', 'left', 'up'].flatMap((orientation, i) =>
+		operators.map((operator, j) =>
+			`controlled:G${i}${j} at (${100+j*150},${100+i*150}) #blue [targets=2 operator="${operator}" orientation=${orientation}]`
+		)
+	).join('\n');
+	const { svg } = compileSchematic(source, { title: 'Operators', labels: 'none' });
+	await page.setContent('<style>svg{font-family:sans-serif}</style>' + svg);
+	const targets = await page.locator('.schematic-component').evaluateAll(groups => groups.flatMap(group => {
+		// Measure in the box's own coordinates, including the rotation of the text.
+		const inverse = group.querySelector('use')!.getScreenCTM()!.inverse();
+		return Array.from(group.querySelectorAll('text'), (text, i) => {
+			const matrix = inverse.multiply(text.getScreenCTM()!);
+			const box = text.getBBox();
+			const center = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2).matrixTransform(matrix);
+			return { x: center.x, dy: center.y - i * 18, width: text.getComputedTextLength(), scale: matrix.a };
+		});
+	}));
+	expect(targets).toHaveLength(32);
+	for (const target of targets) {
+		expect(Math.abs(target.scale)).toBeCloseTo(1);
+		expect(Math.abs(target.x)).toBeLessThan(1);
+		expect(Math.abs(target.dy)).toBeLessThan(3);
+		expect(target.width).toBeGreaterThan(10);
+		expect(target.width).toBeLessThanOrEqual(44);
+	}
+});

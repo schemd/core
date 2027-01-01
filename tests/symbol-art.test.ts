@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compileSchematic, enumerateComponentPorts, SCHEMATIC_ORIENTATIONS } from '../src/index.js';
+import { compileSchematic, componentRectangle, enumerateComponentPorts, resolvePortGeometry, SCHEMATIC_ORIENTATIONS } from '../src/index.js';
 import { SCHEMATIC_COMPONENT_SCHEMAS } from '../src/schema.js';
 import { variants } from './visual/variants.js';
 
@@ -28,6 +28,18 @@ test('every finite artwork option renders in every supported orientation', () =>
 	}
 });
 
+test('a hand-built buffer can omit the plain variant', () => {
+	const parsed = render('buffer').document.components[0]!;
+	if (parsed.kind !== 'buffer') throw new Error('Expected buffer');
+	const { variant, ...plain } = parsed;
+	expect(variant).toBe('plain');
+	expect(enumerateComponentPorts(plain)).toEqual(enumerateComponentPorts(parsed));
+	expect(componentRectangle(plain)).toEqual(componentRectangle(parsed));
+	for (const pin of enumerateComponentPorts(parsed)) {
+		expect(resolvePortGeometry(plain, pin.id)).toEqual(resolvePortGeometry(parsed, pin.id));
+	}
+});
+
 test('the three visible faces of a deployment box share their corners inside the pin rectangle', () => {
 	for (const kind of ['node', 'device', 'execution']) {
 		for (const [w, h] of [[96, 64], [173, 111]]) {
@@ -35,6 +47,7 @@ test('the three visible faces of a deployment box share their corners inside the
 			const x = w! / 2, y = h! / 2;
 			const d = /<path [^>]* d="([^"]+)"/.exec(svg)![1]!;
 			expect(d).toBe(`M${-x} ${10-y}l12-10H${x}V${y-10}l-12 10H${-x}Z M${-x} ${10-y}H${x-12}V${y}M${x-12} ${10-y}l12-10`);
+			expect(svg).toContain('x="-6" y="9" text-anchor="middle"');
 			expect(svg).not.toContain('<rect class="schematic-token');
 		}
 	}
@@ -48,7 +61,8 @@ test('no rail crosses an open control, delay, preparation triangle or boxed targ
 	expect(render('delay', 'wires=1').svg).toContain('M -42 0 H -12 M 12 0 H 42');
 	for (const kind of ['cphase', 'controlled']) {
 		const { svg } = render(kind, kind === 'controlled' ? 'control=negative operator=Z' : '');
-		expect(svg).toContain('M -42 -9 H -5 M 5 -9 H 42M -42 9 H -7 M 7 9 H 42M0 -4V2');
+		const edge = kind === 'cphase' ? 7 : 24;
+		expect(svg).toContain(`M -42 -9 H -5 M 5 -9 H 42M -42 9 H -${edge} M ${edge} 9 H 42M0 -4V2`);
 		expect(svg).toContain(kind === 'cphase' ? '>P</text>' : '>Z</text>');
 	}
 });
@@ -68,14 +82,29 @@ C.out -> G.in3 #blue [ortho]`, { title: 'Reordered rails' });
 	expect(svg.match(/>Ry<\/text>/g)).toHaveLength(2);
 });
 
-test('IEC marks and controlled operators stay upright, centred and fitted', () => {
+test('the control dots and XOR targets keep the same radii across gate types', () => {
+	for (const kind of ['control', 'controlled', 'cphase', 'cz', 'cnot', 'toffoli']) {
+		const { svg } = render(kind);
+		expect(svg).toMatch(/<circle [^>]*r="5"/);
+		if (kind === 'cnot' || kind === 'toffoli') expect(svg).toMatch(/<circle [^>]*r="7"/);
+	}
+});
+
+test('common operator names keep their natural width on every target', () => {
 	for (const orientation of SCHEMATIC_ORIENTATIONS) {
-		const { svg, document } = render('controlled', `operator="Long" orientation=${orientation}`);
+		for (const name of ['Ry', 'QFT', 'SWAP', 'R_z(\\pi/2)']) {
+			const { svg } = render('controlled', `operator="${name}" targets=2 orientation=${orientation}`);
+			expect(svg.match(/<text /g)).toHaveLength(2);
+			expect(svg).not.toContain('textLength=');
+			expect(svg.match(/width="48" height="14"/g)).toHaveLength(2);
+		}
+		const { svg, document } = render('controlled', `operator="X" orientation=${orientation}`);
 		const target = enumerateComponentPorts(document.components[0]!).find(p => p.id === 'target1')!.point;
-		expect(svg).toContain(`x="${target.x-200}" y="${target.y-200+3.5}" text-anchor="middle" font-size="10" textLength="11"`);
+		expect(svg).toContain(`x="${target.x-200}" y="${target.y-200+3.5}" text-anchor="middle"`);
 		const iec = render('nor', `standard=iec orientation=${orientation}`).svg;
 		expect(iec).toMatch(/<\/g><text [^>]*schematic-gate-symbol[^>]*>≥1<\/text>/);
 	}
+	expect(render('controlled', 'operator="WWWWWWWWWW"').svg).toContain('textLength="44"');
 });
 
 test('control diagnostics retain v1 precedence when both options are invalid', () => {
