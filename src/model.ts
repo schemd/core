@@ -36,6 +36,10 @@ export type DiodeType = (typeof DIODE_TYPES)[number];
 export const TRANSISTOR_TYPES = /* @__PURE__ */ w('npn pnp nmos pmos njfet pjfet nigbt pigbt');
 /** A transistor variant selected by the `type` attribute. */
 export type TransistorType = (typeof TRANSISTOR_TYPES)[number];
+/** Transistor enclosure styles, default first. */
+export const TRANSISTOR_ENCLOSURES = /* @__PURE__ */ w('circle none');
+/** The optional outline around a transistor. */
+export type TransistorEnclosure = (typeof TRANSISTOR_ENCLOSURES)[number];
 
 /** Valid electrical ground symbol styles. */
 export const GROUND_STYLES = /* @__PURE__ */ w('chassis earth signal');
@@ -344,6 +348,8 @@ export interface TransistorComponent extends DirectionalComponentBase {
 	kind: 'transistor';
 	/** Electrical device family and polarity. */
 	transistorType: TransistorType;
+	/** Omitted for the default circular enclosure. */
+	enclosure?: TransistorEnclosure;
 }
 
 /** Parsed system-boundary input/output terminal. */

@@ -7,6 +7,244 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mutants = [
 	{
+		name: "one rendered glyph stays upright on a vertical wire",
+		file: "src/symbols/quantum.ts",
+		from: '/../u.test(mathLabelText(op))',
+		to: 'op.length > 1',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "a fitted rail on its own keeps the height of its mark",
+		file: "src/symbols/quantum.ts",
+		from: 'if (tracks === 1) {',
+		to: 'if (tracks === 1 && !rails) {',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "gate text takes its colour from a group",
+		file: "src/symbols/common.ts",
+		from: '\tpaintGroup(color, palette, T(\'schematic-gate-symbol\', 0, y, size, body, \' text-anchor="middle"\'));',
+		to: '\t`<text ${colorAttributes(color, \'schematic-gate-symbol\', palette)} ${TEXT_PAINT} x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;',
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "the transistor enclosure is part of the shared symbol key",
+		file: "src/symbols/electrical.ts",
+		from: "${c.enclosure === 'none' ? '-none' : ''}",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "formatting keeps a transistor without its enclosure",
+		file: "src/format.ts",
+		from: "push('enclosure', component.enclosure);",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the NPN arrow points out along the emitter",
+		file: "src/symbols/electrical.ts",
+		from: "M4 18l-10-4 6-6Z",
+		to: "M-4 10l10 4-6 6Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the PNP arrow points back to the base",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 10l10 4-6 6Z",
+		to: "M4 18l-10-4 6-6Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the arrow stays on the emitter inside the enclosure",
+		file: "src/symbols/electrical.ts",
+		from: "M4 18l-10-4",
+		to: "M18 32l-10-4",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "only the IGBT has an insulated gate beside the emitter legs",
+		file: "src/symbols/electrical.ts",
+		from: "t.endsWith('igbt')",
+		to: "false",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a JFET arrow points into an N channel",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 0l-10-5v10Z",
+		to: "M-16 0l10-5v10Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the NMOS body arrow points into the channel",
+		file: "src/symbols/electrical.ts",
+		from: "M-2 0l10-5v10Z",
+		to: "M10 0l-10-5v10Z",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "enhancement MOSFETs retain three channel segments",
+		file: "src/symbols/electrical.ts",
+		from: "M-4-18V-8M-4-4V4M-4 8V18",
+		to: "M-4-18V18",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the MOSFET body meets its source",
+		file: "src/symbols/electrical.ts",
+		from: "M-4 0H12V13",
+		to: "M-4 0H12V-13",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the upper FET lead ends at its port",
+		file: "src/symbols/electrical.ts",
+		from: "M-4-13H12V-22H42",
+		to: "M-4-13H12V-22H40",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "embedded CSS cannot outline a filled arrow",
+		file: "src/symbols/electrical.ts",
+		from: " stroke-opacity=\"0\"",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a photodiode receives light",
+		file: "src/symbols/electrical.ts",
+		from: "rays(p, np, type === 'led')",
+		to: "rays(p, np, true)",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "a thermistor has a foot at the end of its diagonal",
+		file: "src/symbols/electrical.ts",
+		from: "M-26 19H-16L16-19",
+		to: "M-16 19L16-19",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the wiper ends on the IEC body",
+		file: "src/symbols/electrical.ts",
+		from: "'M0 10' : 'M10 12'",
+		to: "'M0 12' : 'M10 12'",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "an open switch reaches the output pin",
+		file: "src/symbols/electrical.ts",
+		from: "spst: 'M-42 0H-24L20-12M24 0H42'",
+		to: "spst: 'M-42 0H-24L20-12M24-12H42'",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the SCR gate starts on its cathode bar",
+		file: "src/symbols/electrical.ts",
+		from: "10M10 10L22 22H34",
+		to: "10M-2 8L12 22H34",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the diode output cannot bridge the varactor plates",
+		file: "src/symbols/electrical.ts",
+		from: "16M16-16V16",
+		to: "10M16-16V16",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the switch rests on the normally closed contact",
+		file: "src/symbols/electrical.ts",
+		from: "L26 12H42M26-12H42",
+		to: "L26-12H42M26 12H42",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the relay linkage reaches the blade",
+		file: "src/symbols/electrical.ts",
+		from: "M0-2V-7",
+		to: "M0-2V-4",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the curved plate bows towards the positive plate",
+		file: "src/symbols/electrical.ts",
+		from: "Q1 0 7 18M-21-12H-13M-17-16V-8M4",
+		to: "Q13 0 7 18M-21-12H-13M-17-16V-8M10",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the top face stays inside the deployment box",
+		file: "src/symbols/uml.ts",
+		from: "l12-10H${ur}V",
+		to: "l12-10H${u(r+12)}V",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "the package tab is on the left",
+		file: "src/symbols/uml.ts",
+		from: "H0v12H${ur}",
+		to: "H0v12H${ul}",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "the preparation lead starts at the tip",
+		file: "src/symbols/quantum.ts",
+		from: "M40 0H10L-10",
+		to: "M40 0H0L-10",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "a negative control stays open",
+		file: "src/symbols/quantum.ts",
+		from: "M-42 0H-5M5 0H42",
+		to: "M-42 0H42",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "target boxes interrupt the horizontal rails",
+		file: "src/symbols/quantum.ts",
+		from: "i < controls ? 5 : half",
+		to: "i < controls ? 5 : 0",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "fitted targets connect in spatial order",
+		file: "src/symbols/quantum.ts",
+		from: "rails[a]! - rails[b]!",
+		to: "a - b",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "rotating a gate moves the operator with its target",
+		file: "src/symbols/quantum.ts",
+		from: "c.controls + i, tracks",
+		to: "i, tracks",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "IEC marks stay visible",
+		file: "src/symbols/logic.ts",
+		from: "gateLabel(c.color, IEC_SYMBOLS[c.kind], 14, 4, palette)",
+		to: "''",
+		tests: ["tests/symbol-art.test.ts"]
+	},
+	{
+		name: "a TRIAC has opposing junctions",
+		file: "src/symbols/electrical.ts",
+		from: "M42 0H14V18L-14 9 14 0V-18",
+		to: "M42 0H14V18",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "an AC current source retains its wave",
+		file: "src/symbols/electrical.ts",
+		from: "M-9-11q5-8 9 0t9 0",
+		to: "",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
 		name: "the pin check cannot reuse a marker query buffer",
 		file: "src/layout.ts",
 		from: "for (const e of occupied.query(reach, true))",
@@ -159,6 +397,13 @@ const mutants = [
 		from: "\t\t\tif (rem === 0) ready.push(dep);",
 		to: "\t\t\tready.push(dep);",
 		tests: ["tests/placement.test.ts"]
+	},
+	{
+		name: "a digest only reuses routes for the requested label mode",
+		file: "src/snapshot.ts",
+		from: "parsedSchematicGeometry(document, canvas, fence.labels)",
+		to: "parsedSchematicGeometry(document, canvas)",
+		tests: ["tests/snapshot.test.ts"]
 	},
 	{
 		name: "a digest states the precision the SVG writer uses",
@@ -533,7 +778,7 @@ const mutants = [
 	},
 	{
 		name: "orientation turns clockwise",
-		file: "src/symbols/index.ts",
+		file: "src/symbols/common.ts",
 		from: "{ right: 0, down: 1, left: 2, up: 3 }",
 		to: "{ right: 0, down: 3, left: 2, up: 1 }",
 		tests: ["tests/ports.test.ts","tests/primitives.test.ts"]
@@ -548,22 +793,22 @@ const mutants = [
 	{
 		name: "a current source's arrow points at its negative terminal",
 		file: "src/symbols/electrical.ts",
-		from: "M 12 0 H -12 M -5 -6 L -12 0 -5 6",
-		to: "M -12 0 H 12 M 5 -6 L 12 0 5 6",
+		from: "M-12 0l10-5v10Z",
+		to: "M12 0l-10-5v10Z",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{
 		name: "a voltage source's plus sign sits beside its positive terminal",
 		file: "src/symbols/electrical.ts",
-		from: "{ right: [11, 0], down: [0, 11], left: [-11, 0], up: [0, -11] }",
-		to: "{ right: [11, 0], down: [0, -11], left: [-11, 0], up: [0, 11] }",
+		from: "rotate({ x: 11, y: 0 }, turnOf(c))",
+		to: "rotate({ x: -11, y: 0 }, turnOf(c))",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{
 		name: "a current-controlled voltage source carries its signs",
 		file: "src/symbols/electrical.ts",
-		from: "new Set(['voltage-dc', 'vcvs', 'ccvs'])",
-		to: "new Set(['voltage-dc', 'vcvs'])",
+		from: "['voltage-dc', 'vcvs', 'ccvs']",
+		to: "['voltage-dc', 'vcvs']",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{
@@ -702,21 +947,28 @@ const mutants = [
 	{
 		name: "a register numbers its extra inputs from two",
 		file: "src/symbols/logic.ts",
-		from: "return mk(['in', ...range('in', c.inputs).slice(1)],",
-		to: "return mk(['in', ...range('in', c.inputs)],",
+		from: "return mk(range('in', c.inputs, true),",
+		to: "return mk(range('in', c.inputs),",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/layout.test.ts"]
+	},
+	{
+		name: "hand-built buffers can omit the variant",
+		file: "src/symbols/logic.ts",
+		from: "c.variant?.startsWith('tristate')",
+		to: "c.variant!.startsWith('tristate')",
+		tests: ["tests/symbol-art.test.ts"]
 	},
 	{
 		name: "a tristate buffer draws its enable lead to the pin",
 		file: "src/symbols/logic.ts",
-		from: "P(p, 'M 0 42 V 12')",
+		from: "P(p, 'M 0 42 V 10.154')",
 		to: "P(p, 'M 0 24 V 12')",
 		tests: ["tests/ports.test.ts"]
 	},
 	{
 		name: "a splitter's tap is its first output",
 		file: "src/symbols/logic.ts",
-		from: "if (c.kind === 'bus' && name === 'tap') return byName(pts, right[0]!);",
+		from: "if (c.kind === 'bus' && name === 'tap') return pts[left.length];",
 		to: "if (c.kind === 'bus' && name === 'tap') return undefined;",
 		tests: ["tests/ports.test.ts","tests/regressions.test.ts","tests/parser.test.ts"]
 	},
@@ -1654,22 +1906,22 @@ const mutants = [
 	{
 		name: "spst-closed renders a distinct closed-switch glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');",
-		to: "",
+		from: "M-42 0H-24L24-4M24-8V4M24 0H42",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
 		name: "pushbutton renders a distinct plunger glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');",
-		to: "",
+		from: "M-42 0H-20M20 0H42M-20-9H20M0-9V-19M-9-19H9",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
 		name: "pushbutton-nc renders a distinct normally-closed plunger glyph",
 		file: "src/symbols/electrical.ts",
-		from: "if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');",
-		to: "",
+		from: "M-42 0H-20V6H20V0H42M0 6V-14M-9-14H9",
+		to: "M-42 0H-24L20-12M24 0H42",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{
@@ -1759,8 +2011,8 @@ const mutants = [
 	{
 		name: "gateLabel sets fill=currentColor so standalone internal markings remain visible without stylesheets",
 		file: "src/symbols/common.ts",
-		from: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
-		to: "`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} stroke=\"none\" x=\"0\" y=\"${y}\" text-anchor=\"middle\" font-size=\"${size}\">${body}</text>`",
+		from: "`<text class=\"${cls}\" ${TEXT_PAINT} x=",
+		to: "`<text class=\"${cls}\" x=",
 		tests: ["tests/v17-features.test.ts"]
 	},
 	{

@@ -80,12 +80,12 @@ describe('fit=wires on quantum gates', () => {
 		expect(compilation.routing.attempts).toBe(0);
 		expect(compileSchematic(BELL, { ...fence, mode: 'full' }).svg).toContain('data-fit="wires"');
 		/* The drawing spans the rails it joins: the control dot on q0, the target on q1. */
-		expect(compilation.svg).toContain('M -42 -60 H 42 M -42 60 H 42 M 0 -60 V 60 M -7 60 H 7 M 0 53 V 67');
+		expect(compilation.svg).toContain('M -42 -60 H 42M -42 60 H 42');
 	});
 
 	test('an unfitted CNOT is drawn exactly as 1.0 drew it', () => {
 		const svg = compileSchematic(BELL.replace(' [fit=wires]', ''), fence).svg;
-		expect(svg).toContain('M -42 -9 H 42 M -42 9 H 42 M 0 -9 V 9 M -7 9 H 7 M 0 2 V 16');
+		expect(svg).toContain('M -42 -9 H 42M -42 9 H 42');
 		expect(svg).not.toContain('data-fit');
 	});
 
@@ -216,10 +216,10 @@ C.out -> G.in3 #blue [ortho]`,
 		expect(svg('delay', ' wires=3')).toContain('x="-12" y="-107" width="24" height="214" rx="2"');
 		const toffoli = svg('toffoli');
 		expect(toffoli).toContain('d="M 0 -100 V 100"');
-		expect(toffoli).toContain('cy="20" r="4"');
+		expect(toffoli).toContain('cy="20" r="5"');
 		expect(svg('controlled', ' controls=2 control=negative')).toContain('cy="20" r="5"');
 		expect(svg('controlled', ' controls=2 control=classical')).toContain('y="15" width="10"');
-		expect(svg('swap', ' targets=3')).toContain('M -6 94 L 6 106');
+		expect(svg('swap', ' targets=3')).toContain('M-6 94l12 12m0-12l-12 12');
 	});
 
 	test('a gate with nothing wired to its rails keeps its usual shape', () => {

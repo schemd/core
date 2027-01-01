@@ -600,7 +600,7 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 					const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
 					const attrs = parseAttributes(tail.options, lineNum);
 					only(attrs, quantity === 'voltage' ? 'side style' : 'side pos', lineNum);
-					const side = enumOption(attrs.get('side'), ANNOTATION_SIDES, lineNum, 'side');
+					const side = enumOption(attrs, ANNOTATION_SIDES, lineNum, 'side');
 					annotations.push({
 						label,
 						from: terminal(prefix + syntax.fromId.text, syntax.fromPort.text, lineNum, expanded),
@@ -608,8 +608,8 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 						color,
 						side,
 						...(quantity === 'voltage'
-							? { quantity, style: enumOption(attrs.get('style'), ANNOTATION_STYLES, lineNum, 'style') }
-							: { quantity, pos: enumOption(attrs.get('pos'), ANNOTATION_POSITIONS, lineNum, 'pos', ANNOTATION_DEFAULTS.pos) }),
+							? { quantity, style: enumOption(attrs, ANNOTATION_STYLES, lineNum, 'style') }
+							: { quantity, pos: enumOption(attrs, ANNOTATION_POSITIONS, lineNum, 'pos', ANNOTATION_DEFAULTS.pos) }),
 						line: lineNum
 					});
 					annoMeta.push({ line: srcLine(line, textLine, lineNum, rawLine), syn: syntax });
@@ -653,10 +653,10 @@ function analyze(source: string, fence: SchematicFence, reporter: Reporter): Sch
 				const color = parseColor(tail.color === '' ? 'slate' : tail.color, lineNum);
 				const attrs = parseAttributes(tail.options, lineNum);
 				const pop = <const T extends readonly string[]>(k: string, vals: T): T[number] | undefined => {
-					const v = attrs.get(k);
-					if (v === undefined) return undefined;
+					if (!attrs.has(k)) return undefined;
+					const value = enumOption(attrs, vals, lineNum, k);
 					attrs.delete(k);
-					return enumOption(v, vals, lineNum, k);
+					return value;
 				};
 				const labels = !uml ? pop('labels', SCHEMATIC_LABEL_MODES) : undefined;
 				const labelPos = !uml ? pop('label-pos', SCHEMATIC_LABEL_POSITIONS) : undefined;

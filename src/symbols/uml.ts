@@ -10,7 +10,7 @@ import {
 	type UmlSizedComponent,
 	type UmlStateComponent
 } from '../types.js';
-import { byName, C, enumOption, mapKinds, only, P, R, T, u, type CommonFields, type KindDef, type LocalPort } from './common.js';
+import { byName, C, enumOption, local, mapKinds, only, P, R, T, u, type CommonFields, type KindDef, type LocalPort } from './common.js';
 
 const ROW = 16;
 
@@ -56,14 +56,14 @@ function half(c: UmlComponent): readonly [number, number] {
 function sides(c: UmlComponent): LocalPort[] {
 	const [w, h] = half(c);
 	return [
-		{ id: 'left', x: -w, y: 0, nx: -1, ny: 0 },
-		{ id: 'right', x: w, y: 0, nx: 1, ny: 0 },
-		{ id: 'top', x: 0, y: -h, nx: 0, ny: -1 },
-		{ id: 'bottom', x: 0, y: h, nx: 0, ny: 1 }
+		local('left', -w, 0, -1, 0),
+		local('right', w, 0, 1, 0),
+		local('top', 0, -h, 0, -1),
+		local('bottom', 0, h, 0, 1)
 	];
 }
 
-const labelText = (c: UmlComponent, y = '4', sz = 12, post = '') => T('schematic-uml-text', 0, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
+const labelText = (c: UmlComponent, y = '4', sz = 12, post = '', x = 0) => T('schematic-uml-text', x, y, sz, renderMathLabelTspans(c.label), ' text-anchor="middle"', post);
 const rowLines = (list: readonly string[], x: number, y0: number) =>
 	list.map((v, i) => T('schematic-uml-text schematic-uml-row', u(x), u(y0 + i * ROW), 12, renderMathLabelTspans(v))).join('');
 
@@ -104,20 +104,29 @@ function boxedShape(c: UmlClassComponent | UmlStateComponent | UmlSizedComponent
 		case 'usecase': return `<ellipse ${p} cx="0" cy="0" rx="${ur}" ry="${ub}" />${labelText(c, '4', 13)}`;
 		case 'lifeline': return R(p, ul, ut, u(c.bodyWidth), 32, 2) + labelText(c, u(t + 21)) + `<path ${p} stroke-dasharray="6 5" d="M 0 ${u(t + 32)} V ${ub}" />`;
 		case 'note': return P(p, `M ${ul} ${ut} H ${u(r - 14)} L ${ur} ${u(t + 14)} V ${ub} H ${ul} Z M ${u(r - 14)} ${ut} V ${u(t + 14)} H ${ur}`) + labelText(c);
-		case 'package': return P(p, `M ${ul} ${u(t + 12)} V ${ub} H ${ur} V ${ut} H ${u(l + Math.min(54, r))} L ${u(l + Math.min(64, r + 10))} ${u(t + 12)} Z`) + labelText(c, '4', 13);
+		case 'package':
+			// The top pin sits at the right corner of the tab.
+			return P(p, `M${ul} ${ut}H0v12H${ur}V${ub}H${ul}ZM${ul} ${u(t + 12)}H0`) + labelText(c, '10', 13);
+		case 'node':
+		case 'device':
+		case 'execution': {
+			// Inset the front face so the back corner stays within the v1 box.
+			const x = u(r - 12), y = u(t + 10);
+			return P(p, `M${ul} ${y}l12-10H${ur}V${u(b - 10)}l-12 10H${ul}Z M${ul} ${y}H${x}V${ub}M${x} ${y}l12-10`) + labelText(c, '9', 12, '', -6);
+		}
 		case 'activation': return box();
 		case 'fragment':
 		case 'interaction':
 			return box() + P(p, `M ${ul} ${u(t + 20)} H ${u(l + 58)} L ${u(l + 68)} ${u(t + 10)} V ${ut}`) + T('schematic-uml-text', u(l + 6), u(t + 14), 11, c.kind === 'interaction' ? 'ref' : 'alt') + labelText(c);
-		default: {
-			const icon =
-				c.kind === 'component' ? P(p, `M ${u(r - 22)} ${u(t + 10)} h 14 v 10 h -14 z M ${u(r - 22)} ${u(t + 25)} h 14 v 10 h -14 z`)
-				: c.kind === 'artifact' ? P(p, `M ${u(r - 16)} ${ut} v 16 h 16`)
-				: c.kind === 'node' || c.kind === 'device' || c.kind === 'execution' ? P(p, `M ${ul} ${u(t + 10)} l 12 -10 h ${u(c.bodyWidth)} l -12 10 M ${ur} ${ut} v ${u(c.bodyHeight - 10)} l -12 10`)
-				: c.kind === 'partition' ? P(p, `M ${u(l + 28)} ${ut} V ${ub}`)
-				: '';
-			return box(c.kind === 'region' ? ' stroke-dasharray="6 4"' : '', c.kind === 'action' ? 10 : 1) + icon + labelText(c);
-		}
+		case 'component':
+		case 'artifact':
+			// Keep the title clear of the icon even in a minimum-size box.
+			return box('', 1) + P(p, `M${u(r - 20)} ${u(t + 4)}` + (c.kind === 'component'
+				? 'h14v16h-14v-3h3v-4h-6v4h3m0-4v-2h3v-4h-6v4h3m0-4v-3'
+				: 'h9l5 5v11h-14zm9 0v5h5')) + labelText(c, '9');
+		default:
+			return box(c.kind === 'region' ? ' stroke-dasharray="6 4"' : '', c.kind === 'action' ? 10 : 1) +
+				(c.kind === 'partition' ? P(p, `M${u(l + 10)} ${ut}V${ub}`) : '') + labelText(c);
 	}
 }
 
@@ -179,7 +188,7 @@ const uml: KindDef<UmlComponent> = {
 		}
 		if (kind === 'history') {
 			only(options, 'type', line);
-			return { ...common, variant: enumOption(options.get('type'), ['shallow', 'deep'] as const, line) } as UmlPseudostateComponent;
+			return { ...common, variant: enumOption(options, ['shallow', 'deep'] as const, line) } as UmlPseudostateComponent;
 		}
 		if (SIZED_KINDS.has(kind)) {
 			only(options, 'width height', line);
@@ -202,7 +211,7 @@ const uml: KindDef<UmlComponent> = {
 		const off = Number(m[2]);
 		if (off > c.bodyHeight) return undefined;
 		const [w, h] = half(c);
-		return { id: name, x: m[1] === 'left' ? -w : w, y: -h + off * 1000, nx: m[1] === 'left' ? -1 : 1, ny: 0 };
+		return local(name, m[1] === 'left' ? -w : w, -h + off * 1000, m[1] === 'left' ? -1 : 1, 0);
 	},
 	draw(c, p, np) {
 		return 'bodyWidth' in c ? boxedShape(c, p) : smallShape(c, p, np);

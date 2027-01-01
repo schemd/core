@@ -31,6 +31,7 @@ import {
 	TRANSFORMER_CORES,
 	TRANSFORMER_DOTS,
 	SchematicSyntaxError,
+	TRANSISTOR_ENCLOSURES,
 	TRANSISTOR_TYPES,
 	UML_COMPONENT_KINDS,
 	type ComponentKind
@@ -128,6 +129,7 @@ const standardOpt: SchematicEnumOption = choice('standard', SCHEMATIC_STANDARDS,
 const inductorStandardOpt: SchematicEnumOption = { ...standardOpt, valuesByType: { coupled: ['ieee'], transformer: ['ieee'] } };
 define('resistor', 'electrical', [variant(PASSIVE_TYPES.slice(0, 6)), standardOpt, orientation]);
 define('inductor', 'electrical', [variant([PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]), inductorStandardOpt, orientation]);
+define('transistor', 'electrical', [variant(TRANSISTOR_TYPES), choice('enclosure', TRANSISTOR_ENCLOSURES, 'circle'), orientation]);
 define('transformer', 'electrical', [
 	choice('core', TRANSFORMER_CORES, 'iron'),
 	choice('dots', TRANSFORMER_DOTS, 'none'),
@@ -136,7 +138,6 @@ define('transformer', 'electrical', [
 for (const [kind, values] of [
 	['capacitor', [PASSIVE_TYPES[0], PASSIVE_TYPES[1], PASSIVE_TYPES[6]]],
 	['diode', DIODE_TYPES],
-	['transistor', TRANSISTOR_TYPES],
 	['source', SOURCE_TYPES],
 	['power', POWER_TYPES],
 	['switch', SWITCH_TYPES],

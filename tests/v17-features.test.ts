@@ -427,9 +427,9 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 			'meter:M1 at (100, 120) #blue [type=ammeter]\nmeter:M2 at (300, 120) #amber [type=voltmeter]\nmux:X1 at (500, 120) #cyan',
 			{ title: 'T', standalone: true, palette: 'dark' }
 		);
-		expect(markings.svg).toContain('schematic-gate-symbol" color="#7aa8ff" fill="currentColor" stroke="none"');
-		expect(markings.svg).toContain('schematic-gate-symbol" color="#f2b558" fill="currentColor" stroke="none"');
-		expect(markings.svg).toContain('schematic-gate-symbol" color="#57d7c4" fill="currentColor" stroke="none"');
+		expect(markings.svg).toMatch(/<g class="[^"]*" color="#7aa8ff"><text class="schematic-gate-symbol" fill="currentColor" stroke="none"/);
+		expect(markings.svg).toMatch(/<g class="[^"]*" color="#f2b558"><text class="schematic-gate-symbol" fill="currentColor" stroke="none"/);
+		expect(markings.svg).toMatch(/<g class="[^"]*" color="#57d7c4"><text class="schematic-gate-symbol" fill="currentColor" stroke="none"/);
 
 		// Delimiter-bearing titles/descriptions and omitted fields must never collide on default IDs.
 		const descId = (svg: string) => svg.match(/<desc id="([^"]+)"/)?.[1];
@@ -464,7 +464,7 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 					labels: 'none',
 					standard
 				}).svg
-			).toContain('M 0 28');
+			).toContain(standard === 'iec' ? 'M 0 28 V 10' : 'M 10 28 V 12');
 			// Rotated orientations (down/up) swap extents to [28, 42]: fails at x=80 in 100x200, fits at x=72.
 			for (const orientation of ['down', 'up'] as const) {
 				expect(() =>
@@ -482,7 +482,7 @@ describe('1.7.0 standalone SVG, custom description, and CSP-safe palettes', () =
 							labels: 'none',
 							standard
 						}).svg
-					).toContain('M 0 28');
+					).toContain(standard === 'iec' ? 'M 0 28 V 10' : 'M 10 28 V 12');
 				}
 			}
 

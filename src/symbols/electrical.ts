@@ -1,5 +1,5 @@
 import { fail } from '../limits.js';
-import { toMilli } from '../geom.js';
+import { rotate } from '../geom.js';
 import { escapeXml } from '../xml.js';
 import { renderMathLabelTspans } from '../math-label.js';
 import {
@@ -19,6 +19,7 @@ import {
 	SWITCH_TYPES,
 	TRANSFORMER_CORES,
 	TRANSFORMER_DOTS,
+	TRANSISTOR_ENCLOSURES,
 	TRANSISTOR_TYPES,
 	type DiodeComponent,
 	type ElectricalComponent,
@@ -34,7 +35,7 @@ import {
 	byName,
 	C,
 	colorAttributes,
-	distributed,
+	blockExtents, blockPin, blockPorts, NORMALS, SIDES, type Side,
 	enumOption,
 	fit,
 	fitText,
@@ -47,7 +48,8 @@ import {
 	port,
 	R,
 	T,
-	width,
+	turnOf,
+	count,
 	type KindDef,
 	type LocalPort
 } from './common.js';
@@ -64,14 +66,15 @@ const PASSIVE_ALLOWED: Readonly<Record<PassiveComponent['kind'], readonly string
 	capacitor: [PASSIVE_TYPES[0], PASSIVE_TYPES[1], PASSIVE_TYPES[6]],
 	inductor: [PASSIVE_TYPES[0], PASSIVE_TYPES[7], PASSIVE_TYPES[8]]
 };
-const DIAG_ARROW = 'M -18 20 L 18 -20 M 11 -20 H 18 V -13';
-const PASSIVE_RES_EXTRA: Readonly<Record<string, string>> = {
-	variable: DIAG_ARROW,
-	rheostat: DIAG_ARROW,
-	potentiometer: `${DIAG_ARROW} M 0 28 V 12`,
-	thermistor: 'M -18 19 L 18 -19 M 10 -19 H 18 V -11',
-	ldr: 'M 15 -27 L 4 -16 M 4 -16 H 9 V -21 M 27 -20 L 16 -9 M 16 -9 H 21 V -14'
-};
+// Integer triangles are precomputed on their shafts. nodePaint supplies the
+// fill. In embedded CSS .schematic-token also sets stroke, even on a filled
+// path, so suppress just that stroke without changing dots or other symbols.
+const heads = (np: string, d: string) => P(np + ' stroke-opacity="0"', d);
+const variable = (p: string, np: string) => P(p, 'M-20 20L20-20') + heads(np, 'M20-20l-3 7-4-4Z');
+
+// Two parallel rays. Only the LED emits light.
+const rays = (p: string, np: string, out: boolean) => P(p, 'M-4-16L7-27M16-16L27-27') +
+	heads(np, out ? 'M7-27l-3 7-4-4ZM27-27l-3 7-4-4Z' : 'M-4-16l3-7 4 4ZM16-16l3-7 4 4Z');
 
 const EXTRA_EY: Readonly<Record<string, number>> = {
 	thermistor: 19,
@@ -91,17 +94,15 @@ const passive: KindDef<PassiveComponent> = {
 	parse(common, options, line) {
 		const k = common.kind as PassiveComponent['kind'];
 		only(options, k === 'capacitor' ? 'type' : 'type standard', line);
-		const passiveType = enumOption(options.get('type'), PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
-		const rawStd = options.get('standard');
-		const standard = rawStd === undefined ? undefined : enumOption(rawStd, SCHEMATIC_STANDARDS, line, 'standard');
+		const passiveType = enumOption(options, PASSIVE_ALLOWED[k], line) as PassiveComponent['passiveType'];
+		const standard = options.has('standard') ? enumOption(options, SCHEMATIC_STANDARDS, line, 'standard') : undefined;
 		if (k === 'inductor' && passiveType !== 'fixed' && standard === 'iec') {
 			fail(`Option standard=iec is not supported for inductor type ${passiveType}; allowed values: ieee.`, line);
 		}
-		return {
-			...common,
-			...(passiveType === 'fixed' ? {} : { passiveType: passiveType! }),
-			...(standard === undefined ? {} : { standard })
-		} as PassiveComponent;
+		const c = common as PassiveComponent;
+		if (passiveType !== 'fixed') c.passiveType = passiveType!;
+		if (standard) c.standard = standard;
+		return c;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.passiveType ?? ''] ?? 18) * 1000],
 	...twoTerminal([IN, OUT], { in: 0, left: 0, l: 0, out: 1, right: 1, r: 1 }),
@@ -112,47 +113,52 @@ const passive: KindDef<PassiveComponent> = {
 			const base = iec
 				? P(p, 'M -42 0 H -26 M 26 0 H 42') + R(p, -26, -10, 52, 20)
 				: P(p, 'M -42 0 H -26 L -20 -12 L -10 12 L 0 -12 L 10 12 L 20 -12 L 26 0 H 42');
-			const ex = PASSIVE_RES_EXTRA[v];
-			return ex === undefined ? base : base + P(p, iec && v === 'potentiometer' ? `${DIAG_ARROW} M 0 28 V 10` : ex);
+			switch (v) {
+				case 'fixed': return base;
+				case 'thermistor': return base + P(p, 'M-26 19H-16L16-19');
+				case 'ldr': return base + rays(p, np, false);
+				case 'potentiometer':
+					// The wiper touches the lower edge of the box or a valley of the zigzag.
+					return base + P(p, iec ? 'M 0 28 V 10' : 'M 10 28 V 12') + heads(np, (iec ? 'M0 10' : 'M10 12') + 'l5 10h-10Z');
+				default: return base + variable(p, np);
+			}
 		}
 		if (c.kind === 'capacitor') {
-			return (
-				P(p, `M -42 0 H -7 M -7 -18 V 18 ${v === 'polarized' ? 'M 7 -18 Q 13 0 7 18' : 'M 7 -18 V 18'} M 7 0 H 42`) +
-				(v === 'variable' ? P(p, DIAG_ARROW) : v === 'polarized' ? P(p, 'M -17 -12 H -9 M -13 -16 V -8') : '')
-			);
+			const plates = v === 'polarized' ? 'Q1 0 7 18M-21-12H-13M-17-16V-8M4' : 'V18M7';
+			return P(p, 'M-42 0H-7M-7-18V18M7-18' + plates + ' 0H42') + (v === 'variable' ? variable(p, np) : '');
 		}
 		if (c.standard === 'iec') {
 			return P(p, 'M -42 0 H -26 M 26 0 H 42') + R(np, -26, -8, 52, 16);
 		}
-		const base = P(p, 'M -42 0 H -28 C -28 -16 -14 -16 -14 0 C -14 -16 0 -16 0 0 C 0 -16 14 -16 14 0 C 14 -16 28 -16 28 0 H 42');
+		const base = P(p, 'M-42 0H-28c0-16 14-16 14 0 0-16 14-16 14 0 0-16 14-16 14 0 0-16 14-16 14 0H42');
 		return v === 'fixed'
 			? base
-			: base + P(p, `M -28 12 C -28 28 -14 28 -14 12 C -14 28 0 28 0 12 C 0 28 14 28 14 12 C 14 28 28 28 28 12${v === 'transformer' ? ' M -33 5 H 33 M -33 8 H 33' : ''}`);
+			: base + P(p, 'M-28 12c0 16 14 16 14 0 0 16 14 16 14 0 0 16 14 16 14 0 0 16 14 16 14 0' + (v === 'transformer' ? 'M-33 5H33M-33 8H33' : ''));
 	},
 	symbol: (c) => `${c.passiveType === undefined ? c.kind : `${c.kind}-${c.passiveType}`}${c.standard === 'iec' ? '-iec' : ''}`
 };
 
-const DIODE_EXTRA: Readonly<Record<string, string>> = {
-	schottky: 'M 10 -16 H 16 V -10 M 10 16 H 4 V 10',
-	zener: 'M 4 -20 L 10 -16 M 10 16 L 16 20',
-	led: 'M -1 -18 L 11 -30 M 6 -30 H 11 V -25 M 8 -14 L 20 -26 M 15 -26 H 20 V -21',
-	photodiode: 'M 18 -30 L 6 -18 M 6 -18 H 11 V -23 M 27 -22 L 15 -10 M 15 -10 H 20 V -15',
-	varactor: 'M 16 -16 V 16',
-	scr: 'M 10 10 L 24 22 H 34'
+// Each suffix finishes the horizontal lead from the cathode pin, then draws
+// the extra marks. The varactor lead stops at its outer plate, clear of the gap.
+const DIODE_END: Readonly<Record<string, string>> = {
+	schottky: '10M10-16H16V-10M10 16H4V10',
+	zener: '10M4-20L10-16M10 16L16 20',
+	varactor: '16M16-16V16',
+	scr: '10M10 10L22 22H34'
 };
 
 const diode: KindDef<DiodeComponent> = {
 	parse(common, options, line) {
 		only(options, 'type', line);
-		return { ...common, diodeType: enumOption(options.get('type'), DIODE_TYPES, line) } as DiodeComponent;
+		return { ...common, diodeType: enumOption(options, DIODE_TYPES, line) } as DiodeComponent;
 	},
 	extents: (c) => [42_000, (EXTRA_EY[c.diodeType] ?? 20) * 1000],
 	...twoTerminal([port('anode', -42, 0, -1, 0), port('cathode', 42, 0, 1, 0)], { anode: 0, a: 0, cathode: 1, k: 1, c: 1 }),
-	draw(c, p) {
-		if (c.diodeType === 'triac') return P(p, 'M -42 0 H -15 L 9 -15 V 15 L -15 0 M 42 0 H 15 L -9 15 V -15 L 15 0 M 5 12 L 23 25 H 34');
-		const base = P(p, 'M -42 0 H -14 M -14 -16 L 10 0 L -14 16 Z M 10 -16 V 16 M 10 0 H 42');
-		const ex = DIODE_EXTRA[c.diodeType];
-		return ex === undefined ? base : base + P(p, ex);
+	draw(c, p, np) {
+		if (c.diodeType === 'triac') return P(p, 'M-42 0H-14V-18L14-9-14 0V18M42 0H14V18L-14 9 14 0V-18M14 12L27 25H34');
+		const type = c.diodeType;
+		return P(p, 'M-42 0H-14V-16L10 0-14 16V0M10-16V16M42 0H' + (DIODE_END[type] ?? 10)) +
+			(type === 'led' || type === 'photodiode' ? rays(p, np, type === 'led') : '');
 	},
 	symbol: (c) => `diode-${c.diodeType}`
 };
@@ -168,32 +174,40 @@ const TRANSISTOR_NAMES: Readonly<Record<string, 0 | 1 | 2>> = {
 
 const transistor: KindDef<TransistorComponent> = {
 	parse(common, options, line) {
-		only(options, 'type', line);
-		return { ...common, transistorType: enumOption(options.get('type'), TRANSISTOR_TYPES, line) } as TransistorComponent;
+		only(options, 'type enclosure', line);
+		const c = common as TransistorComponent;
+		c.transistorType = enumOption(options, TRANSISTOR_TYPES, line);
+		if (enumOption(options, TRANSISTOR_ENCLOSURES, line, 'enclosure') === 'none') c.enclosure = 'none';
+		return c;
 	},
 	extents: () => [42_000, 38_000],
 	ports: (c) => (c.transistorType === 'npn' || c.transistorType === 'pnp' ? BJT_PORTS : FET_PORTS),
 	resolve: (c, name) => transistor.ports(c)[TRANSISTOR_NAMES[name]!],
-	draw(c, p) {
-		const t = c.transistorType;
-		const ring = C(p, 0, 0, 30);
-		if (t === 'npn' || t === 'pnp') {
-			return ring + P(p, `M -42 0 H -9 M -9 -18 V 18 M -9 -10 L 20 -22 H 42 M -9 10 L 20 22 H 42 ${t === 'npn' ? 'M 12 17 L 24 25 L 20 12' : 'M 0 7 L 12 17 L 0 20'}`);
+	draw(c, p, np) {
+		const t = c.transistorType, reverse = t[0] === 'p';
+		const ring = c.enclosure === 'none' ? '' : C(p, 0, 0, 30);
+		const jfet = t.endsWith('jfet');
+		if (jfet || t.endsWith('mos')) {
+			// A JFET has a gate arrow. A MOSFET has an insulated gate and a
+			// segmented enhancement channel with the body tied to source.
+			return ring + P(p, 'M-4-13H12V-22H42M-4 13H12V22H42' + (jfet
+				? 'M-42 0H-4M-4-18V18'
+				: 'M-42 0H-12M-12-18V18M-4-18V-8M-4-4V4M-4 8V18M-4 0H12V13')) +
+				heads(np, jfet ? reverse ? 'M-16 0l10-5v10Z' : 'M-4 0l-10-5v10Z'
+					: reverse ? 'M10 0l-10-5v10Z' : 'M-2 0l10-5v10Z');
 		}
-		const pCh = t[0] === 'p';
-		if (t.endsWith('jfet')) {
-			return ring + P(p, `M -42 0 H 4 M 4 -18 V 18 M 4 -12 L 20 -22 H 42 M 4 12 L 20 22 H 42 ${pCh ? 'M -5 -5 L 5 0 L -5 5' : 'M 5 -5 L -5 0 L 5 5'}`);
-		}
-		const ctrl = pCh ? P(p, 'M -42 0 H -16') + C(p, -11, 0, 5) : P(p, 'M -42 0 H -10');
-		return ring + ctrl + P(p, `M -10 -19 V 19 M 4 -17 V 17 M 4 -11 L 20 -22 H 42 M 4 11 L 20 22 H 42 ${pCh ? 'M 16 -3 L 5 3 L 16 9' : 'M 5 -3 L 16 3 L 5 9'}${t.endsWith('igbt') ? ' M 9 -11 V 11' : ''}`);
+		// BJTs and IGBTs share 45-degree legs. Only the IGBT gate is insulated.
+		return ring + P(p, 'M-8-18V18M-8-6L8-22H42M-8 6L8 22H42M-42 0' +
+			(t.endsWith('igbt') ? 'H-16M-16-18V18' : 'H-8')) +
+			heads(np, reverse ? 'M-4 10l10 4-6 6Z' : 'M4 18l-10-4 6-6Z');
 	},
-	symbol: (c) => `transistor-${c.transistorType}`
+	symbol: (c) => `transistor-${c.transistorType}${c.enclosure === 'none' ? '-none' : ''}`
 };
 
 const boundary: KindDef<PortComponent> = {
 	parse(common, options, line) {
 		only(options, 'width', line);
-		const bits = width(options.get('width'), 1, line);
+		const bits = count(options, 'width', 1, line);
 		return { ...common, ...(bits === 1 ? {} : { width: bits }) } as PortComponent;
 	},
 	extents: () => [42_000, 18_000],
@@ -212,7 +226,7 @@ const GROUND_PATHS: Readonly<Record<GroundComponent['groundStyle'], string>> = {
 const ground: KindDef<GroundComponent> = {
 	parse(common, options, line) {
 		only(options, 'style', line);
-		return { ...common, groundStyle: enumOption(options.get('style'), GROUND_STYLES, line, 'style', 'signal') } as GroundComponent;
+		return { ...common, groundStyle: enumOption(options, GROUND_STYLES, line, 'style', 'signal') } as GroundComponent;
 	},
 	extents: () => [22_000, 42_000],
 	ports: () => GROUND_PORTS,
@@ -224,7 +238,6 @@ const ground: KindDef<GroundComponent> = {
 const NODE = port('node', 0, 0, -1, 0);
 const NODE_PORTS = [NODE] as const;
 const IO_PORTS = [IN, OUT] as const;
-const isDep = (v: string) => v.endsWith('s');
 const ELEC_TYPES: Readonly<Record<string, readonly string[]>> = {
 	source: SOURCE_TYPES,
 	power: POWER_TYPES,
@@ -243,9 +256,20 @@ const ELEC_EXTENTS: Readonly<Record<string, readonly [number, number]>> = {
 	source: [42_000, 34_000],
 	amplifier: [48_000, 36_000]
 };
-const VOLTAGE_SIGNS = new Set(['voltage-dc', 'vcvs', 'ccvs']);
-const PLUS_AT: Readonly<Record<string, readonly [number, number]>> = { right: [11, 0], down: [0, 11], left: [-11, 0], up: [0, -11] };
-const LOAD_PATHS: Readonly<Record<string, string>> = {
+const VOLTAGE_SIGNS = ['voltage-dc', 'vcvs', 'ccvs'];
+const SWITCH_PATHS: Readonly<Record<string, string>> = {
+	spst: 'M-42 0H-24L20-12M24 0H42',
+	'spst-closed': 'M-42 0H-24L24-4M24-8V4M24 0H42',
+	// The blade rests on normally-closed (+12). The upper contact stays open.
+	spdt: 'M-42 0H-24L26 12H42M26-12H42',
+	pushbutton: 'M-42 0H-20M20 0H42M-20-9H20M0-9V-19M-9-19H9',
+	'pushbutton-nc': 'M-42 0H-20V6H20V0H42M0 6V-14M-9-14H9',
+	relay: 'M-42 0H-24L20-12M24 0H42M-12 34C-12 18 12 18 12 34M0 22V18M0 14V10M0 6V2M0-2V-7'
+};
+const GLYPHS: Readonly<Record<string, string>> = {
+	'voltage-ac': 'M-13 0C-8-12-4-12 0 0S8 12 13 0',
+	'voltage-pulse': 'M-14 8H-7V-8H7V8H14',
+	'current-ac': 'M-9-11q5-8 9 0t9 0',
 	lamp: 'M -15 -15 L 15 15 M 15 -15 L -15 15',
 	speaker: 'M -12 -9 H -3 L 8 -19 V 19 L -3 9 H -12 Z M 13 -10 Q 22 0 13 10',
 	buzzer: 'M -12 -9 H -3 L 8 -18 V 18 L -3 9 H -12 Z M 13 -8 L 20 -14 M 15 0 H 24 M 13 8 L 20 14'
@@ -265,7 +289,7 @@ function electricalPorts(c: ElectricalComponent): readonly LocalPort[] {
 		case 'junction':
 		case 'testpoint': return NODE_PORTS;
 		case 'connector': return CONN_PORTS;
-		case 'source': return isDep(v) ? DEP_SRC_PORTS : SRC_PORTS;
+		case 'source': return v.endsWith('s') ? DEP_SRC_PORTS : SRC_PORTS;
 		case 'power': return POWER_PORTS;
 		case 'switch': return v === 'spdt' ? SPDT_PORTS : v === 'relay' ? RELAY_PORTS : IO_PORTS;
 		case 'amplifier': return AMP_PORTS;
@@ -275,23 +299,19 @@ function electricalPorts(c: ElectricalComponent): readonly LocalPort[] {
 
 const electrical: KindDef<ElectricalComponent> = {
 	parse(common, options, line) {
-		const k = common.kind as ElectricalComponent['kind'];
-		if (k === 'junction' || k === 'testpoint' || k === 'connector') {
-			only(options, '', line);
-			return common as ElectricalComponent;
-		}
-		only(options, 'type', line);
-		return { ...common, variant: enumOption(options.get('type'), ELEC_TYPES[k]!, line) as ElectricalComponent['variant'] } as ElectricalComponent;
+		const types = ELEC_TYPES[common.kind];
+		only(options, types ? 'type' : '', line);
+		return (types ? { ...common, variant: enumOption(options, types, line) } : common) as ElectricalComponent;
 	},
 	extents: (c) => (c.kind === 'switch' ? [42_000, c.variant === 'relay' ? 34_000 : 20_000] : ELEC_EXTENTS[c.kind] ?? [42_000, 24_000]),
 	ports: electricalPorts,
 	resolve(c, name) {
 		const pts = electricalPorts(c);
 		const exact = byName(pts, name);
-		if (exact !== undefined) return exact;
+		if (exact) return exact;
 		if (name === 'in') return pts[0];
 		if (name === 'out') {
-			return c.kind === 'junction' || c.kind === 'testpoint' ? { ...NODE, nx: 1 } : c.kind === 'source' ? pts[1] : c.kind === 'switch' ? OUT : undefined;
+			return pts === NODE_PORTS ? { ...NODE, nx: 1 } : c.kind === 'source' ? pts[1] : c.kind === 'switch' ? OUT : undefined;
 		}
 		return undefined;
 	},
@@ -301,63 +321,36 @@ const electrical: KindDef<ElectricalComponent> = {
 			case 'junction': return C(np, 0, 0, 4);
 			case 'testpoint': return C(p, 0, 0, 9) + C(np, 0, 0, 2);
 			case 'connector': return P(p, 'M -32 0 H -9 M 9 0 H 32') + C(p, 0, 0, 9);
-			case 'source': {
-				if (v === 'battery') return P(p, 'M -42 0 H -8 M -8 -10 V 10 M 8 -16 V 16 M 8 0 H 42');
-				const dep = isDep(v);
-				const glyph = v.endsWith('ac')
-					? P(p, 'M -13 0 C -8 -12 -4 -12 0 0 C 4 12 8 12 13 0')
-					: v === 'voltage-pulse'
-						? P(p, 'M -14 8 H -7 V -8 H 7 V 8 H 14')
-						: v.startsWith('current') || v.endsWith('cs')
-							? P(p, 'M 12 0 H -12 M -5 -6 L -12 0 -5 6')
-							: '';
-				return P(p, 'M -42 0 H -24 M 24 0 H 42') + (dep ? P(p, 'M -24 0 L 0 -24 24 0 0 24 Z') + P(p, 'M 0 -34 V -24 M 0 24 V 34') : C(p, 0, 0, 24)) + glyph;
-			}
 			case 'power': return P(p, 'M -32 0 H 0 M 0 -13 V 13 M 0 -13 L 15 0 0 13');
-			case 'switch':
-				if (v === 'spst-closed') return P(p, 'M -42 0 H -24 L 24 -4 M 24 -8 V 4 M 24 0 H 42');
-				if (v === 'pushbutton') return P(p, 'M -42 0 H -20 M 20 0 H 42 M -20 -9 H 20 M 0 -9 V -19 M -9 -19 H 9');
-				if (v === 'pushbutton-nc') return P(p, 'M -42 0 H -20 V 6 M 20 0 V 6 M 20 0 H 42 M -20 6 H 20 M 0 6 V -14 M -9 -14 H 9');
-				return P(p, 'M -42 0 H -24 M -24 0 L 22 -12 M 26 -12 H 42') + (v === 'spdt' ? P(p, 'M 26 12 H 42') : v === 'relay' ? P(p, 'M -12 34 C -12 18 12 18 12 34 M 0 19 V 8') : '');
+			case 'switch': return P(p, SWITCH_PATHS[v]!);
 			case 'protection':
 				return v === 'breaker' ? P(p, 'M -42 0 H -18 M -18 0 L 18 -12 M 18 0 H 42') : P(p, 'M -42 0 H -24 M 24 0 H 42') + R(p, -24, -9, 48, 18, 4);
 			case 'amplifier': return P(p, 'M -48 -13 H -30 M -48 13 H -30 M -30 -30 L 30 0 -30 30 Z M 30 0 H 48 M 0 -36 V -15 M 0 15 V 36 M -25 -17 H -17 M -21 -21 V -13 M -25 13 H -17');
 			case 'resonator': return P(p, 'M -42 0 H -12 M -12 -18 V 18 M 12 -18 V 18 M 12 0 H 42') + R(p, -7, -14, 14, 28);
 			default: {
-				const extra = LOAD_PATHS[v];
-				return P(p, 'M -42 0 H -24 M 24 0 H 42') + C(p, 0, 0, 24) + (extra === undefined ? '' : P(p, extra));
+				if (v === 'battery') return P(p, 'M -42 0 H -8 M -8 -10 V 10 M 8 -16 V 16 M 8 0 H 42');
+				const current = v.startsWith('current') || v.endsWith('cs');
+				const dep = v.endsWith('s');
+				return P(p, 'M-42 0H-24M24 0H42' + (dep ? 'M-24 0L0-24 24 0 0 24ZM0-34V-24M0 24V34' : '') +
+					(GLYPHS[v] ?? '') + (current ? 'M12 0H-12' : '')) + (dep ? '' : C(p, 0, 0, 24)) +
+					(current ? heads(np, 'M-12 0l10-5v10Z') : '');
 			}
 		}
 	},
 	inner(c, palette) {
 		if (c.kind === 'source') {
-			if (!VOLTAGE_SIGNS.has(c.variant!)) return '';
-			const [x, y] = PLUS_AT[c.orientation ?? 'right']!;
+			if (!VOLTAGE_SIGNS.includes(c.variant!)) return '';
+			const { x, y } = rotate({ x: 11, y: 0 }, turnOf(c));
 			return P(colorAttributes(c.color, '', palette), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
 		}
-		const ch = c.variant === 'voltmeter' ? 'V' : c.variant === 'ammeter' ? 'A' : c.variant === 'motor' ? 'M' : '';
-		return ch === '' ? '' : gateLabel(c.color, ch, 14, 5, palette);
+		const label = c.variant === 'voltmeter' ? 'V' : c.variant === 'ammeter' ? 'A' : c.variant === 'motor' ? 'M' : '';
+		return label ? gateLabel(c.color, label, 14, 5, palette) : '';
 	},
 	symbol: (c) => `${c.kind}-${c.variant ?? ''}`
 };
 
-const SIDES = ['left', 'right', 'top', 'bottom'] as const;
-type Side = (typeof SIDES)[number];
-const NORMALS: Readonly<Record<Side, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
-
-export function icPin(c: IcComponent, side: Side, index: number): LocalPort {
-	const pins = c.pins[side];
-	const w = c.bodyWidth * 1000;
-	const h = c.bodyHeight * 1000;
-	const [nx, ny] = NORMALS[side];
-	const lr = nx !== 0;
-	const fitted = lr ? c.rows?.[side as 'left' | 'right'][index] : undefined;
-	return lr
-		? { id: pins[index]!, x: nx * (w / 2 + 16_000), y: fitted === undefined ? distributed(index, pins.length, h) : toMilli(fitted), nx, ny }
-		: { id: pins[index]!, x: distributed(index, pins.length, w), y: ny * (h / 2 + 16_000), nx, ny };
-}
-
-const icPorts = (c: IcComponent): LocalPort[] => SIDES.flatMap((side) => c.pins[side].map((_, i) => icPin(c, side, i)));
+export const icPin = (c: IcComponent, side: Side, index: number) => blockPin(c, side, index, c.pins[side]);
+const icPorts = (c: IcComponent) => blockPorts(c, c.pins, SIDES);
 
 const ic: KindDef<IcComponent> = {
 	parse(common, options, line) {
@@ -365,7 +358,7 @@ const ic: KindDef<IcComponent> = {
 		const reg = new Set<string>();
 		const side = (name: Side): readonly string[] => {
 			const src = options.get(name);
-			if (src === undefined || src.trim() === '') return [];
+			if (!src?.trim()) return [];
 			const list = src.split(',').map((p) => p.trim());
 			if (list.length > 64) fail(`${name} supports at most 64 IC pins.`, line);
 			for (const pin of list) {
@@ -386,23 +379,19 @@ const ic: KindDef<IcComponent> = {
 			...fit(options, line)
 		} as IcComponent;
 	},
-	extents: (c) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000],
+	extents: blockExtents,
 	ports: icPorts,
 	resolve(c, name) {
 		const pts = icPorts(c);
-		if (name === 'in' || name === 'out') {
-			const canon = byName(pts, `${name}1`);
-			if (canon !== undefined) return named(canon, name);
-			for (const side of name === 'in' ? (['left', 'top'] as const) : (['right', 'bottom'] as const)) {
-				if (c.pins[side].length > 0) return named(icPin(c, side, 0), name);
-			}
-			return undefined;
-		}
-		return byName(pts, name);
+		if (name !== 'in' && name !== 'out') return byName(pts, name);
+		// The first negative normal is left then top, positive is right then bottom.
+		const sign = name === 'in' ? -1 : 1;
+		const pin = byName(pts, name + '1') ?? pts.find(p => p.nx + p.ny === sign);
+		return pin && named(pin, name);
 	},
 	draw(c, p) {
-		const w = c.bodyWidth * 1000;
-		const h = c.bodyHeight * 1000;
+		const w = c.bodyWidth * 500;
+		const h = c.bodyHeight * 500;
 		let pins = '';
 		for (const side of SIDES) {
 			const list = c.pins[side];
@@ -411,11 +400,11 @@ const ic: KindDef<IcComponent> = {
 			const sign = nx + ny;
 			const neg = sign < 0;
 			const span = lr ? w : h;
-			const stub = n(sign * (span / 2 + 16_000));
-			const body = n((sign * span) / 2);
+			const stub = n(sign * (span + 16_000));
+			const body = n(sign * span);
 			const [hd, tl] = neg ? [stub, body] : [body, stub];
-			const lp = n(sign * (span / 2 - 5_000));
-			const fitted = Math.max(8, (lr ? c.bodyWidth : c.bodyHeight) / 2 - 10);
+			const lp = n(sign * (span - 5_000));
+			const fitted = span / 1000 - 10;
 			for (let i = 0; i < list.length; i += 1) {
 				const pin = list[i]!;
 				const fit = fitText(pin, fitted, 10);
@@ -429,7 +418,7 @@ const ic: KindDef<IcComponent> = {
 				}
 			}
 		}
-		return R(p, n(-w / 2), n(-h / 2), n(w), n(h), 3) + pins;
+		return R(p, n(-w), n(-h), c.bodyWidth, c.bodyHeight, 3) + pins;
 	},
 	inner: (c) => T('schematic-gate-symbol', 0, 4, 12, renderMathLabelTspans(c.label), ' text-anchor="middle"', fitText(c.label, c.bodyWidth - 12, 12))
 };
@@ -446,17 +435,16 @@ const transformer: KindDef<TransformerComponent> = {
 		only(options, 'core dots', line);
 		return {
 			...common,
-			core: enumOption(options.get('core'), TRANSFORMER_CORES, line, 'core'),
-			dots: enumOption(options.get('dots'), TRANSFORMER_DOTS, line, 'dots')
+			core: enumOption(options, TRANSFORMER_CORES, line, 'core'),
+			dots: enumOption(options, TRANSFORMER_DOTS, line, 'dots')
 		} as TransformerComponent;
 	},
 	extents: () => [42_000, 30_000],
 	ports: () => TRANSFORMER_PORTS,
 	resolve: (_, name) => byName(TRANSFORMER_PORTS, name),
 	draw(c, p, np) {
-		const coils =
-			P(p, 'M -42 -18 H -18 C -4 -18 -4 -6 -18 -6 C -4 -6 -4 6 -18 6 C -4 6 -4 18 -18 18 H -42') +
-			P(p, 'M 42 -18 H 18 C 4 -18 4 -6 18 -6 C 4 -6 4 6 18 6 C 4 6 4 18 18 18 H 42');
+		const coils = P(p, 'M-42-18H-18c14 0 14 12 0 12 14 0 14 12 0 12 14 0 14 12 0 12H-42' +
+			'M42-18H18c-14 0-14 12 0 12-14 0-14 12 0 12-14 0-14 12 0 12H42');
 		const core = c.core === 'iron' ? P(p, 'M -2 -22 V 22 M 2 -22 V 22') : '';
 		const dots = c.dots === 'none' ? '' : C(np, -20, -24, 3) + C(np, 20, c.dots === 'same' ? -24 : 24, 3);
 		return coils + core + dots;

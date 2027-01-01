@@ -4,7 +4,58 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
 
 ## [Unreleased]
 
+### Added
+
+- **Transistors can be drawn without their circle.** Set `enclosure=none` on
+  any of the eight types. `enclosure=circle` is the default, so existing
+  drawings keep the circle. Pins, aliases, wire routes and netlists are the
+  same with both values, and one sheet can use both.
+  - `TRANSISTOR_ENCLOSURES` and the `TransistorEnclosure` type are exported.
+    A parsed transistor has `enclosure: 'none'` only when the circle is off.
+  - The portable contract lists the new option.
+
 ### Fixed
+
+- `snapshotSchematic` now follows the rendered wire when labels are hidden
+  or the label mode changes. If you commit snapshots with fixed bounds and
+  `labels=none`, `value` or `id`, regenerate them and review the wire vertices.
+  This corrects the snapshot without moving the wires in the SVG.
+- Port and rectangle helpers again accept a hand-built `buffer` without a
+  `variant`. It has the same terminals as a plain buffer.
+- **UML deployment boxes now have three connected faces.** A `node`,
+  `device` or `execution` stays inside its original bounds. A `package` has
+  its tab at the top left. Component and artifact icons sit above the title
+  and the partition line leaves room for the name.
+- **Quantum wires stop at hollow symbols.** The wire starts at the tip of
+  `prepare` and leaves negative controls, delay boxes and controlled targets
+  clear. A `cphase` target shows `P`. Each `controlled` target shows its
+  operator in a wider box. Long names turn with vertical wires.
+  Standalone classical controls use the same square as a controlled gate.
+  CNOT and Toffoli targets share one size, so the circle of a CNOT target
+  is smaller than before. Control dots also have one size on every gate.
+- **Digital gate markings stay legible.** IEC gate text stays upright when
+  the gate turns. Both tri-state buffers have a connected enable lead and
+  both Schmitt buffers show the two switching thresholds.
+- **Text inside gates, blocks and meters is no longer outlined.** With the
+  embedded styles, labels such as `MUX` were drawn with the stroke of the
+  symbol around each letter. They now look the same in every output mode.
+- A `delay` or `barrier` on one wire keeps its height with `fit=wires`. It
+  used to shrink by half.
+- **Transistor arrows now show the polarity of all eight types.** The NPN
+  arrow stays inside the circle and the PNP arrow points towards the base.
+  IGBTs have an insulated gate and an emitter arrow. JFETs carry the arrow
+  on the gate. MOSFETs show a segmented channel and a body tied to the source.
+- **Electrical symbols are easier to distinguish.** Thermistors have a bent
+  bar and potentiometers have a wiper arrow. Light arrows point away from
+  LEDs and towards photodiodes and light-dependent resistors. AC current
+  sources show both the reference direction and the wave. The open switch
+  and relay leads now meet their output pins. The relay has a dashed
+  mechanical link and the SPDT blade rests on the normally closed contact.
+  The SCR gate joins the cathode bar, the varactor plates stay separate
+  and the curved plate of a polarized capacitor bends towards the other plate.
+  - These corrections also cover variable capacitors and resistors,
+    rheostats and the gate mark on TRIACs. The SVG paths
+    change. Pin names and positions, wire routes and netlists stay the same.
 
 - **A label with a subscript no longer touches the arrow of its reference.** The
   label of a `voltage` or `current` above its arrow moves up when it has a

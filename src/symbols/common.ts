@@ -1,13 +1,20 @@
 import { fail } from '../limits.js';
-import { fmt, roundDiv, toMilli } from '../geom.js';
+import { fmt, roundDiv, toMilli, type Turn } from '../geom.js';
 import { mathLabelTextWidthAt } from '../math-label.js';
 import { escapeXml } from '../xml.js';
 import {
+	type DigitalComponent, type IcComponent, type IntegratedCircuitPins,
 	type SchematicColor,
 	type SchematicComponent,
 	type SchematicFit,
 	type SchematicOrientation
 } from '../types.js';
+
+export const TURNS: Readonly<Record<string, Turn>> = { right: 0, down: 1, left: 2, up: 3 };
+export const turnOf = (component: SchematicComponent): Turn => {
+	const o = (component as { readonly orientation?: string }).orientation;
+	return o === undefined ? 0 : TURNS[o]!;
+};
 
 export interface LocalPort {
 	readonly id: string;
@@ -43,8 +50,33 @@ export const n = fmt;
 export const u = (value: number): string => fmt(toMilli(value));
 export const distributed = (index: number, count: number, span: number): number =>
 	roundDiv((index + 1) * span * 2 - span * (count + 1), 2 * (count + 1));
-export const port = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => ({ id, x: x * 1000, y: y * 1000, nx, ny });
+export const local = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => ({ id, x, y, nx, ny });
+export const port = (id: string, x: number, y: number, nx: number, ny: number): LocalPort => local(id, x * 1000, y * 1000, nx, ny);
 export const named = (source: LocalPort, id: string): LocalPort => ({ ...source, id });
+
+export const SIDES = ['left', 'right', 'top', 'bottom'] as const;
+export type Side = (typeof SIDES)[number];
+export const NORMALS: Readonly<Record<Side, readonly [number, number]>> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+export function blockPin(c: IcComponent | DigitalComponent, side: Side, index: number, pins: readonly string[]): LocalPort {
+	const [nx, ny] = NORMALS[side];
+	const fitted = nx ? c.rows?.[side as 'left' | 'right'][index] : undefined;
+	const offset = fitted === undefined
+		? distributed(index, pins.length, (nx ? c.bodyHeight : c.bodyWidth) * 1000)
+		: toMilli(fitted);
+	return local(pins[index]!, nx ? nx * (c.bodyWidth * 500 + 16_000) : offset, ny ? ny * (c.bodyHeight * 500 + 16_000) : offset, nx, ny);
+}
+
+export const blockExtents = (c: DigitalComponent | IcComponent) => [c.bodyWidth * 500 + 16_000, c.bodyHeight * 500 + 16_000] as const;
+
+export function blockPorts(c: IcComponent | DigitalComponent, pins: IntegratedCircuitPins, sides: readonly Side[]) {
+	const ports: LocalPort[] = [];
+	for (const side of sides) {
+		const list = pins[side];
+		for (let i = 0; i < list.length; i++) ports.push(blockPin(c, side, i, list));
+	}
+	return ports;
+}
 
 export const P = (p: string, d: string): string => `<path ${p} d="${d}" />`;
 export const C = (p: string, x: string | number, y: string | number, r: string | number): string => `<circle ${p} cx="${x}" cy="${y}" r="${r}" />`;
@@ -90,41 +122,42 @@ export function only(options: ReadonlyMap<string, string>, allowed: string, line
 	}
 }
 
-export function enumOption<const T extends readonly string[]>(value: string | undefined, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
+export function enumOption<const T extends readonly string[]>(options: ReadonlyMap<string, string>, values: T, line: number, name = 'type', fallback: T[number] = values[0]!): T[number] {
+	const value = options.get(name);
 	if (value === undefined) return fallback;
 	if (!includesValue(values, value)) fail(`Option ${name} must be one of: ${values.join(', ')}.`, line);
 	return value;
 }
 
-function intRange(value: string | undefined, fallback: number, max: number, name: string, line: number): number {
+export function count(options: ReadonlyMap<string, string>, name: string, fallback: number, line: number): number {
+	const value = options.get(name);
+	const max = name === 'width' ? 256 : 32;
 	if (value === undefined) return fallback;
 	const v = Number(value);
 	if (!/^\d+$/.test(value) || v < 1 || v > max) fail(`${name} must be an integer from 1 through ${max}.`, line);
 	return v;
 }
 
-export const count = (value: string | undefined, fallback: number, name: string, line: number): number => intRange(value, fallback, 32, name, line);
-export const width = (value: string | undefined, fallback: number, line: number): number => intRange(value, fallback, 256, 'width', line);
-
 export function fit(options: ReadonlyMap<string, string>, line: number): { fit?: SchematicFit } {
-	const value = options.get('fit');
-	return value === undefined ? {} : { fit: enumOption(value, ['wires'], line, 'fit') };
+	return options.has('fit') ? { fit: enumOption(options, ['wires'], line, 'fit') } : {};
 }
 
 export function indexed(name: string, inputs: number, outputs: number): { output: boolean; index: number } | undefined {
-	if (name === 'in') return inputs > 0 ? { output: false, index: 0 } : undefined;
-	if (name === 'out') return { output: true, index: 0 };
-	const m = /^(in|out)([1-9]\d*)$/.exec(name);
+	const m = /^(in|out)([1-9]\d*)?$/.exec(name);
 	if (m === null) return undefined;
-	const index = Number(m[2]) - 1;
+	const index = Number(m[2] ?? 1) - 1;
 	const output = m[1] === 'out';
 	return index < (output ? outputs : inputs) ? { output, index } : undefined;
 }
 
 export const byName = (ports: readonly LocalPort[], name: string): LocalPort | undefined => ports.find((e) => e.id === name);
 
+// Styles for a token set its stroke, so text inside takes only the colour.
+export const paintGroup = (color: SchematicColor, palette: Readonly<Record<string, string>> | undefined, body: string, post = ''): string =>
+	`<g ${colorAttributes(color, '', palette)}${post}>${body}</g>`;
+
 export const gateLabel = (color: SchematicColor, body: string, size = 11, y = 4, palette?: Readonly<Record<string, string>>): string =>
-	`<text ${colorAttributes(color, 'schematic-gate-symbol', palette)} ${TEXT_PAINT} x="0" y="${y}" text-anchor="middle" font-size="${size}">${body}</text>`;
+	paintGroup(color, palette, T('schematic-gate-symbol', 0, y, size, body, ' text-anchor="middle"'));
 
 export const mapKinds = (keys: readonly string[], def: KindDef<never>): Record<string, KindDef<never>> =>
 	Object.fromEntries(keys.map((k) => [k, def]));
