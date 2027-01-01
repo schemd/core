@@ -14,9 +14,12 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   bar and potentiometers have a wiper arrow. Light arrows point away from
   LEDs and towards photodiodes and light-dependent resistors. AC current
   sources show both the reference direction and the wave. The open switch
-  and relay leads now meet their output pins.
-  - These corrections also cover variable and polarized capacitors, variable
-    resistors, rheostats and the gate marks on SCRs and TRIACs. The SVG paths
+  and relay leads now meet their output pins. The relay has a dashed
+  mechanical link and the SPDT blade rests on the normally closed contact.
+  The SCR gate joins the cathode bar, the varactor plates stay separate
+  and the curved plate of a polarized capacitor bends towards the other plate.
+  - These corrections also cover variable capacitors and resistors,
+    rheostats and the gate mark on TRIACs. The SVG paths
     change. Pin names and positions, wire routes and netlists stay the same.
 
 - **A label with a subscript no longer touches the arrow of its reference.** The

@@ -105,6 +105,41 @@ const mutants = [
 		tests: ["tests/electrical-art.test.ts"]
 	},
 	{
+		name: "the SCR gate starts on its cathode bar",
+		file: "src/symbols/electrical.ts",
+		from: "10M10 10L22 22H34",
+		to: "10M-2 8L12 22H34",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the diode output cannot bridge the varactor plates",
+		file: "src/symbols/electrical.ts",
+		from: "16M16-16V16",
+		to: "10M16-16V16",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the switch rests on the normally closed contact",
+		file: "src/symbols/electrical.ts",
+		from: "L26 12H42M26-12H42",
+		to: "L26-12H42M26 12H42",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the relay linkage reaches the blade",
+		file: "src/symbols/electrical.ts",
+		from: "M0-2V-7",
+		to: "M0-2V-4",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
+		name: "the curved plate bows towards the positive plate",
+		file: "src/symbols/electrical.ts",
+		from: "Q1 0 7 18M-21-12H-13M-17-16V-8M4",
+		to: "Q13 0 7 18M-21-12H-13M-17-16V-8M10",
+		tests: ["tests/electrical-art.test.ts"]
+	},
+	{
 		name: "a TRIAC has opposing junctions",
 		file: "src/symbols/electrical.ts",
 		from: "M42 0H14V18L-14 9 14 0V-18",
@@ -674,8 +709,8 @@ const mutants = [
 	{
 		name: "a current-controlled voltage source carries its signs",
 		file: "src/symbols/electrical.ts",
-		from: "new Set(['voltage-dc', 'vcvs', 'ccvs'])",
-		to: "new Set(['voltage-dc', 'vcvs'])",
+		from: "['voltage-dc', 'vcvs', 'ccvs']",
+		to: "['voltage-dc', 'vcvs']",
 		tests: ["tests/primitives.test.ts"]
 	},
 	{

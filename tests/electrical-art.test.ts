@@ -100,13 +100,63 @@ test('resistive and capacitive modifiers have distinct marks', () => {
 	for (const [kind, type] of [['resistor', 'rheostat'], ['resistor', 'variable'], ['capacitor', 'variable']] as const) {
 		expect(arrows(art(kind, type))).toMatchObject([{ x: 20, y: -20, vx: 5, vy: -5 }]);
 	}
-	expect(art('capacitor', 'polarized')).toContain('Q13 0 7 18M-21-12H-13M-17-16V-8M10 0H42');
 });
 
-test('switch contacts meet their declared leads and gate marks remain inside the two-terminal drawing', () => {
+// These paths use absolute coordinates. Keep each move separate so that a
+// second plate, contact or gate cannot silently become part of the first.
+function strokes(kind: string, type: string) {
+	const path = / d="([^"]+)"/.exec(art(kind, type))![1]!;
+	return path.split('M').slice(1).map(move => move.match(/-?\d+(?:\.\d+)?/g)!.map(Number));
+}
+
+test('the polarized plate bows towards the positive plate and meets the lead at its midpoint', () => {
+	const [, flat, curve, , , lead] = strokes('capacitor', 'polarized');
+	const [x, y, cx, cy, endX, endY] = curve!;
+	const midX = (x! + 2 * cx! + endX!) / 4;
+	expect(midX).toBeGreaterThan(flat![0]!);
+	expect(midX).toBeLessThan(x!);
+	expect(lead).toEqual([midX, (y! + 2 * cy! + endY!) / 4, 42]);
+});
+
+test('the SCR gate joins the lower half of the cathode and the varactor lead stops at its outer plate', () => {
+	const [, bar, output, gate] = strokes('diode', 'scr');
+	expect(gate![0]).toBe(bar![0]);
+	expect(gate![1]).toBeGreaterThan(0);
+	expect(gate![1]).toBeLessThan(bar![2]!);
+	expect(gate![2]).toBeGreaterThan(bar![0]!);
+	expect(output).toEqual([42, 0, bar![0]]);
+	const [, inner, lead, outer] = strokes('diode', 'varactor');
+	expect(outer![0]).toBeGreaterThan(inner![0]!);
+	expect(outer!.slice(1)).toEqual(inner!.slice(1));
+	expect(lead).toEqual([42, 0, outer![0]]);
+});
+
+test('the SPDT blade rests on normally-closed and leaves normally-open separate', () => {
+	const { document } = compileSchematic('switch:S at (200,200) #blue [type=spdt]', { title: 'Switch' });
+	const ports = enumerateComponentPorts(document.components[0]!);
+	const pin = (name: string) => {
+		const { point } = ports.find(p => p.id === name)!;
+		return [point.x - 200, point.y - 200];
+	};
+	const [blade, open] = strokes('switch', 'spdt');
+	expect(blade!.slice(0, 2)).toEqual(pin('common'));
+	expect([blade![5], blade![4]]).toEqual(pin('normally-closed'));
+	expect([open![2], open![1]]).toEqual(pin('normally-open'));
+	expect(blade![3]).toBe(open![0]);
+	expect(blade![4]).not.toBe(open![1]);
+});
+
+test('the dashed mechanical link reaches the relay blade and coil', () => {
+	const [blade, , coil, ...link] = strokes('switch', 'relay');
+	const y = -blade![2]! * blade![4]! / (blade![3]! - blade![2]!);
+	const coilTop = (coil![1]! + 3 * coil![3]! + 3 * coil![5]! + coil![7]!) / 8;
+	expect(link[0]![1]).toBe(coilTop);
+	expect(Math.abs(link.at(-1)![2]! - y)).toBeLessThan(0.5);
+	for (let i = 1; i < link.length; i++) expect(link[i]![1]).toBeLessThan(link[i - 1]![2]!);
+});
+
+test('open contacts meet their output pins and the TRIAC and AC source retain their distinguishing marks', () => {
 	for (const type of ['spst', 'relay']) expect(art('switch', type)).toContain('M-42 0H-24L20-12M24 0H42');
-	expect(art('switch', 'spdt')).toContain('M26-12H42M26 12H42');
-	expect(art('diode', 'scr')).toContain('M-2 8L12 22H34');
 	expect(art('diode', 'triac')).toContain('M-42 0H-14V-18L14-9-14 0V18M42 0H14V18L-14 9 14 0V-18M14 12L27 25H34');
 	expect(art('source', 'current-ac')).toContain('M-9-11q5-8 9 0t9 0');
 });

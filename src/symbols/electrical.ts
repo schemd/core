@@ -124,7 +124,7 @@ const passive: KindDef<PassiveComponent> = {
 			}
 		}
 		if (c.kind === 'capacitor') {
-			const plates = v === 'polarized' ? 'Q13 0 7 18M-21-12H-13M-17-16V-8M10' : 'V18M7';
+			const plates = v === 'polarized' ? 'Q1 0 7 18M-21-12H-13M-17-16V-8M4' : 'V18M7';
 			return P(p, 'M-42 0H-7M-7-18V18M7-18' + plates + ' 0H42') + (v === 'variable' ? variable(p, np) : '');
 		}
 		if (c.standard === 'iec') {
@@ -138,11 +138,13 @@ const passive: KindDef<PassiveComponent> = {
 	symbol: (c) => `${c.passiveType === undefined ? c.kind : `${c.kind}-${c.passiveType}`}${c.standard === 'iec' ? '-iec' : ''}`
 };
 
-const DIODE_EXTRA: Readonly<Record<string, string>> = {
-	schottky: 'M10-16H16V-10M10 16H4V10',
-	zener: 'M4-20L10-16M10 16L16 20',
-	varactor: 'M16-16V16',
-	scr: 'M-2 8L12 22H34'
+// Each suffix finishes the horizontal lead from the cathode pin, then draws
+// the extra marks. The varactor lead stops at its outer plate, clear of the gap.
+const DIODE_END: Readonly<Record<string, string>> = {
+	schottky: '10M10-16H16V-10M10 16H4V10',
+	zener: '10M4-20L10-16M10 16L16 20',
+	varactor: '16M16-16V16',
+	scr: '10M10 10L22 22H34'
 };
 
 const diode: KindDef<DiodeComponent> = {
@@ -155,7 +157,7 @@ const diode: KindDef<DiodeComponent> = {
 	draw(c, p, np) {
 		if (c.diodeType === 'triac') return P(p, 'M-42 0H-14V-18L14-9-14 0V18M42 0H14V18L-14 9 14 0V-18M14 12L27 25H34');
 		const type = c.diodeType;
-		return P(p, 'M-42 0H-14V-16L10 0-14 16V0M10-16V16M10 0H42' + (DIODE_EXTRA[type] ?? '')) +
+		return P(p, 'M-42 0H-14V-16L10 0-14 16V0M10-16V16M42 0H' + (DIODE_END[type] ?? 10)) +
 			(type === 'led' || type === 'photodiode' ? rays(p, np, type === 'led') : '');
 	},
 	symbol: (c) => `diode-${c.diodeType}`
@@ -251,15 +253,16 @@ const ELEC_EXTENTS: Readonly<Record<string, readonly [number, number]>> = {
 	source: [42_000, 34_000],
 	amplifier: [48_000, 36_000]
 };
-const VOLTAGE_SIGNS = new Set(['voltage-dc', 'vcvs', 'ccvs']);
+const VOLTAGE_SIGNS = ['voltage-dc', 'vcvs', 'ccvs'];
 const PLUS_AT: Readonly<Record<string, readonly [number, number]>> = { right: [11, 0], down: [0, 11], left: [-11, 0], up: [0, -11] };
 const SWITCH_PATHS: Readonly<Record<string, string>> = {
 	spst: 'M-42 0H-24L20-12M24 0H42',
 	'spst-closed': 'M-42 0H-24L24-4M24-8V4M24 0H42',
-	spdt: 'M-42 0H-24L20-12M26-12H42M26 12H42',
+	// The blade rests on normally-closed (+12). The upper contact stays open.
+	spdt: 'M-42 0H-24L26 12H42M26-12H42',
 	pushbutton: 'M-42 0H-20M20 0H42M-20-9H20M0-9V-19M-9-19H9',
 	'pushbutton-nc': 'M-42 0H-20V6H20V0H42M0 6V-14M-9-14H9',
-	relay: 'M-42 0H-24L20-12M24 0H42M-12 34C-12 18 12 18 12 34M0 22V8'
+	relay: 'M-42 0H-24L20-12M24 0H42M-12 34C-12 18 12 18 12 34M0 22V18M0 14V10M0 6V2M0-2V-7'
 };
 const GLYPHS: Readonly<Record<string, string>> = {
 	'voltage-ac': 'M-13 0C-8-12-4-12 0 0S8 12 13 0',
@@ -338,7 +341,7 @@ const electrical: KindDef<ElectricalComponent> = {
 	},
 	inner(c, palette) {
 		if (c.kind === 'source') {
-			if (!VOLTAGE_SIGNS.has(c.variant!)) return '';
+			if (!VOLTAGE_SIGNS.includes(c.variant!)) return '';
 			const [x, y] = PLUS_AT[c.orientation ?? 'right']!;
 			return P(colorAttributes(c.color, '', palette), `M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${-x - 7} ${-y} H ${-x + 7}`);
 		}
