@@ -2,7 +2,7 @@
 
 All notable changes to `@schemd/core` are recorded here. Dates mark the release entries and may precede npm publication.
 
-## [Unreleased]
+## [1.12.0] - 2026-12-31
 
 ### Added
 
@@ -56,7 +56,6 @@ All notable changes to `@schemd/core` are recorded here. Dates mark the release 
   - These corrections also cover variable capacitors and resistors,
     rheostats and the gate mark on TRIACs. The SVG paths
     change. Pin names and positions, wire routes and netlists stay the same.
-
 - **A label with a subscript no longer touches the arrow of its reference.** The
   label of a `voltage` or `current` above its arrow moves up when it has a
   subscript, and one below its arrow moves down when it has a superscript.
