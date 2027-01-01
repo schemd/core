@@ -77,3 +77,13 @@ test('IEC marks and controlled operators stay upright, centred and fitted', () =
 		expect(iec).toMatch(/<\/g><text [^>]*schematic-gate-symbol[^>]*>≥1<\/text>/);
 	}
 });
+
+test('control diagnostics retain v1 precedence when both options are invalid', () => {
+	expect(() => render('controlled', 'control=wrong controls=0')).toThrow('Option control must be one of');
+});
+
+test('a 25-output inverter retains v1 rounding at a half-thousandth', () => {
+	const { svg } = render('not', 'outputs=25');
+	expect(svg).toContain('cx="-21.385" cy="-184.615"');
+	expect(svg).toContain('M -17.385 -184.615 H 48');
+});

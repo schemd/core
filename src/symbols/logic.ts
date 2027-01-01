@@ -78,14 +78,14 @@ const gate: KindDef<ClassicalGateComponent> = {
 		let bubbles = '', outputs = '';
 		for (let i = 0; i < c.outputs; i++) {
 			const y = distributed(i, c.outputs, hm);
-			const x = boundary(c, true, Math.abs(y) * 2 / hm);
+			const x = boundary(c, true, Math.abs(y / 1000) / bot);
 			if (inv) bubbles += C(p, u(x + 4), n(y), 4);
 			outputs += P(p, `M ${u(x + (inv ? 8 : 0))} ${n(y)} H 48`);
 		}
 		out += bubbles;
 		for (let i = 0; i < c.inputs; i++) {
 			const y = distributed(i, c.inputs, hm);
-			out += P(p, `M -48 ${n(y)} H ${u(boundary(c, false, Math.abs(y) * 2 / hm))}`);
+			out += P(p, `M -48 ${n(y)} H ${u(boundary(c, false, Math.abs(y / 1000) / bot))}`);
 		}
 		return out + outputs;
 	},
@@ -93,14 +93,13 @@ const gate: KindDef<ClassicalGateComponent> = {
 	inner: (c, palette) => c.standard === 'iec' ? gateLabel(c.color, IEC_SYMBOLS[c.kind], 14, 4, palette) : ''
 };
 
-const DIGITAL_DEFAULTS: Readonly<Record<DigitalComponent['kind'], readonly [number, number]>> = {
-	buffer: [1, 1], logic: [0, 1], clock: [0, 1], flipflop: [3, 2], mux: [2, 1],
-	encoder: [4, 2], decoder: [2, 4], register: [3, 2], counter: [3, 2], adder: [2, 2],
-	comparator: [2, 3], bus: [1, 2]
-};
-const DIGITAL_VARIANTS: Readonly<Partial<Record<DigitalComponent['kind'], readonly [readonly string[], string?]>>> = {
-	buffer: [BUFFER_TYPES], logic: [LOGIC_STATES, 'low'], flipflop: [FLIPFLOP_TYPES, 'd'],
-	mux: [MUX_TYPES], adder: [ADDER_TYPES], bus: [BUS_TYPES, 'splitter']
+// Inputs, outputs, allowed types and (where needed) the v1 default type.
+type Defaults = readonly [number, number, (readonly string[])?, string?];
+const DIGITAL_DEFAULTS: Readonly<Record<DigitalComponent['kind'], Defaults>> = {
+	buffer: [1, 1, BUFFER_TYPES], logic: [0, 1, LOGIC_STATES, 'low'], clock: [0, 1],
+	flipflop: [3, 2, FLIPFLOP_TYPES, 'd'], mux: [2, 1, MUX_TYPES],
+	encoder: [4, 2], decoder: [2, 4], register: [3, 2], counter: [3, 2],
+	adder: [2, 2, ADDER_TYPES], comparator: [2, 3], bus: [1, 2, BUS_TYPES, 'splitter']
 };
 const DIGITAL_LABELS: Readonly<Partial<Record<DigitalComponent['kind'], string>>> = {
 	clock: 'CLK', encoder: 'ENC', decoder: 'DEC', register: 'REG', counter: 'CTR', comparator: 'CMP'
@@ -150,20 +149,19 @@ const digital: KindDef<DigitalComponent> = {
 	parse(common, options, line, rotation) {
 		const k = common.kind as DigitalComponent['kind'];
 		only(options, 'type inputs outputs width fit', line);
-		const source = k === 'logic' || k === 'clock';
+		const [di, do_, types, fallback] = DIGITAL_DEFAULTS[k];
+		const source = di === 0;
 		const fixed = k === 'buffer' || source;
 		if (options.has('fit') && fixed) {
 			fail(`Option fit is not supported for ${k}; it lines up the terminals of a block with several on one side.`, line);
 		}
-		const [di, do_] = DIGITAL_DEFAULTS[k];
 		let inputs = count(options.get('inputs'), di || 1, 'inputs', line);
 		let outputs = count(options.get('outputs'), do_, 'outputs', line);
 		if (source && options.has('inputs')) fail(`${k} does not accept inputs.`, line);
 		const bits = width(options.get('width'), k === 'bus' || k === 'register' ? 8 : 1, line);
 		if (options.has('width') && k !== 'bus' && k !== 'register') fail(`Option width is not supported for ${k}.`, line);
 		if (k === 'bus' && bits < 2) fail('Bus width must be at least 2.', line);
-		const vars = DIGITAL_VARIANTS[k];
-		const v = vars === undefined ? undefined : enumOption(options.get('type'), vars[0], line, 'type', vars[1]);
+		const v = types && enumOption(options.get('type'), types, line, 'type', fallback);
 		if (v === undefined && options.has('type')) fail(`Option type is not supported for ${k}.`, line);
 		if (k === 'adder' && v === 'full' && !options.has('inputs')) inputs = 3;
 		if (k === 'mux' && v === 'demux') {

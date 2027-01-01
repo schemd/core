@@ -128,6 +128,8 @@ const special: KindDef<QuantumSpecialComponent> = {
 		disallow('wires', timing);
 		disallow('width', kind === 'classical-register');
 
+		// Validate the control before the counts, preserving v1 diagnostic order.
+		const controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
 		const ctrl = CONTROLLED.has(kind) ? 1 : 0;
 		const comp = {
 			...common,
@@ -138,7 +140,7 @@ const special: KindDef<QuantumSpecialComponent> = {
 			...rotation, ...fit(options, line)
 		} as QuantumSpecialComponent;
 		if (kind === 'classical-register' && comp.width < 2) fail('Classical register width must be at least 2.', line);
-		if (hasControl) comp.controlType = enumOption(options.get('control'), ['positive', 'negative', 'classical'] as const, line, 'control');
+		if (hasControl) comp.controlType = controlType;
 		const op = options.get('operator');
 		if (op !== undefined) comp.operator = op;
 		return comp;
